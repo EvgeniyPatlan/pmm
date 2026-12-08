@@ -109,6 +109,9 @@ type Supervisor struct {
 	// channels they send to while one of them is still able to send. See PMM-15431.
 	forwarders atomic.Int64
 
+	atcInputs chan ATCInputs
+	atcLast   *ATCInputs
+
 	// for unit tests only
 	agentsStopTimeout time.Duration
 }
@@ -156,6 +159,7 @@ func NewSupervisor(ctx context.Context, av agentVersioner, cfg configGetter) *Su
 		builtinAgents:  make(map[string]*builtinAgentInfo),
 		lastStatuses:   make(map[string]inventoryv1.AgentStatus),
 		instances:      make(map[string]uint64),
+		atcInputs:      make(chan ATCInputs, 1),
 
 		agentsStopTimeout: agentsStopTimeout,
 	}
@@ -301,6 +305,7 @@ func (s *Supervisor) SetState(ctx context.Context, state *agentv1.SetStateReques
 	// asked for it, so what reaches startProcess and startBuiltin is s.ctx.
 	s.setAgentProcesses(state.AgentProcesses, time.Now().Add(s.agentsStopTimeout)) //nolint:contextcheck
 	s.setBuiltinAgents(state.BuiltinAgents, time.Now().Add(s.agentsStopTimeout))   //nolint:contextcheck
+	s.publishATCInputs()
 }
 
 // RestartAgents restarts all existing agents.
