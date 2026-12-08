@@ -1,0 +1,159 @@
+"""Writes the three Incident Capture dashboards; edit here, then run python3 build.py and python3 check.py."""
+import json
+import pathlib
+
+SEL = 'environment=~"$environment", cluster=~"$cluster", node_name=~"$node_name", service_name=~"$service_name"'
+DS = {"type": "prometheus", "uid": "${datasource}"}
+QAN = "/graph/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name}&${__url_time_range}"
+
+
+def var(name, label):
+    return {"name": name, "label": label, "type": "query", "datasource": DS, "refresh": 2, "includeAll": True,
+            "multi": True, "allValue": ".*", "current": {"text": "All", "value": "$__all"},
+            "query": {"query": f"label_values(atc_mode, {name})", "refId": name}, "definition": f"label_values(atc_mode, {name})",
+            "sort": 1}
+
+
+TEMPLATING = {"list": [
+    {"name": "datasource", "label": "Metrics", "type": "datasource", "query": "prometheus", "current": {}},
+    var("environment", "Environment"), var("cluster", "Cluster"), var("node_name", "Node"), var("service_name", "Service"),
+]}
+
+
+class Layout:
+    def __init__(self):
+        self.y, self.x, self.row_h, self.next_id = 0, 0, 0, 1
+
+    def place(self, w, h):
+        if self.x + w > 24:
+            self.y, self.x, self.row_h = self.y + self.row_h, 0, 0
+        pos = {"x": self.x, "y": self.y, "w": w, "h": h}
+        self.x, self.row_h = self.x + w, max(self.row_h, h)
+        self.next_id += 1
+        return pos, self.next_id - 1
+
+
+def target(expr, legend="", ref="A", instant=False, fmt="time_series"):
+    t = {"datasource": DS, "expr": expr, "legendFormat": legend, "refId": ref, "format": fmt}
+    if instant:
+        t.update(instant=True, range=False)
+    return t
+
+
+def panel(layout, kind, title, targets, w=12, h=8, description="", **extra):
+    pos, pid = layout.place(w, h)
+    p = {"id": pid, "type": kind, "title": title, "description": description, "gridPos": pos, "datasource": DS,
+         "targets": targets}
+    p.update(extra)
+    return p
+
+
+def text(layout, title, content, w=24, h=6):
+    pos, pid = layout.place(w, h)
+    return {"id": pid, "type": "text", "title": title, "gridPos": pos, "options": {"mode": "markdown", "content": content}}
+
+
+def dashboard(uid, title, description, build):
+    layout = Layout()
+    return {"uid": uid, "title": title, "description": description, "tags": ["incident-capture"], "editable": True,
+            "schemaVersion": 39, "time": {"from": "now-6h", "to": "now"}, "refresh": "30s", "timezone": "browser",
+            "templating": TEMPLATING, "links": [], "panels": build(layout)}
+
+
+def incident_detail(l):
+    return [
+        panel(l, "table", "Incidents", [
+            target(f"max by (id, type, cause, confidence, service_name) (atc_incident_info{{{SEL}}})", ref="A", instant=True, fmt="table"),
+            target(f"max by (id) (atc_incident_start_timestamp_seconds{{{SEL}}}) * 1000", ref="B", instant=True, fmt="table"),
+            target(f"max by (id) (atc_incident_end_timestamp_seconds{{{SEL}}}) * 1000", ref="C", instant=True, fmt="table"),
+        ], w=24, h=9, description="Captures of the last 24 h: type, cause and confidence. End is empty while open.",
+            transformations=[{"id": "merge", "options": {}},
+                             {"id": "organize", "options": {"excludeByName": {"Time": True, "Value #A": True},
+                                                            "renameByName": {"Value #B": "start", "Value #C": "end"}}}],
+            fieldConfig={"defaults": {}, "overrides": [
+                {"matcher": {"id": "byRegexp", "options": "start|end"}, "properties": [{"id": "unit", "value": "dateTimeAsIso"}]},
+                {"matcher": {"id": "byName", "options": "service_name"}, "properties": [
+                    {"id": "links", "value": [{"title": "Query Analytics", "url": QAN}]}]}]}),
+        panel(l, "state-timeline", "Open incidents by type",
+              [target(f"max by (type) (atc_incident_active{{{SEL}}})", "{{type}}")], w=12, h=7),
+        panel(l, "timeseries", "Blocked sessions", [target(f"sum by (service_name) (atc_blocked_sessions{{{SEL}}})", "{{service_name}}")],
+              w=12, h=7, description="Sessions waiting for row locks, from the sampler."),
+        panel(l, "timeseries", "Running threads: PMM beside burst", [
+            target(f"max by (service_name) (mysql_global_status_threads_running{{{SEL}}})", "PMM {{service_name}}", "A"),
+            target(f"max by (service_name) (atc_burst_mysql_global_status_threads_running{{{SEL}}})", "burst {{service_name}}", "B"),
+        ], w=12, h=8, description="PMM's own series and the faster burst series; burst data exists only during a burst."),
+        panel(l, "timeseries", "Statement latency", [target(f"max by (service_name, quantile) (atc_latency_seconds{{{SEL}}})",
+                                                            "p{{quantile}} {{service_name}}")],
+              w=12, h=8, fieldConfig={"defaults": {"unit": "s"}, "overrides": []}),
+        panel(l, "bargauge", "Top incident digests by statement time",
+              [target(f"topk(10, sum by (digest) (increase(atc_digest_wait_seconds_total{{{SEL}}}[$__range])))", "{{digest}}",
+                      instant=True)], w=12, h=8, description="At most 10 digests per incident. Open Query Analytics for their text.",
+              fieldConfig={"defaults": {"unit": "s", "links": [{"title": "Query Analytics", "url": QAN}]}, "overrides": []}),
+        text(l, "Suggestions by cause",
+             "| Cause | Suggestion |\n|---|---|\n"
+             "| lock_contention | Find the blocking session's open transaction (`pmm-agent atc` on the host shows it) and end it; keep transactions short. |\n"
+             "| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n"
+             "| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n"
+             "| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n"
+             "| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n"
+             "| memory_pressure | Check the buffer pool size and other processes on the host. |\n\n"
+             "Confidence `unclear` means the evidence was thin: no suggestion applies.", w=12, h=8),
+    ]
+
+
+def service_decision(l):
+    return [
+        panel(l, "timeseries", "Signals against rule thresholds", [
+            target(f"max by (signal) (atc_signal_value{{{SEL}}})", "{{signal}}", "A"),
+            target(f"max by (signal) (atc_signal_threshold{{{SEL}}} > 0)", "{{signal}} threshold", "B"),
+        ], w=24, h=9, description="Each signal as a ratio to the service's own 10-minute normal; dashed lines are the rule limits.",
+            fieldConfig={"defaults": {}, "overrides": [{"matcher": {"id": "byFrameRefID", "options": "B"}, "properties": [
+                {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}]}]}),
+        panel(l, "timeseries", "Classifier score (shadow)", [target(f"max by (service_name) (atc_risk{{{SEL}}})", "{{service_name}}")],
+              w=12, h=8, description="The classifier never starts a capture in stage 2; 0.635 is its cut.",
+              fieldConfig={"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [
+                  {"color": "green", "value": None}, {"color": "red", "value": 0.635}]},
+                  "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}),
+        panel(l, "state-timeline", "Would start a capture", [target(f"max by (policy) (atc_policy_action{{{SEL}}})", "{{policy}}")],
+              w=12, h=8),
+        panel(l, "state-timeline", "Guards", [target(f"max by (guard) (atc_guard_active{{{SEL}}})", "{{guard}}")], w=12, h=8,
+              description="A guard is on while it blocks or stops bursts; it clears 30 s after its cause."),
+        panel(l, "table", "Mode and model", [
+            target(f"max by (service_name, mode) (atc_mode{{{SEL}}})", ref="A", instant=True, fmt="table"),
+            target("max by (version) (atc_model_info)", ref="B", instant=True, fmt="table"),
+        ], w=12, h=8),
+    ]
+
+
+def cost_and_health(l):
+    return [
+        panel(l, "timeseries", "Sampler database time", [target(f"sum by (service_name) (rate(atc_sampler_seconds_total{{{SEL}}}[1m]))",
+                                                                "{{service_name}}")],
+              w=12, h=8, description="Share of one core spent by the sampler's statements; the guard limit is 1%.",
+              fieldConfig={"defaults": {"unit": "percentunit"}, "overrides": []}),
+        panel(l, "timeseries", "Free connections for the PMM user", [target(f"min by (service_name) (atc_connections{{{SEL}}})",
+                                                                          "{{service_name}}")],
+              w=12, h=8, description="Bursts start with at least 4 free and stop below 2; raising the user's limit to 20 helps."),
+        panel(l, "timeseries", "Bursts", [
+            target(f"sum by (service_name) (atc_burst_active{{{SEL}}})", "running {{service_name}}", "A"),
+            target(f"sum by (service_name) (increase(atc_bursts_total{{{SEL}}}[1h]))", "started per hour {{service_name}}", "B"),
+        ], w=12, h=8),
+        panel(l, "timeseries", "Slowest burst scrape", [target(f"max by (service_name) (atc_scrape_duration_seconds{{{SEL}}})",
+                                                               "{{service_name}}")],
+              w=12, h=8, fieldConfig={"defaults": {"unit": "s"}, "overrides": []}),
+        panel(l, "state-timeline", "Back-offs, memory, CPU and faults",
+              [target(f'max by (guard) (atc_guard_active{{guard=~"backoff|memory|cpu|fault|connections", {SEL}}})', "{{guard}}")],
+              w=24, h=8),
+    ]
+
+
+DASHBOARDS = {
+    "incident-detail.json": ("atc-incident-detail", "Incident Capture: Incident Detail", "What happened, and why?", incident_detail),
+    "service-decision.json": ("atc-service-decision", "Incident Capture: Service Decision", "Why was it captured?", service_decision),
+    "cost-and-health.json": ("atc-cost-and-health", "Incident Capture: Cost and Health", "Is it safe?", cost_and_health),
+}
+
+if __name__ == "__main__":
+    here = pathlib.Path(__file__).parent
+    for name, (uid, title, desc, build) in DASHBOARDS.items():
+        (here / name).write_text(json.dumps(dashboard(uid, title, desc, build), indent=2) + "\n")
