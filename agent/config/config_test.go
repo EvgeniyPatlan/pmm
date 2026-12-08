@@ -124,6 +124,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "agent-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    9999,
@@ -144,6 +146,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/usr/local/percona/pmm/exporters/vmagent",
 				TempDir:          "/usr/local/percona/pmm/tmp",
 				NomadDataDir:     "/usr/local/percona/pmm/data/nomad",
+				ATCDataDir:       "/usr/local/percona/pmm/data/atc",
 				PTSummary:        "/usr/local/percona/pmm/tools/pt-summary",
 				PTPGSummary:      "/usr/local/percona/pmm/tools/pt-pg-summary",
 				PTMySQLSummary:   "/usr/local/percona/pmm/tools/pt-mysql-summary",
@@ -185,6 +188,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "agent-id",
 			ListenAddress: "0.0.0.0",
 			ListenPort:    7777,
@@ -205,6 +210,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/usr/local/percona/pmm/exporters/vmagent",
 				TempDir:          "/usr/local/percona/pmm/tmp",
 				NomadDataDir:     "/usr/local/percona/pmm/data/nomad",
+				ATCDataDir:       "/usr/local/percona/pmm/data/atc",
 				PTSummary:        "/usr/local/percona/pmm/tools/pt-summary",
 				PTPGSummary:      "/usr/local/percona/pmm/tools/pt-pg-summary",
 				PTMongoDBSummary: "/usr/local/percona/pmm/tools/pt-mongodb-summary",
@@ -247,6 +253,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    7777,
@@ -267,6 +275,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/usr/local/percona/pmm/exporters/vmagent",
 				TempDir:          "/foo/bar/tmp",
 				NomadDataDir:     "/usr/local/percona/pmm/data/nomad",
+				ATCDataDir:       "/usr/local/percona/pmm/data/atc",
 				PTSummary:        "/usr/local/percona/pmm/tools/pt-summary",
 				PTPGSummary:      "/usr/local/percona/pmm/tools/pt-pg-summary",
 				PTMySQLSummary:   "/usr/local/percona/pmm/tools/pt-mysql-summary",
@@ -314,6 +323,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    7777,
@@ -334,6 +345,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/base/vmagent",          // default value
 				TempDir:          "/usr/local/percona/pmm/tmp",
 				NomadDataDir:     "/usr/local/percona/pmm/data/nomad",
+				ATCDataDir:       "/usr/local/percona/pmm/data/atc",
 				PTSummary:        "/usr/local/percona/pmm/tools/pt-summary",
 				PTPGSummary:      "/usr/local/percona/pmm/tools/pt-pg-summary",
 				PTMongoDBSummary: "/usr/local/percona/pmm/tools/pt-mongodb-summary",
@@ -379,6 +391,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    7777,
@@ -399,6 +413,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/base/exporters/vmagent",            // default value
 				TempDir:          "/base/tmp",
 				NomadDataDir:     "/base/data/nomad",
+				ATCDataDir:       "/base/data/atc",
 				PTSummary:        "/base/tools/pt-summary",
 				PTPGSummary:      "/base/tools/pt-pg-summary",
 				PTMongoDBSummary: "/base/tools/pt-mongodb-summary",
@@ -442,6 +457,8 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    7777,
@@ -462,6 +479,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/foo/exporters/vmagent",           // default value
 				TempDir:          "/foo/tmp",
 				NomadDataDir:     "/base/data/nomad",
+				ATCDataDir:       "/base/data/atc",
 				PTSummary:        "/base/tools/pt-summary",
 				PTPGSummary:      "/base/tools/pt-pg-summary",
 				PTMongoDBSummary: "/base/tools/pt-mongodb-summary",
@@ -497,6 +515,8 @@ func TestGet(t *testing.T) {
 		}, &actual, logrus.WithField("test", name))
 
 		expected := Config{
+
+			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
 			ListenPort:    7777,
@@ -514,6 +534,7 @@ func TestGet(t *testing.T) {
 				VMAgent:          "/usr/local/percona/pmm/exporters/vmagent",
 				TempDir:          "/usr/local/percona/pmm/tmp",
 				NomadDataDir:     "/usr/local/percona/pmm/data/nomad",
+				ATCDataDir:       "/usr/local/percona/pmm/data/atc",
 				PTSummary:        "/usr/local/percona/pmm/tools/pt-summary",
 				PTPGSummary:      "/usr/local/percona/pmm/tools/pt-pg-summary",
 				PTMongoDBSummary: "/usr/local/percona/pmm/tools/pt-mongodb-summary",

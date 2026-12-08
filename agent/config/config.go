@@ -126,6 +126,7 @@ type Paths struct {
 
 	TempDir      string `yaml:"tempdir"`
 	NomadDataDir string `yaml:"nomad_data_dir"`
+	ATCDataDir   string `yaml:"atc_data_dir"`
 
 	PTSummary        string `yaml:"pt_summary"`
 	PTPGSummary      string `yaml:"pt_pg_summary"`
@@ -183,6 +184,7 @@ type Config struct {
 	Server Server `yaml:"server"`
 	Paths  Paths  `yaml:"paths"`
 	Ports  Ports  `yaml:"ports"`
+	ATC    ATC    `yaml:"atc"`
 
 	LogLevel string `yaml:"log-level"`
 	Debug    bool   `yaml:"debug"`
@@ -304,6 +306,19 @@ func applyDefaults(cfg *Config, l *logrus.Entry) {
 	if cfg.Paths.NomadDataDir == "" {
 		cfg.Paths.NomadDataDir = filepath.Join(cfg.Paths.PathsBase, agentDataPath, "nomad")
 		l.Infof("Nomad data directory will default to %s", cfg.Paths.NomadDataDir)
+	}
+
+	if cfg.Paths.ATCDataDir == "" {
+		cfg.Paths.ATCDataDir = filepath.Join(cfg.Paths.PathsBase, agentDataPath, "atc")
+		l.Infof("Incident capture data directory will default to %s", cfg.Paths.ATCDataDir)
+	}
+
+	if !filepath.IsAbs(cfg.Paths.ATCDataDir) {
+		cfg.Paths.ATCDataDir = filepath.Join(cfg.Paths.PathsBase, cfg.Paths.ATCDataDir)
+	}
+
+	if cfg.ATC.Mode == "" {
+		cfg.ATC.Mode = ATCModeOff
 	}
 
 	if !filepath.IsAbs(cfg.Paths.TempDir) {
@@ -455,6 +470,7 @@ func clearDerivedPaths(paths *Paths, base string) {
 		&paths.Nomad:            old.Paths.Nomad,
 		&paths.TempDir:          old.Paths.TempDir,
 		&paths.NomadDataDir:     old.Paths.NomadDataDir,
+		&paths.ATCDataDir:       old.Paths.ATCDataDir,
 		&paths.PTSummary:        old.Paths.PTSummary,
 		&paths.PTPGSummary:      old.Paths.PTPGSummary,
 		&paths.PTMySQLSummary:   old.Paths.PTMySQLSummary,
@@ -544,6 +560,10 @@ func Application(cfg *Config) (*kingpin.Application, *string) {
 		Envar("PMM_AGENT_PATHS_NOMAD").StringVar(&cfg.Paths.Nomad)
 	app.Flag("paths-nomad-data-dir", "Nomad data directory [PMM_AGENT_PATHS_NOMAD_DATA_DIR]").
 		Envar("PMM_AGENT_PATHS_NOMAD_DATA_DIR").StringVar(&cfg.Paths.NomadDataDir)
+	app.Flag("paths-atc-data-dir", "Incident capture data directory [PMM_AGENT_PATHS_ATC_DATA_DIR]").
+		Envar("PMM_AGENT_PATHS_ATC_DATA_DIR").StringVar(&cfg.Paths.ATCDataDir)
+	app.Flag("atc-mode", "Incident capture mode: off, record, rules or shadow [PMM_AGENT_ATC_MODE]").
+		Envar("PMM_AGENT_ATC_MODE").StringVar(&cfg.ATC.Mode)
 	app.Flag("paths-tempdir", "Temporary directory for exporters [PMM_AGENT_PATHS_TEMPDIR]").
 		Envar("PMM_AGENT_PATHS_TEMPDIR").StringVar(&cfg.Paths.TempDir)
 	// no flag for SlowLogFilePrefix - it is only for development and testing
