@@ -1,0 +1,179 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package metrics
+
+import (
+	"io"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/explain"
+	"github.com/percona/pmm/agent/agents/atc/guard"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
+)
+
+const digestA = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a"
+
+func f(v float64) *float64 { return &v }
+
+func view() ServiceView {
+	var r, th [len(detect.Signals)]float64
+	for i := range r {
+		r[i], th[i] = 1.2, 4
+	}
+	return ServiceView{
+		Mode: "shadow", Risk: 0.3, Ratios: r, Thresholds: th,
+		Actions:     map[string]bool{"rules": false, "classifier": true},
+		BurstActive: true, Guards: map[guard.Name]bool{guard.CPU: true},
+		P50: f(0.001), P99: f(0.02), Conns: 9, BlockedSessions: 3,
+		SamplerSeconds: 1.5, ScrapeSeconds: 0.2,
+		DigestSeconds: map[string]float64{digestA: 2.5, "not-a-digest": 1},
+	}
+}
+
+func gather(t *testing.T, m *Metrics) map[string]*dto.MetricFamily {
+	t.Helper()
+	reg := prometheus.NewPedanticRegistry()
+	require.NoError(t, reg.Register(m))
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	out := make(map[string]*dto.MetricFamily)
+	for _, mf := range mfs {
+		out[mf.GetName()] = mf
+	}
+	return out
+}
+
+func setup(t *testing.T) (*Metrics, *time.Time) {
+	t.Helper()
+	now := time.Unix(1_800_000_000, 0)
+	m := New()
+	m.clock = func() time.Time { return now }
+	m.SetService("db1", map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "agent_type": "mysqld_exporter", "agent_id": "x"})
+	m.Observe("db1", view())
+	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-1", At: now, Type: scrape.Locks},
+		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA}})
+	return m, &now
+}
+
+func TestMinimumSetPresent(t *testing.T) {
+	m, _ := setup(t)
+	got := gather(t, m)
+	for _, name := range []string{
+		"atc_mode", "atc_risk", "atc_signal_value", "atc_signal_threshold", "atc_policy_action", "atc_burst_active",
+		"atc_bursts_total", "atc_guard_active", "atc_incident_active", "atc_incident_info",
+		"atc_incident_start_timestamp_seconds", "atc_blocked_sessions", "atc_digest_wait_seconds_total",
+		"atc_latency_seconds", "atc_sampler_seconds_total", "atc_connections", "atc_scrape_duration_seconds", "atc_model_info",
+	} {
+		assert.Contains(t, got, name)
+	}
+	for _, m := range got["atc_signal_value"].GetMetric() {
+		assert.Contains(t, labels(m), "service_name")
+	}
+	assert.Len(t, got["atc_signal_value"].GetMetric(), len(detect.Signals))
+}
+
+func labels(m *dto.Metric) map[string]string {
+	out := make(map[string]string)
+	for _, l := range m.GetLabel() {
+		out[l.GetName()] = l.GetValue()
+	}
+	return out
+}
+
+func TestIdentityLabelsOnly(t *testing.T) {
+	m, _ := setup(t)
+	l := labels(gather(t, m)["atc_risk"].GetMetric()[0])
+	assert.Equal(t, map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "cluster": "", "replication_set": ""}, l)
+}
+
+func TestNoForbiddenLabels(t *testing.T) {
+	m, _ := setup(t)
+	hex := regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{64})$`)
+	for _, mf := range gather(t, m) {
+		for _, metric := range mf.GetMetric() {
+			for name, value := range labels(metric) {
+				assert.NotContains(t, []string{"user", "host", "session", "query", "sql"}, name)
+				if name == "digest" {
+					assert.Regexp(t, hex, value)
+				}
+			}
+		}
+	}
+}
+
+func TestIncidentSeriesDropped24h(t *testing.T) {
+	m, now := setup(t)
+	*now = now.Add(10 * time.Minute)
+	m.IncidentEnded("db1", detect.Event{Kind: detect.EventEnd, ID: "db1-1", At: *now})
+	got := gather(t, m)
+	assert.Contains(t, got, "atc_incident_end_timestamp_seconds")
+	assert.Contains(t, got, "atc_incident_info")
+	assert.InDelta(t, 0.0, got["atc_incident_active"].GetMetric()[0].GetGauge().GetValue(), 1e-9)
+	*now = now.Add(24*time.Hour - time.Second)
+	assert.Contains(t, gather(t, m), "atc_incident_info")
+	*now = now.Add(2 * time.Second)
+	got = gather(t, m)
+	for _, name := range []string{"atc_incident_info", "atc_incident_start_timestamp_seconds", "atc_incident_end_timestamp_seconds"} {
+		assert.NotContains(t, got, name)
+	}
+}
+
+func TestPolicyActionShadow(t *testing.T) {
+	m, _ := setup(t)
+	actions := make(map[string]float64)
+	for _, metric := range gather(t, m)["atc_policy_action"].GetMetric() {
+		actions[labels(metric)["policy"]] = metric.GetGauge().GetValue()
+	}
+	assert.Equal(t, map[string]float64{"rules": 0, "classifier": 1}, actions)
+}
+
+func TestBurstsCountedOnRisingEdge(t *testing.T) {
+	m, _ := setup(t)
+	v := view()
+	m.Observe("db1", v)
+	v.BurstActive = false
+	m.Observe("db1", v)
+	v.BurstActive = true
+	m.Observe("db1", v)
+	assert.InDelta(t, 2.0, gather(t, m)["atc_bursts_total"].GetMetric()[0].GetCounter().GetValue(), 1e-9)
+}
+
+func TestServeLoopbackOnly(t *testing.T) {
+	l, err := listen(0)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(l.Addr().String(), "127.0.0.1:"))
+	require.NoError(t, l.Close())
+
+	m, _ := setup(t)
+	l, err = listen(0)
+	require.NoError(t, err)
+	addr := l.Addr().String()
+	go func() { _ = serve(t.Context(), m, l) }()
+	resp, err := http.Get("http://" + addr + "/metrics") //nolint:noctx
+	require.NoError(t, err)
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	assert.Contains(t, string(body), "atc_risk")
+}

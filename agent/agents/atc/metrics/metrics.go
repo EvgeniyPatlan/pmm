@@ -1,0 +1,266 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package metrics exports the atc_* metrics of spec 7.9 on loopback, for the burst vmagent to scrape.
+package metrics
+
+import (
+	"maps"
+	"regexp"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/explain"
+	"github.com/percona/pmm/agent/agents/atc/guard"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
+)
+
+// ModelVersion names the classifier exported in atc_model_info.
+const ModelVersion = "round3-cba454d"
+
+const (
+	keepIncident  = 24 * time.Hour
+	maxDigestKeys = 10
+)
+
+// identity are the target labels every series carries; the exporter's own labels are left out.
+var identity = []string{"service_name", "node_name", "environment", "cluster", "replication_set"}
+
+var digestRE = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{64})$`)
+
+// ServiceView is what the manager observed for one service in the last tick.
+type ServiceView struct {
+	Mode               string
+	Risk               float64
+	Ratios, Thresholds [len(detect.Signals)]float64
+	Actions            map[string]bool
+	BurstActive        bool
+	Guards             map[guard.Name]bool
+	P50, P99           *float64
+	Conns              int
+	BlockedSessions    int
+	SamplerSeconds     float64
+	ScrapeSeconds      float64
+	DigestSeconds      map[string]float64
+}
+
+type incident struct {
+	service    string
+	id         string
+	kind       scrape.Kind
+	cause      explain.Cause
+	confidence explain.Confidence
+	start      time.Time
+	end        *time.Time
+}
+
+type service struct {
+	labels []string
+	view   *ServiceView
+	bursts float64
+}
+
+// Metrics is a prometheus.Collector of the atc_* metrics; it is safe for concurrent use.
+type Metrics struct {
+	clock func() time.Time
+
+	mu        sync.Mutex
+	services  map[string]*service
+	incidents map[string]*incident
+}
+
+// New returns empty metrics.
+func New() *Metrics {
+	return &Metrics{clock: time.Now, services: make(map[string]*service), incidents: make(map[string]*incident)}
+}
+
+func (m *Metrics) get(name string) *service {
+	s, ok := m.services[name]
+	if !ok {
+		s = &service{labels: make([]string, len(identity))}
+		s.labels[0] = name
+		m.services[name] = s
+	}
+	return s
+}
+
+// SetService sets the identity labels of a service from its scrape target labels.
+func (m *Metrics) SetService(name string, labels map[string]string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.get(name)
+	for i, l := range identity {
+		s.labels[i] = labels[l]
+	}
+	if s.labels[0] == "" {
+		s.labels[0] = name
+	}
+}
+
+// RemoveService drops a service and its series.
+func (m *Metrics) RemoveService(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.services, name)
+}
+
+// Observe stores the latest view of a service; a burst that became active counts in atc_bursts_total.
+func (m *Metrics) Observe(name string, v ServiceView) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.get(name)
+	if v.BurstActive && (s.view == nil || !s.view.BurstActive) {
+		s.bursts++
+	}
+	s.view = &v
+}
+
+// IncidentStarted adds the series of a new incident.
+func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.incidents[e.ID] = &incident{service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At}
+}
+
+// IncidentEnded marks an incident ended; its series are dropped 24 h later.
+func (m *Metrics) IncidentEnded(_ string, e detect.Event) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inc, ok := m.incidents[e.ID]
+	if ok {
+		inc.end = new(e.At)
+	}
+}
+
+func desc(name, help string, extra ...string) *prometheus.Desc {
+	return prometheus.NewDesc(name, help, append(slices.Clone(identity), extra...), nil)
+}
+
+var (
+	descMode       = desc("atc_mode", "Capture mode of the service; the mode label carries it.", "mode")
+	descRisk       = desc("atc_risk", "Shadow classifier score, 0 to 1.")
+	descSignal     = desc("atc_signal_value", "Signal as a ratio to the service's own normal.", "signal")
+	descThreshold  = desc("atc_signal_threshold", "Rules threshold for the signal ratio; 0 when the signal has no rule.", "signal")
+	descAction     = desc("atc_policy_action", "1 when the policy would start a capture now.", "policy")
+	descBurst      = desc("atc_burst_active", "1 while a burst runs for the service.")
+	descBursts     = desc("atc_bursts_total", "Bursts started for the service.")
+	descGuard      = desc("atc_guard_active", "1 while the guard blocks or stops bursts.", "guard")
+	descActive     = desc("atc_incident_active", "1 while an incident of the type is open.", "type")
+	descInfo       = desc("atc_incident_info", "Incident type, cause and confidence.", "id", "type", "cause", "confidence")
+	descStart      = desc("atc_incident_start_timestamp_seconds", "Incident start time.", "id")
+	descEnd        = desc("atc_incident_end_timestamp_seconds", "Incident end time.", "id")
+	descBlocked    = desc("atc_blocked_sessions", "Sessions waiting for row locks.")
+	descDigestWait = desc("atc_digest_wait_seconds_total", "Statement time of an incident digest.", "digest")
+	descLatency    = desc("atc_latency_seconds", "Statement latency over the last 15 s.", "quantile")
+	descSampler    = desc("atc_sampler_seconds_total", "Database time used by the sampler.")
+	descConns      = desc("atc_connections", "Connections the PMM user may still open.")
+	descScrape     = desc("atc_scrape_duration_seconds", "Slowest burst scrape of the last tick.")
+	descModel      = prometheus.NewDesc("atc_model_info", "Classifier version in use.", []string{"version"}, nil)
+)
+
+// Describe sends nothing: label sets follow the services, so the collector is unchecked.
+func (m *Metrics) Describe(chan<- *prometheus.Desc) {}
+
+// Collect sends the current series and drops incidents ended more than 24 h ago.
+func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock()
+	ch <- prometheus.MustNewConstMetric(descModel, prometheus.GaugeValue, 1, ModelVersion)
+	for _, name := range slices.Sorted(maps.Keys(m.services)) {
+		m.collectService(ch, m.services[name])
+	}
+	open := make(map[string]map[scrape.Kind]bool)
+	for id, inc := range m.incidents {
+		if inc.end != nil && now.Sub(*inc.end) > keepIncident {
+			delete(m.incidents, id)
+			continue
+		}
+		s, ok := m.services[inc.service]
+		if !ok {
+			continue
+		}
+		if open[inc.service] == nil {
+			open[inc.service] = make(map[scrape.Kind]bool)
+		}
+		open[inc.service][inc.kind] = open[inc.service][inc.kind] || inc.end == nil
+		gauge(ch, descInfo, 1, s.labels, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence))
+		gauge(ch, descStart, float64(inc.start.Unix()), s.labels, inc.id)
+		if inc.end != nil {
+			gauge(ch, descEnd, float64(inc.end.Unix()), s.labels, inc.id)
+		}
+	}
+	for name, byKind := range open {
+		for kind, active := range byKind {
+			gauge(ch, descActive, b2f(active), m.services[name].labels, string(kind))
+		}
+	}
+}
+
+func (m *Metrics) collectService(ch chan<- prometheus.Metric, s *service) {
+	v := s.view
+	if v == nil {
+		return
+	}
+	l := s.labels
+	gauge(ch, descMode, 1, l, v.Mode)
+	gauge(ch, descRisk, v.Risk, l)
+	for i, sig := range detect.Signals {
+		gauge(ch, descSignal, v.Ratios[i], l, sig)
+		gauge(ch, descThreshold, v.Thresholds[i], l, sig)
+	}
+	for _, policy := range slices.Sorted(maps.Keys(v.Actions)) {
+		gauge(ch, descAction, b2f(v.Actions[policy]), l, policy)
+	}
+	gauge(ch, descBurst, b2f(v.BurstActive), l)
+	ch <- prometheus.MustNewConstMetric(descBursts, prometheus.CounterValue, s.bursts, l...)
+	for _, g := range slices.Sorted(maps.Keys(v.Guards)) {
+		gauge(ch, descGuard, b2f(v.Guards[g]), l, string(g))
+	}
+	gauge(ch, descBlocked, float64(v.BlockedSessions), l)
+	keys := slices.Sorted(maps.Keys(v.DigestSeconds))
+	kept := 0
+	for _, d := range keys {
+		if kept == maxDigestKeys || !digestRE.MatchString(d) {
+			continue
+		}
+		kept++
+		ch <- prometheus.MustNewConstMetric(descDigestWait, prometheus.CounterValue, v.DigestSeconds[d], append(slices.Clone(l), d)...)
+	}
+	for q, p := range map[float64]*float64{0.5: v.P50, 0.99: v.P99} {
+		if p != nil {
+			gauge(ch, descLatency, *p, l, strconv.FormatFloat(q, 'f', -1, 64))
+		}
+	}
+	ch <- prometheus.MustNewConstMetric(descSampler, prometheus.CounterValue, v.SamplerSeconds, l...)
+	gauge(ch, descConns, float64(v.Conns), l)
+	gauge(ch, descScrape, v.ScrapeSeconds, l)
+}
+
+func gauge(ch chan<- prometheus.Metric, d *prometheus.Desc, v float64, labels []string, extra ...string) {
+	ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, append(slices.Clone(labels), extra...)...)
+}
+
+func b2f(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
