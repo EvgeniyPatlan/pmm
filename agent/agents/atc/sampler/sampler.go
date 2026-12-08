@@ -21,6 +21,8 @@ package sampler
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"io"
@@ -239,7 +241,7 @@ func lost(err error) bool {
 	}
 	var ne net.Error
 	return errors.Is(err, mysql.ErrInvalidConn) || errors.Is(err, io.EOF) || errors.As(err, &ne) ||
-		errors.Is(err, errNotConnected)
+		errors.Is(err, errNotConnected) || errors.Is(err, sql.ErrConnDone) || errors.Is(err, driver.ErrBadConn)
 }
 
 var errNotConnected = errors.New("not connected")

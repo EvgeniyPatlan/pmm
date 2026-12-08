@@ -16,6 +16,8 @@ package sampler
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -682,6 +684,8 @@ func TestMaxConnectionsReported(t *testing.T) {
 func TestLostErrors(t *testing.T) {
 	assert.True(t, lost(&mysql.MySQLError{Number: 2013}))
 	assert.True(t, lost(mysql.ErrInvalidConn))
+	assert.True(t, lost(fmt.Errorf("query: %w", sql.ErrConnDone)))
+	assert.True(t, lost(driver.ErrBadConn))
 	assert.False(t, lost(interrupted()))
 	assert.False(t, lost(errors.New("x")))
 }
