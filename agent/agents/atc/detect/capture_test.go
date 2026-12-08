@@ -1,0 +1,135 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package detect
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/agents/atc/sampler"
+)
+
+func status(running, connected float64) map[string]float64 {
+	return map[string]float64{"Threads_running": running, "Threads_connected": connected, "Innodb_row_lock_current_waits": 0}
+}
+
+func calm() [15]float64 {
+	var x [15]float64
+	for i := range len(Signals) {
+		x[i] = 1
+	}
+	return x
+}
+
+func TestHardLimitDuringWarmup(t *testing.T) {
+	r := NewRules(Round3Rules)
+	for i := range 9 {
+		fire, _ := r.Decide(calm(), sampler.Sample{Time: float64(i), Status: status(2, 100), MaxConnections: 151})
+		assert.False(t, fire)
+	}
+	fire, hard := r.Decide(calm(), sampler.Sample{Time: 10, Status: status(2, 129), MaxConnections: 151})
+	assert.True(t, fire)
+	assert.Equal(t, HardConnections, hard)
+
+	r = NewRules(Round3Rules)
+	busy := 0.95
+	for i := range 6 {
+		s := sampler.Sample{Time: float64(i), Status: status(float64(2+i), 10), MaxConnections: 151}
+		if i == 5 {
+			s.Host = &sampler.Host{DiskBusy: &busy}
+		}
+		fire, hard = r.Decide(calm(), s)
+	}
+	assert.True(t, fire)
+	assert.Equal(t, HardDisk, hard)
+
+	r = NewRules(Round3Rules)
+	for i := range 6 {
+		s := sampler.Sample{Time: float64(i), Status: status(2, 10), MaxConnections: 151}
+		if i == 5 {
+			s.Host = &sampler.Host{DiskBusy: &busy}
+		}
+		fire, hard = r.Decide(calm(), s)
+	}
+	assert.False(t, fire)
+	assert.Empty(t, hard)
+}
+
+func TestRulesNeedTwoSignsOrConfirm(t *testing.T) {
+	r := NewRules(Round3Rules)
+	x := calm()
+	x[0] = 5
+	for range 9 {
+		fire, _ := r.Decide(x, sampler.Sample{})
+		assert.False(t, fire)
+	}
+	fire, hard := r.Decide(x, sampler.Sample{})
+	assert.True(t, fire, "one sign for 10 s")
+	assert.Empty(t, hard)
+
+	r = NewRules(Round3Rules)
+	x[2] = 3
+	fire, _ = r.Decide(x, sampler.Sample{})
+	assert.False(t, fire)
+	fire, _ = r.Decide(x, sampler.Sample{})
+	assert.True(t, fire, "two signs for 2 s")
+}
+
+func TestCaptureEnds(t *testing.T) {
+	t0 := time.Unix(1_800_000_000, 0)
+	tr := NewTracker("db1")
+	var start, end *Event
+	for i := 0; i < 200; i++ {
+		ev := tr.Update(t0.Add(time.Duration(i)*time.Second), i < 5)
+		if ev != nil && ev.Kind == EventStart {
+			start = ev
+		}
+		if ev != nil && ev.Kind == EventEnd {
+			end = ev
+			break
+		}
+	}
+	require.NotNil(t, start)
+	require.NotNil(t, end)
+	assert.Equal(t, t0, start.At)
+	assert.Equal(t, t0.Add(65*time.Second), end.At)
+	assert.Equal(t, start.ID, end.ID)
+
+	var ids []string
+	var first *Event
+	tr = NewTracker("db1")
+	for i := 0; i <= 3700; i++ {
+		ev := tr.Update(t0.Add(time.Duration(i)*time.Second), true)
+		if ev == nil {
+			continue
+		}
+		if ev.Kind == EventStart {
+			ids = append(ids, ev.ID)
+		} else {
+			if first == nil {
+				first = ev
+			}
+			assert.Equal(t, ids[len(ids)-1], ev.ID)
+		}
+	}
+	require.NotNil(t, first)
+	assert.Equal(t, t0.Add(30*time.Minute), first.At)
+	require.GreaterOrEqual(t, len(ids), 2)
+	assert.NotEqual(t, ids[0], ids[1])
+	assert.NotEqual(t, NewTracker("db1").Update(t0, true).ID, NewTracker("db2").Update(t0, true).ID)
+}
