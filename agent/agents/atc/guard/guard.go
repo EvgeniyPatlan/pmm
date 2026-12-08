@@ -179,6 +179,13 @@ func (g *Guards) MustStop(b BurstState) (bool, Name) {
 	return true, why
 }
 
+// Trip shows guard n as active for the next 30 s.
+func (g *Guards) Trip(n Name) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.lastBad[n] = g.clock()
+}
+
 // Started records that a burst for service started.
 func (g *Guards) Started(service string) {
 	g.mu.Lock()

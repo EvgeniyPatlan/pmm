@@ -183,3 +183,14 @@ func TestLoweringWaits30s(t *testing.T) {
 	assert.True(t, start)
 	assert.False(t, g.Active()[CPU])
 }
+
+func TestTripShowsGuardForThirtySeconds(t *testing.T) {
+	c := newClock()
+	g := New(c.now)
+	g.Trip(Memory)
+	assert.True(t, g.Active()[Memory])
+	c.add(29 * time.Second)
+	assert.True(t, g.Active()[Memory])
+	c.add(2 * time.Second)
+	assert.False(t, g.Active()[Memory])
+}

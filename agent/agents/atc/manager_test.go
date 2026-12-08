@@ -159,3 +159,74 @@ func TestNinthServiceRefused(t *testing.T) {
 	assert.Equal(t, 1, h.logged("8 services"))
 	assert.Zero(t, h.vmStart.Load(), "record mode runs no vmagent")
 }
+
+func TestKillSwitchStopsHost(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "vmagent", func() bool { return h.vmStart.Load() == 1 && h.in.reservedCount() == 1 })
+	off := filepath.Join(h.cfg.Paths.ATCDataDir, "disable")
+	require.NoError(t, os.WriteFile(off, nil, 0o600))
+	eventually(t, "host stopped", func() bool { return h.vm.isStopped() && h.in.releasedCount() == 1 })
+	require.NoError(t, os.Remove(off))
+	eventually(t, "host back", func() bool { return h.vmStart.Load() == 2 && !h.vm.isStopped() })
+}
+
+func TestKillSwitchAtStartup(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	require.NoError(t, os.MkdirAll(h.cfg.Paths.ATCDataDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(h.cfg.Paths.ATCDataDir, "disable"), nil, 0o600))
+	h.send(h.inputs("db1"))
+	h.run()
+	time.Sleep(100 * time.Millisecond)
+	assert.Zero(t, h.vmStart.Load())
+	assert.Nil(t, h.source("db1"))
+}
+
+func TestDeadVmagentIsRestarted(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "vmagent", func() bool { return h.vmStart.Load() == 1 })
+	h.vm.dead.Store(true)
+	eventually(t, "restarted", func() bool { return h.vmStart.Load() >= 2 })
+	assert.Positive(t, h.logged("vmagent stopped running"))
+}
+
+func TestOversizedVmagentIsRestarted(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "vmagent", func() bool { return h.vmStart.Load() == 1 })
+	h.vm.rss.Store(200 << 20)
+	eventually(t, "restarted", func() bool { return h.vmStart.Load() >= 2 })
+	eventually(t, "memory guard", func() bool { return guardActive(t, h.mgr.Load().metrics, "memory") })
+}
+
+func TestRemovedServiceSeriesDropped(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	h.send(h.inputs("db1", "db2"))
+	eventually(t, "both", func() bool { s := h.source("db2"); return s != nil && s.calls.Load() > 2 })
+	m := h.mgr.Load()
+	h.send(h.inputs("db1"))
+	eventually(t, "db2 gone", func() bool {
+		for _, x := range gathered(t, m.metrics, "atc_mode") {
+			if label(x, "service_name") == "db2" {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func TestPanicInCleanupDoesNotCrash(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "sampling", func() bool { s := h.source("db1"); return s != nil && s.calls.Load() > 2 })
+	src := h.source("db1")
+	src.closePanics.Store(true)
+	src.panics.Store(true)
+	eventually(t, "fault logged", func() bool { return h.logged("disabled until") >= 1 && src.closed.Load() })
+}

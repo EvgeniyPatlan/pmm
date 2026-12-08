@@ -137,3 +137,55 @@ func TestRecordModeOnlyRecords(t *testing.T) {
 	assert.False(t, open)
 	assert.Len(t, st.s.rec.Window(0, 2e9), 60)
 }
+
+func (st *stepper) startBurst(t *testing.T) int {
+	t.Helper()
+	sec := 0
+	for ; !st.bursting() && sec < 115; sec++ {
+		st.at(t, sec)
+	}
+	require.True(t, st.bursting())
+	return sec
+}
+
+func TestBurstStopsWhenMySQLIsDown(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
+	sec := st.startBurst(t)
+	st.src.down.Store(true)
+	st.at(t, sec)
+	assert.False(t, st.bursting(), "the connections guard stops the burst at the next tick")
+}
+
+func TestCaptureEndsWithoutSamples(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
+	sec := st.startBurst(t)
+	st.src.missing.Store(true)
+	last := sec
+	for ; st.bursting() && sec < last+200; sec++ {
+		st.at(t, sec)
+	}
+	assert.InDelta(t, last+61, sec, 2, "the capture and its burst end 60 s after the last firing")
+	open, _ := st.s.tracker.Open()
+	assert.False(t, open)
+}
+
+func TestBurstStopsWhenVmagentMemoryIsUnreadable(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
+	sec := st.startBurst(t)
+	st.h.vm.rssErr.Store(true)
+	st.at(t, sec)
+	assert.False(t, st.bursting())
+}
+
+func TestExitEndsOpenCapture(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
+	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	sec := st.startBurst(t)
+	st.at(t, sec)
+	st.s.exit()
+	assert.False(t, st.bursting())
+	require.Len(t, gathered(t, st.m.metrics, "atc_incident_end_timestamp_seconds"), 1)
+	for _, m := range gathered(t, st.m.metrics, "atc_incident_active") {
+		assert.Zero(t, m.GetGauge().GetValue(), "type %s", label(m, "type"))
+	}
+}

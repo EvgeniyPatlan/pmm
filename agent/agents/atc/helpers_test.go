@@ -16,6 +16,7 @@ package atc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -23,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
@@ -98,10 +101,13 @@ func locks(from, to float64) pattern {
 }
 
 type fakeSource struct {
-	p      atomic.Pointer[pattern]
-	panics atomic.Bool
-	calls  atomic.Int64
-	closed atomic.Bool
+	p           atomic.Pointer[pattern]
+	panics      atomic.Bool
+	closePanics atomic.Bool
+	missing     atomic.Bool
+	down        atomic.Bool
+	calls       atomic.Int64
+	closed      atomic.Bool
 }
 
 func newSource(p pattern) *fakeSource {
@@ -115,17 +121,35 @@ func (s *fakeSource) Sample(_ context.Context, now float64) (sampler.Sample, boo
 	if s.panics.Load() {
 		panic("injected")
 	}
+	if s.missing.Load() || s.down.Load() {
+		return sampler.Sample{}, false
+	}
 	return (*s.p.Load())(now), true
 }
 
-func (s *fakeSource) FreeConnections(context.Context) int { return 10 }
-func (s *fakeSource) OwnDBSeconds() float64               { return 0.5 }
-func (s *fakeSource) Close()                              { s.closed.Store(true) }
+func (s *fakeSource) FreeConnections(context.Context) int {
+	if s.down.Load() {
+		return 0
+	}
+	return 10
+}
+
+func (s *fakeSource) OwnDBSeconds() float64 { return 0.5 }
+
+func (s *fakeSource) Close() {
+	s.closed.Store(true)
+	if s.closePanics.Load() {
+		panic("injected in close")
+	}
+}
 
 type fakeBurst struct {
 	mu      sync.Mutex
 	configs []string
 	stopped bool
+	dead    atomic.Bool
+	rss     atomic.Int64
+	rssErr  atomic.Bool
 }
 
 func (b *fakeBurst) Apply(cfg string) error {
@@ -145,13 +169,37 @@ func (b *fakeBurst) last() string {
 }
 
 func (b *fakeBurst) Scrapes() ([]burst.ScrapeState, error) { return nil, nil }
-func (b *fakeBurst) RSS() (int64, error)                   { return 20 << 20, nil }
+
+func (b *fakeBurst) RSS() (int64, error) {
+	if b.rssErr.Load() || b.dead.Load() {
+		return 0, errors.New("no such process")
+	}
+	rss := b.rss.Load()
+	if rss == 0 {
+		rss = 20 << 20
+	}
+	return rss, nil
+}
+
+func (b *fakeBurst) Running() bool { return !b.dead.Load() }
+
+func (b *fakeBurst) isStopped() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.stopped
+}
 
 func (b *fakeBurst) Stop() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.stopped = true
 	return nil
+}
+
+func (b *fakeBurst) restart() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.stopped = false
 }
 
 type harness struct {
@@ -194,6 +242,7 @@ func newHarness(t *testing.T, mode string) *harness {
 		},
 		startBurst: func(context.Context, burst.Params) (burstRunner, error) {
 			h.vmStart.Add(1)
+			h.vm.restart()
 			return h.vm, nil
 		},
 		serveMetrics: func(ctx context.Context, _ *metrics.Metrics, _ uint16) error {
@@ -273,4 +322,34 @@ func names(n int) []string {
 		out[i] = fmt.Sprintf("db%d", i+1)
 	}
 	return out
+}
+
+func (f *fakeInputs) releasedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.released)
+}
+
+// gathered returns the series of one metric family that c exports now.
+func gathered(t *testing.T, c prometheus.Collector, name string) []*dto.Metric {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	require.NoError(t, reg.Register(c))
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	for _, mf := range mfs {
+		if mf.GetName() == name {
+			return mf.GetMetric()
+		}
+	}
+	return nil
+}
+
+func label(m *dto.Metric, name string) string {
+	for _, l := range m.GetLabel() {
+		if l.GetName() == name {
+			return l.GetValue()
+		}
+	}
+	return ""
 }

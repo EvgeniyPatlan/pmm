@@ -43,7 +43,13 @@ import (
 const (
 	killSwitchFile  = "disable"
 	remoteWritePath = "/victoriametrics/api/v1/write"
+	hostMaxRSS      = 128 << 20
+	restartFirst    = 5 * time.Second
+	restartMax      = 5 * time.Minute
+	restartHealthy  = 10 * time.Minute
 )
+
+var errBackoff = errors.New("waiting before the next vmagent start")
 
 type configGetter interface {
 	Get() *config.Config
@@ -67,6 +73,7 @@ type burstRunner interface {
 	Apply(cfg string) error
 	Scrapes() ([]burst.ScrapeState, error)
 	RSS() (int64, error)
+	Running() bool
 	Stop() error
 }
 
@@ -180,6 +187,9 @@ type manager struct {
 	stopMetrics context.CancelFunc
 	burstJob    *scrape.Job
 	burstOwner  string
+	nextStart   time.Time
+	backoff     time.Duration
+	vmSince     time.Time
 }
 
 func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager {
@@ -195,17 +205,20 @@ func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager
 func (m *manager) loop(ctx context.Context) {
 	t := time.NewTicker(m.d.tick)
 	defer t.Stop()
+	m.checkKillSwitch(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case in := <-m.in.ATCInputs():
 			m.latest = &in
+			m.checkKillSwitch(ctx)
 			m.apply(ctx)
 		case name := <-m.faults:
 			m.onFault(name)
 		case <-t.C:
 			m.checkKillSwitch(ctx)
+			m.superviseHost(ctx)
 		}
 	}
 }
@@ -228,7 +241,7 @@ func (m *manager) apply(ctx context.Context) {
 			m.l.Warnf("Incident capture is off: %s; it runs only with PMM's own metrics storage.", reason)
 			m.offReason = reason
 		}
-		m.stopServices()
+		m.off()
 		return
 	}
 	m.offReason = ""
@@ -254,7 +267,7 @@ func (m *manager) apply(ctx context.Context) {
 	m.tooMany = len(admitted) < len(names)
 	if len(admitted) > 0 {
 		err = m.ensureHost(ctx)
-		if err != nil {
+		if err != nil && !errors.Is(err, errBackoff) {
 			m.l.Errorf("Incident capture cannot start its vmagent, bursts are off: %s.", err)
 		}
 	}
@@ -264,8 +277,12 @@ func (m *manager) apply(ctx context.Context) {
 func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]scrape.Target, cnf map[string]string) {
 	for name, h := range m.services {
 		t, ok := wanted[name]
-		if !ok || !slices.Contains(admitted, name) || !sameTarget(t, h.target) || cnf[t.AgentID] != h.myCnf {
+		kept := ok && slices.Contains(admitted, name)
+		if !kept || !sameTarget(t, h.target) || cnf[t.AgentID] != h.myCnf {
 			m.stopService(name)
+		}
+		if !kept {
+			m.metrics.RemoveService(name)
 		}
 	}
 	for _, name := range admitted {
@@ -309,6 +326,15 @@ func (m *manager) stopServices() {
 	}
 }
 
+// off stops the services, drops their series and stops the host's vmagent and metrics server.
+func (m *manager) off() {
+	for name := range m.services {
+		m.stopService(name)
+		m.metrics.RemoveService(name)
+	}
+	m.stopHost()
+}
+
 func (m *manager) checkKillSwitch(ctx context.Context) {
 	_, err := os.Stat(filepath.Join(m.cfg.Paths.ATCDataDir, killSwitchFile))
 	off := err == nil
@@ -316,7 +342,7 @@ func (m *manager) checkKillSwitch(ctx context.Context) {
 	case off && !m.disabled:
 		m.l.Warnf("Incident capture is paused: %s exists.", filepath.Join(m.cfg.Paths.ATCDataDir, killSwitchFile))
 		m.disabled = true
-		m.stopServices()
+		m.off()
 	case !off && m.disabled:
 		m.l.Info("Incident capture resumes.")
 		m.disabled = false
@@ -348,6 +374,10 @@ func (m *manager) ensureHost(ctx context.Context) error {
 	if m.vm != nil {
 		return nil
 	}
+	now := m.d.clock()
+	if now.Before(m.nextStart) {
+		return errBackoff
+	}
 	if m.stopMetrics == nil {
 		port, err := m.in.ReservePort()
 		if err != nil {
@@ -373,10 +403,57 @@ func (m *manager) ensureHost(ctx context.Context) error {
 		Ports: m.in,
 	})
 	if err != nil {
+		m.delayStart(now)
 		return err
 	}
-	m.vm = vm
+	m.vm, m.vmSince = vm, now
 	return m.render()
+}
+
+// delayStart pushes the next vmagent start back, doubling the wait up to restartMax; hostMu must be held.
+func (m *manager) delayStart(now time.Time) {
+	m.backoff = min(max(2*m.backoff, restartFirst), restartMax)
+	m.nextStart = now.Add(m.backoff)
+}
+
+// superviseHost restarts a vmagent that died or grew past hostMaxRSS.
+func (m *manager) superviseHost(ctx context.Context) {
+	if m.disabled || m.faulted.Load() || len(m.services) == 0 || m.cfg.ATC.Mode == config.ATCModeRecord {
+		return
+	}
+	m.hostMu.Lock()
+	vm := m.vm
+	why := ""
+	if vm != nil {
+		rss, err := vm.RSS()
+		switch {
+		case !vm.Running():
+			why = "vmagent stopped running"
+		case err != nil:
+			why = "vmagent memory is unreadable: " + err.Error()
+		case rss > hostMaxRSS:
+			why = fmt.Sprintf("vmagent uses %d MiB", rss>>20)
+			m.guards.Trip(guard.Memory)
+		}
+	}
+	now := m.d.clock()
+	if vm != nil && why == "" && now.Sub(m.vmSince) >= restartHealthy {
+		m.backoff = 0
+	}
+	if why != "" {
+		m.l.Warnf("Incident capture restarts its vmagent: %s.", why)
+		_ = vm.Stop()
+		m.vm, m.burstJob, m.burstOwner = nil, nil, ""
+		m.delayStart(now)
+	}
+	m.hostMu.Unlock()
+	if vm != nil && why == "" {
+		return
+	}
+	err := m.ensureHost(ctx)
+	if err != nil && !errors.Is(err, errBackoff) {
+		m.l.Errorf("Incident capture cannot start its vmagent, bursts are off: %s.", err)
+	}
 }
 
 // render writes the vmagent config; hostMu must be held.
@@ -411,8 +488,19 @@ func (m *manager) host() burstRunner {
 	return m.vm
 }
 
+// hostFor returns the vmagent and whether its burst job belongs to owner.
+func (m *manager) hostFor(owner string) (burstRunner, bool) {
+	m.hostMu.Lock()
+	defer m.hostMu.Unlock()
+	return m.vm, m.burstOwner == owner
+}
+
 func (m *manager) shutdown() {
 	m.stopServices()
+	m.stopHost()
+}
+
+func (m *manager) stopHost() {
 	m.hostMu.Lock()
 	defer m.hostMu.Unlock()
 	if m.vm != nil {
@@ -422,6 +510,7 @@ func (m *manager) shutdown() {
 		}
 		m.vm = nil
 	}
+	m.burstJob, m.burstOwner = nil, ""
 	if m.stopMetrics != nil {
 		m.stopMetrics()
 		_ = m.in.ReleasePort(m.metricsPort)

@@ -75,14 +75,10 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 
 func (s *service) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
+	defer s.contain()
 	defer s.src.Close()
 	defer s.exit()
-	defer func() {
-		r := recover()
-		if r != nil {
-			s.m.fault(s.name, r)
-		}
-	}()
+	defer s.contain()
 	t := time.NewTicker(s.m.d.tick)
 	defer t.Stop()
 	for {
@@ -95,13 +91,24 @@ func (s *service) run(ctx context.Context, done chan struct{}) {
 	}
 }
 
+// contain turns a panic into a fault; it runs before the cleanup and again after it.
+func (s *service) contain() {
+	r := recover()
+	if r != nil {
+		s.m.fault(s.name, r)
+	}
+}
+
 func (s *service) step(ctx context.Context, now time.Time) {
 	smp, ok := s.src.Sample(ctx, unixSeconds(now))
+	mode := s.m.cfg.ATC.Mode
 	if !ok {
+		if mode != config.ATCModeRecord {
+			s.withoutSample(ctx, now)
+		}
 		return
 	}
 	s.rec.Add(smp)
-	mode := s.m.cfg.ATC.Mode
 	if mode == config.ATCModeRecord {
 		return
 	}
@@ -126,16 +133,31 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		s.onStart(ctx, now, ev, smp, ratios, hard)
 	}
 	if s.burstOn {
-		s.checkBurst(ctx, now, smp)
+		s.checkBurst(ctx, smp)
 	}
 	if ev != nil && ev.Kind == detect.EventEnd {
-		s.stopBurst("capture ended")
-		s.m.metrics.IncidentEnded(s.name, *ev)
-		s.m.l.WithField("service", s.name).Infof("Capture %s ended.", ev.ID)
-		s.capture = nil
+		s.endCapture(*ev)
 	}
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
+}
+
+// withoutSample keeps the guards and the capture end running while the sampler has nothing.
+func (s *service) withoutSample(ctx context.Context, now time.Time) {
+	ev := s.tracker.Update(now, false)
+	if s.burstOn {
+		s.checkBurst(ctx, sampler.Sample{})
+	}
+	if ev != nil && ev.Kind == detect.EventEnd {
+		s.endCapture(*ev)
+	}
+}
+
+func (s *service) endCapture(ev detect.Event) {
+	s.stopBurst("capture ended")
+	s.m.metrics.IncidentEnded(s.name, ev)
+	s.m.l.WithField("service", s.name).Infof("Capture %s ended.", ev.ID)
+	s.capture = nil
 }
 
 func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64, hard string) {
@@ -181,38 +203,46 @@ func (s *service) free(ctx context.Context, smp sampler.Sample) int {
 	return s.src.FreeConnections(ctx)
 }
 
-func (s *service) checkBurst(ctx context.Context, now time.Time, smp sampler.Sample) {
+func (s *service) checkBurst(ctx context.Context, smp sampler.Sample) {
 	b := guard.BurstState{Service: s.name, Started: s.burstStart, FreeConns: s.free(ctx, smp)}
-	vm := s.m.host()
-	if vm == nil {
+	vm, owns := s.m.hostFor(s.name)
+	if vm == nil || !owns {
 		s.stopBurst("vmagent gone")
 		return
 	}
 	scrapes, err := vm.Scrapes()
-	if err == nil {
-		interval := float64(scrape.IntervalS[s.burstKind])
-		for _, sc := range scrapes {
-			if sc.Job != "atc_burst" {
-				continue
-			}
-			b.SlowestScrapeShare = max(b.SlowestScrapeShare, sc.Duration/interval)
-			if sc.Error != "" && strings.Contains(strings.ToLower(sc.Error), "timeout") {
-				b.ScrapeTimeouts++
-			}
+	if err != nil {
+		s.stopBurst("burst scrapes are unreadable")
+		return
+	}
+	interval := float64(scrape.IntervalS[s.burstKind])
+	for _, sc := range scrapes {
+		if sc.Job != "atc_burst" {
+			continue
+		}
+		b.SlowestScrapeShare = max(b.SlowestScrapeShare, sc.Duration/interval)
+		if sc.Error != "" && strings.Contains(strings.ToLower(sc.Error), "timeout") {
+			b.ScrapeTimeouts++
 		}
 	}
 	s.scrapeShare = b.SlowestScrapeShare
-	b.RSS, _ = vm.RSS()
+	b.RSS, err = vm.RSS()
+	if err != nil {
+		s.stopBurst("vmagent memory is unreadable")
+		return
+	}
 	stop, why := s.m.guards.MustStop(b)
 	if stop {
 		s.stopBurst("the " + string(why) + " guard")
 	}
-	_ = now
 }
 
-// exit clears the burst and leaves the last view with the guards as they are now.
+// exit clears the burst, ends an open capture and leaves the last view with the guards as they are now.
 func (s *service) exit() {
 	s.stopBurst("service stopped")
+	if s.capture != nil {
+		s.endCapture(detect.Event{Kind: detect.EventEnd, ID: s.capture.ID, At: s.m.d.clock(), Type: s.capture.Type})
+	}
 	if s.view.Mode == "" {
 		return
 	}
