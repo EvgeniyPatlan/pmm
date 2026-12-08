@@ -263,4 +263,3 @@ func b2f(b bool) float64 {
 	}
 	return 0
 }
-

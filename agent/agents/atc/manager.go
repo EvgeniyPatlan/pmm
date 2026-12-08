@@ -1,0 +1,465 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package atc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/sirupsen/logrus"
+
+	"github.com/percona/pmm/agent/agents/atc/burst"
+	"github.com/percona/pmm/agent/agents/atc/guard"
+	"github.com/percona/pmm/agent/agents/atc/metrics"
+	"github.com/percona/pmm/agent/agents/atc/mycnf"
+	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
+	"github.com/percona/pmm/agent/agents/supervisor"
+	"github.com/percona/pmm/agent/config"
+)
+
+const (
+	killSwitchFile  = "disable"
+	remoteWritePath = "/victoriametrics/api/v1/write"
+)
+
+type configGetter interface {
+	Get() *config.Config
+}
+
+// Inputs are what atc takes from the supervisor.
+type Inputs interface {
+	ATCInputs() <-chan supervisor.ATCInputs
+	ReservePort() (uint16, error)
+	ReleasePort(port uint16) error
+}
+
+type source interface {
+	Sample(ctx context.Context, now float64) (sampler.Sample, bool)
+	FreeConnections(ctx context.Context) int
+	OwnDBSeconds() float64
+	Close()
+}
+
+type burstRunner interface {
+	Apply(cfg string) error
+	Scrapes() ([]burst.ScrapeState, error)
+	RSS() (int64, error)
+	Stop() error
+}
+
+type deps struct {
+	newSource    func(myCnf string) (source, error)
+	startBurst   func(ctx context.Context, p burst.Params) (burstRunner, error)
+	serveMetrics func(ctx context.Context, m *metrics.Metrics, port uint16) error
+	targets      func(scrapeConfig string) ([]scrape.Target, error)
+	clock        func() time.Time
+	tick         time.Duration
+	cpuShare     func() float64
+	onManager    func(m *manager)
+}
+
+func unixSeconds(t time.Time) float64 {
+	return float64(t.UnixNano()) / 1e9
+}
+
+func defaultDeps() deps {
+	return deps{
+		newSource: func(myCnf string) (source, error) {
+			c, err := mycnf.Parse(myCnf)
+			if err != nil {
+				return nil, err
+			}
+			return sampler.New(sampler.MySQLDialer(c), func() float64 { return unixSeconds(time.Now()) }, "/proc"), nil
+		},
+		startBurst: func(ctx context.Context, p burst.Params) (burstRunner, error) {
+			return burst.Start(ctx, p)
+		},
+		serveMetrics: metrics.Serve,
+		targets:      scrape.MySQLTargets,
+		clock:        time.Now,
+		tick:         time.Second,
+		cpuShare:     newCPUMeter().share,
+	}
+}
+
+// Run captures incidents of the local MySQL services until ctx ends; a fault disables it, never the agent.
+func Run(ctx context.Context, cfg configGetter, in Inputs, l *logrus.Entry) {
+	run(ctx, cfg.Get(), in, l, defaultDeps())
+}
+
+func run(ctx context.Context, cfg *config.Config, in Inputs, l *logrus.Entry, d deps) {
+	defer func() {
+		r := recover()
+		if r != nil {
+			l.Errorf("Incident capture stopped after a fault: %v\n%s", r, debug.Stack())
+		}
+	}()
+	if cfg.ATC.Mode == "" || cfg.ATC.Mode == config.ATCModeOff {
+		return
+	}
+	err := cfg.ATC.Validate()
+	if err != nil {
+		l.Errorf("Incident capture is off: %s.", err)
+		return
+	}
+	err = checkDataDir(cfg.Paths.ATCDataDir)
+	if err != nil {
+		l.Errorf("Incident capture is off: data directory %s is not writable: %s.", cfg.Paths.ATCDataDir, err)
+		return
+	}
+	m := newManager(cfg, in, l, d)
+	if d.onManager != nil {
+		d.onManager(m)
+	}
+	defer m.shutdown()
+	m.loop(ctx)
+}
+
+func checkDataDir(dir string) error {
+	err := os.MkdirAll(dir, 0o700)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".write-check-")
+	if err != nil {
+		return err
+	}
+	_ = f.Close()
+	return os.Remove(f.Name())
+}
+
+type handle struct {
+	target scrape.Target
+	myCnf  string
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type manager struct {
+	cfg     *config.Config
+	in      Inputs
+	l       *logrus.Entry
+	d       deps
+	guards  *guard.Guards
+	metrics *metrics.Metrics
+
+	latest    *supervisor.ATCInputs
+	services  map[string]*handle
+	offReason string
+	disabled  bool
+	tooMany   bool
+	faults    chan string
+	faulted   atomic.Bool
+
+	hostMu      sync.Mutex
+	vm          burstRunner
+	metricsPort uint16
+	stopMetrics context.CancelFunc
+	burstJob    *scrape.Job
+	burstOwner  string
+}
+
+func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager {
+	return &manager{
+		cfg: cfg, in: in, l: l, d: d,
+		guards:   guard.New(d.clock),
+		metrics:  metrics.New(),
+		services: make(map[string]*handle),
+		faults:   make(chan string, 1),
+	}
+}
+
+func (m *manager) loop(ctx context.Context) {
+	t := time.NewTicker(m.d.tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case in := <-m.in.ATCInputs():
+			m.latest = &in
+			m.apply(ctx)
+		case name := <-m.faults:
+			m.onFault(name)
+		case <-t.C:
+			m.checkKillSwitch(ctx)
+		}
+	}
+}
+
+func notStandaloneReason(in supervisor.ATCInputs) string {
+	if len(in.ExtraVMEnv) > 0 {
+		return "vmagent has extra settings: " + strings.Join(in.ExtraVMEnv, ", ")
+	}
+	return "vmagent writes to a custom remote-write address"
+}
+
+func (m *manager) apply(ctx context.Context) {
+	if m.latest == nil || m.disabled || m.faulted.Load() {
+		return
+	}
+	in := *m.latest
+	if !in.Standalone {
+		reason := notStandaloneReason(in)
+		if reason != m.offReason {
+			m.l.Warnf("Incident capture is off: %s; it runs only with PMM's own metrics storage.", reason)
+			m.offReason = reason
+		}
+		m.stopServices()
+		return
+	}
+	m.offReason = ""
+	targets, err := m.d.targets(in.ScrapeConfig)
+	if err != nil {
+		m.l.Errorf("Incident capture cannot read the MySQL targets: %s.", err)
+		return
+	}
+	wanted := make(map[string]scrape.Target)
+	var names []string
+	for _, t := range targets {
+		_, ok := in.MyCnf[t.AgentID]
+		if ok {
+			wanted[t.ServiceName] = t
+			names = append(names, t.ServiceName)
+		}
+	}
+	slices.Sort(names)
+	admitted := m.guards.Admit(names)
+	if len(admitted) < len(names) && !m.tooMany {
+		m.l.Warnf("Incident capture watches at most 8 services per host; %d are left out.", len(names)-len(admitted))
+	}
+	m.tooMany = len(admitted) < len(names)
+	if len(admitted) > 0 {
+		err = m.ensureHost(ctx)
+		if err != nil {
+			m.l.Errorf("Incident capture cannot start its vmagent, bursts are off: %s.", err)
+		}
+	}
+	m.reconcile(ctx, admitted, wanted, in.MyCnf)
+}
+
+func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]scrape.Target, cnf map[string]string) {
+	for name, h := range m.services {
+		t, ok := wanted[name]
+		if !ok || !slices.Contains(admitted, name) || !sameTarget(t, h.target) || cnf[t.AgentID] != h.myCnf {
+			m.stopService(name)
+		}
+	}
+	for _, name := range admitted {
+		_, running := m.services[name]
+		if running {
+			continue
+		}
+		t := wanted[name]
+		src, err := m.d.newSource(cnf[t.AgentID])
+		if err != nil {
+			m.l.WithField("service", name).Warnf("Incident capture skips the service: %s.", err)
+			continue
+		}
+		m.metrics.SetService(name, t.Labels)
+		sctx, cancel := context.WithCancel(ctx)
+		h := &handle{target: t, myCnf: cnf[t.AgentID], cancel: cancel, done: make(chan struct{})}
+		m.services[name] = h
+		s := m.newService(t, src)
+		go s.run(sctx, h.done)
+	}
+}
+
+func sameTarget(a, b scrape.Target) bool {
+	return a.AgentID == b.AgentID && a.Address == b.Address && a.Scheme == b.Scheme && a.MetricsPath == b.MetricsPath &&
+		a.Username == b.Username && a.Password == b.Password
+}
+
+func (m *manager) stopService(name string) {
+	h, ok := m.services[name]
+	if !ok {
+		return
+	}
+	h.cancel()
+	<-h.done
+	delete(m.services, name)
+}
+
+func (m *manager) stopServices() {
+	for name := range m.services {
+		m.stopService(name)
+	}
+}
+
+func (m *manager) checkKillSwitch(ctx context.Context) {
+	_, err := os.Stat(filepath.Join(m.cfg.Paths.ATCDataDir, killSwitchFile))
+	off := err == nil
+	switch {
+	case off && !m.disabled:
+		m.l.Warnf("Incident capture is paused: %s exists.", filepath.Join(m.cfg.Paths.ATCDataDir, killSwitchFile))
+		m.disabled = true
+		m.stopServices()
+	case !off && m.disabled:
+		m.l.Info("Incident capture resumes.")
+		m.disabled = false
+		m.apply(ctx)
+	}
+}
+
+// fault is called by a service goroutine that recovered a panic.
+func (m *manager) fault(name string, r any) {
+	m.l.WithField("service", name).Errorf("Incident capture fault, disabled until pmm-agent restarts: %v\n%s", r, debug.Stack())
+	m.faulted.Store(true)
+	m.guards.Fault()
+	select {
+	case m.faults <- name:
+	default:
+	}
+}
+
+func (m *manager) onFault(string) {
+	m.stopServices()
+}
+
+func (m *manager) ensureHost(ctx context.Context) error {
+	if m.cfg.ATC.Mode == config.ATCModeRecord {
+		return nil
+	}
+	m.hostMu.Lock()
+	defer m.hostMu.Unlock()
+	if m.vm != nil {
+		return nil
+	}
+	if m.stopMetrics == nil {
+		port, err := m.in.ReservePort()
+		if err != nil {
+			return fmt.Errorf("cannot reserve a port for metrics: %w", err)
+		}
+		mctx, cancel := context.WithCancel(ctx)
+		m.metricsPort, m.stopMetrics = port, cancel
+		go func() {
+			err := m.d.serveMetrics(mctx, m.metrics, port)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				m.l.Errorf("Incident capture metrics stopped: %s.", err)
+			}
+		}()
+	}
+	scheme := "https://"
+	if m.cfg.Server.WithoutTLS {
+		scheme = "http://"
+	}
+	vm, err := m.d.startBurst(ctx, burst.Params{
+		Binary: m.cfg.Paths.VMAgent, Dir: filepath.Join(m.cfg.Paths.ATCDataDir, "vmagent"),
+		RemoteWriteURL: scheme + m.cfg.Server.Address + remoteWritePath,
+		Username:       m.cfg.Server.Username, Password: m.cfg.Server.Password, InsecureTLS: m.cfg.Server.InsecureTLS,
+		Ports: m.in,
+	})
+	if err != nil {
+		return err
+	}
+	m.vm = vm
+	return m.render()
+}
+
+// render writes the vmagent config; hostMu must be held.
+func (m *manager) render() error {
+	if m.vm == nil {
+		return nil
+	}
+	text, err := scrape.RenderConfig(m.burstJob, scrape.SelfJob{Address: fmt.Sprintf("127.0.0.1:%d", m.metricsPort)})
+	if err != nil {
+		return err
+	}
+	return m.vm.Apply(text)
+}
+
+// setBurst sets or clears the host's one burst job; clearing only removes the owner's own job.
+func (m *manager) setBurst(owner string, job *scrape.Job) error {
+	m.hostMu.Lock()
+	defer m.hostMu.Unlock()
+	if job == nil && m.burstOwner != owner {
+		return nil
+	}
+	m.burstJob, m.burstOwner = job, owner
+	if job == nil {
+		m.burstOwner = ""
+	}
+	return m.render()
+}
+
+func (m *manager) host() burstRunner {
+	m.hostMu.Lock()
+	defer m.hostMu.Unlock()
+	return m.vm
+}
+
+func (m *manager) shutdown() {
+	m.stopServices()
+	m.hostMu.Lock()
+	defer m.hostMu.Unlock()
+	if m.vm != nil {
+		err := m.vm.Stop()
+		if err != nil {
+			m.l.Warnf("Incident capture vmagent did not stop cleanly: %s.", err)
+		}
+		m.vm = nil
+	}
+	if m.stopMetrics != nil {
+		m.stopMetrics()
+		_ = m.in.ReleasePort(m.metricsPort)
+		m.stopMetrics = nil
+	}
+}
+
+type cpuMeter struct {
+	mu   sync.Mutex
+	at   time.Time
+	used time.Duration
+}
+
+func newCPUMeter() *cpuMeter {
+	c := &cpuMeter{}
+	c.at, c.used = time.Now(), cpuUsed()
+	return c
+}
+
+func cpuUsed() time.Duration {
+	var ru syscall.Rusage
+	err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+}
+
+// share is the agent's CPU use since the previous call, as a share of one core.
+func (c *cpuMeter) share() float64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now, used := time.Now(), cpuUsed()
+	wall := now.Sub(c.at)
+	s := 0.0
+	if wall > 0 {
+		s = float64(used-c.used) / float64(wall)
+	}
+	c.at, c.used = now, used
+	return s
+}

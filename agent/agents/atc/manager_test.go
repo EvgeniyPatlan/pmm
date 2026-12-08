@@ -1,0 +1,161 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package atc
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/config"
+)
+
+func TestOffStartsNothing(t *testing.T) {
+	h := newHarness(t, config.ATCModeOff)
+	_, done := h.run()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return in off mode")
+	}
+	assert.Zero(t, h.in.reservedCount())
+	assert.NoDirExists(t, h.cfg.Paths.ATCDataDir)
+	assert.Zero(t, h.vmStart.Load())
+}
+
+func TestStaysOffWhenNotStandalone(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.run()
+	in := h.inputs("db1")
+	in.Standalone, in.ExtraVMEnv = false, []string{"VMAGENT_remoteWrite_url"}
+	h.send(in)
+	eventually(t, "reason logged", func() bool { return h.logged("VMAGENT_remoteWrite_url") == 1 })
+	h.send(in)
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, 1, h.logged("VMAGENT_remoteWrite_url"), "logged once")
+	assert.Zero(t, h.vmStart.Load())
+	assert.Zero(t, h.in.reservedCount())
+	assert.Nil(t, h.source("db1"))
+
+	in.ExtraVMEnv = nil
+	h.send(in)
+	eventually(t, "custom write url logged", func() bool { return h.logged("remote-write") == 1 })
+}
+
+func TestDataDirNotWritable(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	require.NoError(t, os.MkdirAll(h.cfg.Paths.ATCDataDir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(h.cfg.Paths.ATCDataDir, 0o700) })
+	_, done := h.run()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return")
+	}
+	assert.Equal(t, 1, h.logged("not writable"))
+	assert.Zero(t, h.in.reservedCount())
+}
+
+func TestTargetVanishesMidBurst(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.pattern = locks(1_800_000_020, 1e12)
+	h.run()
+	h.send(h.inputs("db1", "db2"))
+	eventually(t, "burst for db1 or db2", func() bool { return strings.Contains(h.vm.last(), "job_name: atc_burst") })
+	burstFor := "db1"
+	if !strings.Contains(h.vm.last(), "service_name: db1") {
+		burstFor = "db2"
+	}
+	other := map[string]string{"db1": "db2", "db2": "db1"}[burstFor]
+	src := h.source(burstFor)
+	h.send(h.inputs(other))
+	eventually(t, "burst job gone", func() bool { return !strings.Contains(h.vm.last(), "service_name: "+burstFor) })
+	eventually(t, "service stopped", src.closed.Load)
+	calls := src.calls.Load()
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, calls, src.calls.Load(), "no more samples")
+}
+
+func TestKillSwitch(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.pattern = locks(1_800_000_020, 1e12)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "burst", func() bool { return strings.Contains(h.vm.last(), "job_name: atc_burst") })
+	off := filepath.Join(h.cfg.Paths.ATCDataDir, "disable")
+	require.NoError(t, os.WriteFile(off, nil, 0o600))
+	src := h.source("db1")
+	eventually(t, "stopped", func() bool { return src.closed.Load() && !strings.Contains(h.vm.last(), "job_name: atc_burst") })
+	require.NoError(t, os.Remove(off))
+	eventually(t, "resumed", func() bool { s := h.source("db1"); return s != src && s.calls.Load() > 0 })
+}
+
+func TestPanicDisablesUntilRestart(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	_, done := h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "sampling", func() bool { s := h.source("db1"); return s != nil && s.calls.Load() > 2 })
+	h.source("db1").panics.Store(true)
+	eventually(t, "fault logged", func() bool { return h.logged("disabled until") == 1 })
+	h.send(h.inputs("db1", "db2"))
+	time.Sleep(100 * time.Millisecond)
+	assert.Nil(t, h.source("db2"), "no new services after a fault")
+	select {
+	case <-done:
+		t.Fatal("Run returned after a fault")
+	default:
+	}
+	m := h.mgr.Load()
+	require.NotNil(t, m)
+	assert.True(t, guardActive(t, m.metrics, "fault"))
+}
+
+func guardActive(t *testing.T, c prometheus.Collector, name string) bool {
+	t.Helper()
+	reg := prometheus.NewRegistry()
+	require.NoError(t, reg.Register(c))
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	for _, mf := range mfs {
+		if mf.GetName() != "atc_guard_active" {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "guard" && l.GetValue() == name && m.GetGauge().GetValue() == 1 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestNinthServiceRefused(t *testing.T) {
+	h := newHarness(t, config.ATCModeRecord)
+	h.run()
+	h.send(h.inputs(names(9)...))
+	eventually(t, "eight sampled", func() bool { return h.source("db8") != nil })
+	time.Sleep(50 * time.Millisecond)
+	assert.Nil(t, h.source("db9"))
+	assert.Equal(t, 1, h.logged("8 services"))
+	assert.Zero(t, h.vmStart.Load(), "record mode runs no vmagent")
+}

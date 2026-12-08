@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/percona/pmm/agent/agentlocal"
+	"github.com/percona/pmm/agent/agents/atc"
 	"github.com/percona/pmm/agent/agents/supervisor"
 	"github.com/percona/pmm/agent/client"
 	"github.com/percona/pmm/agent/config"
@@ -95,6 +96,9 @@ func Run() {
 			localServer.Run(ctx, reloadCh)
 			cancel()
 		}()
+		wg.Go(func() {
+			atc.Run(ctx, configStorage, supervisor, logrus.WithField("component", "atc"))
+		})
 
 		processClientUntilCancel(ctx, client, reloadCh)
 

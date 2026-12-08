@@ -133,3 +133,10 @@ func TestCaptureEnds(t *testing.T) {
 	assert.NotEqual(t, ids[0], ids[1])
 	assert.NotEqual(t, NewTracker("db1").Update(t0, true).ID, NewTracker("db2").Update(t0, true).ID)
 }
+
+func TestThresholds(t *testing.T) {
+	th := Thresholds(RuleParams{Scale: 1.5, Hold: 3, Confirm: 10})
+	assert.InDelta(t, 6.0, th[0], 1e-12)
+	assert.InDelta(t, 3.0, th[2], 1e-12)
+	assert.Zero(t, th[5])
+}

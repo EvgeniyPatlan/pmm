@@ -1,0 +1,139 @@
+// Copyright (C) 2026 Percona LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//  http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package atc
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/config"
+)
+
+// stepper drives one service second by second with a fake clock.
+type stepper struct {
+	h   *harness
+	m   *manager
+	s   *service
+	src *fakeSource
+	t0  time.Time
+	now time.Time
+}
+
+func newStepper(t *testing.T, mode string, p pattern) *stepper {
+	t.Helper()
+	h := newHarness(t, mode)
+	st := &stepper{h: h, t0: time.Unix(1_800_000_000, 0)}
+	st.now = st.t0
+	h.d.clock = func() time.Time { return st.now }
+	m := newManager(h.cfg, h.in, h.l, h.d)
+	require.NoError(t, m.ensureHost(t.Context()))
+	t.Cleanup(m.shutdown)
+	targets, err := h.d.targets("db1")
+	require.NoError(t, err)
+	st.m, st.src = m, newSource(p)
+	st.s = m.newService(targets[0], st.src)
+	return st
+}
+
+func (st *stepper) at(t *testing.T, sec int) {
+	t.Helper()
+	st.now = st.t0.Add(time.Duration(sec) * time.Second)
+	st.s.step(t.Context(), st.now)
+}
+
+func (st *stepper) bursting() bool {
+	return strings.Contains(st.h.vm.last(), "job_name: atc_burst")
+}
+
+func TestRulesModeBursts(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1_800_000_200))
+	for sec := 0; sec < 100; sec++ {
+		st.at(t, sec)
+	}
+	assert.False(t, st.bursting())
+	sec := 100
+	for ; !st.bursting() && sec < 115; sec++ {
+		st.at(t, sec)
+	}
+	require.True(t, st.bursting(), "burst within 15 s of the lock pile-up")
+	cfg := st.h.vm.last()
+	assert.Contains(t, cfg, "scrape_interval: 2s")
+	assert.Contains(t, cfg, "engine_innodb_status")
+	for ; st.bursting() && sec < 400; sec++ {
+		st.at(t, sec)
+	}
+	assert.False(t, st.bursting())
+	assert.InDelta(t, 261, sec, 2, "burst ends with the capture, 60 s after the last firing")
+}
+
+func TestBurstStopsAtFiveMinutes(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+		s := calm(t)
+		if t >= 1_800_000_100 {
+			s.Status["Threads_connected"] = 130
+		}
+		return s
+	})
+	sec := 0
+	for ; !st.bursting() && sec < 115; sec++ {
+		st.at(t, sec)
+	}
+	require.True(t, st.bursting())
+	assert.Contains(t, st.h.vm.last(), "info_schema.processlist")
+	started := sec
+	for ; st.bursting() && sec < 1000; sec++ {
+		st.at(t, sec)
+	}
+	assert.InDelta(t, 300, sec-started, 2)
+	open, _ := st.s.tracker.Open()
+	assert.True(t, open, "the capture outlives its burst")
+}
+
+func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
+	st := newStepper(t, config.ATCModeShadow, func(t float64) sampler.Sample {
+		s := calm(t)
+		if t >= 1_800_000_300 {
+			s.Status["Threads_running"] = 10.5
+			s.Status["Innodb_row_lock_current_waits"] = 0.9
+		}
+		return s
+	})
+	classifier := false
+	for sec := 0; sec < 360; sec++ {
+		st.at(t, sec)
+		v := st.s.view
+		classifier = classifier || v.Actions["classifier"]
+		assert.False(t, v.Actions["rules"], "second %d", sec)
+		assert.False(t, st.bursting(), "second %d", sec)
+	}
+	assert.True(t, classifier, "the classifier fired in shadow")
+	assert.Positive(t, st.s.view.Risk)
+}
+
+func TestRecordModeOnlyRecords(t *testing.T) {
+	st := newStepper(t, config.ATCModeRecord, locks(1_800_000_010, 1e12))
+	for sec := 0; sec < 60; sec++ {
+		st.at(t, sec)
+	}
+	assert.False(t, st.bursting())
+	open, _ := st.s.tracker.Open()
+	assert.False(t, open)
+	assert.Len(t, st.s.rec.Window(0, 2e9), 60)
+}

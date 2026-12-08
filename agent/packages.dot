@@ -78,6 +78,7 @@ digraph packages {
 	"/client" -> "/versioner";
 	"/client.test" -> "/client";
 	"/commands" -> "/agentlocal";
+	"/commands" -> "/agents/atc";
 	"/commands" -> "/agents/supervisor";
 	"/commands" -> "/client";
 	"/commands" -> "/config";

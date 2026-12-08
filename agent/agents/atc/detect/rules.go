@@ -118,3 +118,12 @@ func signalIndex(name string) int {
 	}
 	panic("unknown signal " + name)
 }
+
+// Thresholds are the ratio limits per signal; 0 for a signal with no rule.
+func Thresholds(p RuleParams) [len(Signals)]float64 {
+	var out [len(Signals)]float64
+	for _, s := range ruleSigns {
+		out[signalIndex(s.signal)] = s.limit * p.Scale
+	}
+	return out
+}
