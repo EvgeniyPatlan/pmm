@@ -57,7 +57,7 @@ var queries = map[string]string{
 	"in_use": fmt.Sprintf("SELECT %s CURRENT_CONNECTIONS AS n FROM %s.users WHERE USER = %s LIMIT 1", hint, psDB, user),
 	"global_status": fmt.Sprintf("SELECT %s VARIABLE_NAME AS name, VARIABLE_VALUE AS val FROM %s.global_status "+
 		"WHERE VARIABLE_NAME IN (%s) LIMIT 30", hint, psDB, names()),
-	"sessions": fmt.Sprintf("SELECT %s t.PROCESSLIST_ID AS id, t.PROCESSLIST_USER AS user, "+
+	"sessions": fmt.Sprintf("SELECT %s t.PROCESSLIST_ID AS id, t.THREAD_ID AS thread, t.PROCESSLIST_USER AS user, "+
 		"t.PROCESSLIST_HOST AS host, t.PROCESSLIST_COMMAND AS command, t.PROCESSLIST_STATE AS state, "+
 		"t.PROCESSLIST_TIME AS time, s.DIGEST AS digest, s.DIGEST_TEXT AS digest_text "+
 		"FROM %s.threads t LEFT JOIN %s.events_statements_current s ON s.THREAD_ID = t.THREAD_ID "+

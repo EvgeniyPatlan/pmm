@@ -63,6 +63,7 @@ var lostCodes = []uint16{1053, 1927, 2002, 2003, 2006, 2013, 2055}
 // Session is one active foreground session; Host has no port.
 type Session struct {
 	ID         int64
+	ThreadID   int64
 	User       string
 	Host       string
 	Command    string
@@ -498,7 +499,7 @@ func (s *Sampler) readSessions(ctx context.Context, _ float64, out *Sample) erro
 	sessions := make([]Session, 0, len(rows))
 	for _, r := range rows {
 		sessions = append(sessions, Session{
-			ID: atoi(r["id"]), User: r["user"], Host: r["host"], Command: r["command"], State: r["state"],
+			ID: atoi(r["id"]), ThreadID: atoi(r["thread"]), User: r["user"], Host: r["host"], Command: r["command"], State: r["state"],
 			TimeS: atoi(r["time"]), Digest: r["digest"], DigestText: r["digest_text"],
 		})
 	}
