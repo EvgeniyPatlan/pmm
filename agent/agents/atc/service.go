@@ -64,6 +64,7 @@ type service struct {
 	digestSecs  map[string]float64
 	scrapeShare float64
 	view        metrics.ServiceView
+	lat         latCarry
 }
 
 func (m *manager) newService(t scrape.Target, src source) *service {
@@ -145,6 +146,23 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
+}
+
+// latCarry keeps the last latency report for detect.P99CarryS, so the exported latency does not vanish in the
+// seconds between the sampler's 5 s histogram reads.
+type latCarry struct {
+	p50, p99 *float64
+	at       float64
+}
+
+func (c *latCarry) values(smp sampler.Sample) (p50, p99 *float64) {
+	switch {
+	case smp.P50 != nil || smp.P99 != nil:
+		c.p50, c.p99, c.at = smp.P50, smp.P99, smp.Time
+	case smp.Time-c.at > detect.P99CarryS:
+		c.p50, c.p99 = nil, nil
+	}
+	return c.p50, c.p99
 }
 
 // warming reports whether now is in the service's warm-up, when only hard limits trigger (spec 7.5).
@@ -405,7 +423,7 @@ func (s *service) addDigests(smp sampler.Sample) {
 func (s *service) observe(ctx context.Context, v metrics.ServiceView, smp sampler.Sample) {
 	v.BurstActive = s.burstOn
 	v.Guards = s.m.guards.Active()
-	v.P50, v.P99 = smp.P50, smp.P99
+	v.P50, v.P99 = s.lat.values(smp)
 	v.Conns = s.free(ctx, smp)
 	v.BlockedSessions = int(smp.Status["Innodb_row_lock_current_waits"])
 	v.SamplerSeconds = s.src.OwnDBSeconds()

@@ -230,3 +230,17 @@ func TestCarriedP99StaysOutOfNormals(t *testing.T) {
 	st.run(t, 43, 101)
 	assert.InDelta(t, 1, st.s.view.Ratios[p99], 0.01, "ten 100 ms reports against forty 10 ms ones leave the normal at 10 ms")
 }
+
+// The exported latency follows the carried p99: the sampler reports it every 5 s, and a scrape that always lands on
+// one of the four seconds in between used to find no atc_latency_seconds at all (demo of 2026-12-11).
+func TestExportedLatencyIsCarriedBetweenReports(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, sparseP99)
+	st.run(t, 0, 43)
+	require.NotNil(t, st.s.view.P99, "two seconds after the 100 ms report")
+	assert.InDelta(t, 0.100, *st.s.view.P99, 1e-9)
+	st.run(t, 43, 101)
+	require.NotNil(t, st.s.view.P99, "the 10 ms report at 100 s")
+	assert.InDelta(t, 0.010, *st.s.view.P99, 1e-9)
+	st.run(t, 101, 121)
+	assert.Nil(t, st.s.view.P99, "past the carry after the last report at 100 s")
+}
