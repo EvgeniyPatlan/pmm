@@ -57,14 +57,24 @@ func TestTypeOf(t *testing.T) {
 	s, r = base(), ones()
 	r[ix("Aborted_connects")] = 8
 	assert.Equal(t, scrape.Connections, TypeOf(s, r))
+	s, r = base(), ones()
+	s.Status["Threads_connected"] = 35
+	r[ix("Threads_connected")] = 11.7
+	assert.Equal(t, scrape.Unknown, TypeOf(s, r), "35 connections from an idle normal")
+	s.Status["Threads_connected"] = 60
+	assert.Equal(t, scrape.Connections, TypeOf(s, r))
 
 	s, r = base(), ones()
 	s.Host = &sampler.Host{DiskBusy: f(0.95)}
 	assert.Equal(t, scrape.Disk, TypeOf(s, r))
 
 	s, r = base(), ones()
+	s.Rates = map[string]*float64{"Innodb_rows_read": f(90000), "Questions": f(500)}
 	r[ix("Innodb_rows_read")] = 4.5
 	assert.Equal(t, scrape.QueryPlan, TypeOf(s, r))
+	s.Rates["Innodb_rows_read"] = f(40000)
+	assert.Equal(t, scrape.Unknown, TypeOf(s, r), "80 rows per question is no plan problem")
+	s.Rates["Innodb_rows_read"] = f(90000)
 	r[ix("Questions")] = 4.5
 	assert.Equal(t, scrape.Unknown, TypeOf(s, r), "more rows because more questions")
 

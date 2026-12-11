@@ -44,6 +44,7 @@ type service struct {
 	target  scrape.Target
 	src     source
 	rec     *record.Record
+	carry   *detect.Carry
 	normals *detect.Normals
 	feats   *detect.Features
 	rules   *detect.Rules
@@ -64,6 +65,7 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 	return &service{
 		m: m, name: t.ServiceName, target: t, src: src,
 		rec:        record.New(recordWindowS, recordMaxBytes),
+		carry:      &detect.Carry{},
 		normals:    detect.NewNormals(),
 		feats:      detect.NewFeatures(),
 		rules:      detect.NewRules(detect.Round3Rules),
@@ -112,14 +114,15 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	if mode == config.ATCModeRecord {
 		return
 	}
-	ratios := s.normals.Ratios(smp.Time, detect.Values(smp))
+	values := s.carry.Values(smp)
+	ratios := s.normals.Ratios(smp.Time, values)
 	open, changed := s.tracker.Open()
 	since := captureStateCap
 	if !changed.IsZero() {
 		since = now.Sub(changed).Seconds()
 	}
 	x := s.feats.Row(smp.Time, ratios, open, since)
-	fire, hard := s.rules.Decide(x, smp)
+	fire, hard := s.rules.Decide(x, values, smp)
 	v := metrics.ServiceView{
 		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules),
 		Actions: map[string]bool{"rules": fire},
