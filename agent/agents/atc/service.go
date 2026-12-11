@@ -135,7 +135,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		fire = hard != ""
 	}
 	v := metrics.ServiceView{
-		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules),
+		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
 	if mode == config.ATCModeShadow {
@@ -223,7 +223,7 @@ func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len
 	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests, s.capRatios = ev, x.Digests, ratios
 	s.retype.Reset(ev.At, ev.Type)
-	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios)
+	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
 	return x
 }
@@ -261,7 +261,7 @@ func (s *service) relabel(kind scrape.Kind, smp sampler.Sample) explain.Explanat
 	ev.Type = kind
 	x := explain.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests = &ev, x.Digests
-	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios)
+	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s typed: %s, cause %s (%s).", ev.ID, kind, x.Cause, x.Confidence)
 	return x
 }

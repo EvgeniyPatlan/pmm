@@ -42,6 +42,19 @@ func slowDisk(p99From, diskFrom float64) pattern {
 	}
 }
 
+// diskWriteSignal returns the one disk write latency series of the named metric.
+func diskWriteSignal(t *testing.T, st *stepper, name string) float64 {
+	t.Helper()
+	var out []float64
+	for _, m := range gathered(t, st.m.metrics, name) {
+		if label(m, "signal") == detect.DiskWriteSignal {
+			out = append(out, m.GetGauge().GetValue())
+		}
+	}
+	require.Len(t, out, 1)
+	return out[0]
+}
+
 func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1_800_000_100))
 	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
@@ -49,6 +62,8 @@ func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 	info := st.info(t)
 	require.Len(t, info, 1)
 	assert.Equal(t, "disk", info["db1-1800000109"][0], "slow writes type the p99 rise")
+	assert.InDelta(t, 10, diskWriteSignal(t, st, "atc_incident_signal_value"), 1e-9, "5 ms against a 0.5 ms normal")
+	assert.InDelta(t, 10, diskWriteSignal(t, st, "atc_signal_value"), 1e-9, "the service view shows the slow writes")
 	assert.True(t, st.bursting(), "a typed incident gets a burst")
 	assert.Contains(t, st.h.vm.last(), "scrape_interval: 2s", "with the disk collectors")
 	assert.InDelta(t, 1, st.burstCount(t), 0)
@@ -65,6 +80,7 @@ func TestUnknownIncidentTypedDiskWhenWritesSlowDown(t *testing.T) {
 	info := st.info(t)
 	require.Len(t, info, 1, "the unknown incident is relabelled in place")
 	assert.Equal(t, "disk", info["db1-1800000109"][0])
+	assert.InDelta(t, 10, diskWriteSignal(t, st, "atc_incident_signal_value"), 1e-9, "the relabelled incident shows the slow writes")
 	assert.True(t, st.bursting(), "the typed incident asks the guards for a burst")
 	assert.InDelta(t, 1, st.burstCount(t), 0)
 }

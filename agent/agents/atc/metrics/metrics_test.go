@@ -64,7 +64,7 @@ func view() ServiceView {
 		r[i], th[i] = 1.2, 4
 	}
 	return ServiceView{
-		Mode: "shadow", Risk: 0.3, Ratios: r, Thresholds: th,
+		Mode: "shadow", Risk: 0.3, Ratios: r, Thresholds: th, DiskWrite: 7.5,
 		Actions:     map[string]bool{"rules": false, "classifier": true},
 		BurstActive: true, Guards: map[guard.Name]bool{guard.CPU: true},
 		P50: f(0.001), P99: f(0.02), Conns: 9, BlockedSessions: 3,
@@ -95,7 +95,7 @@ func setup(t *testing.T) (*Metrics, *time.Time) {
 	m.Observe("db1", view())
 	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-1", At: now, Type: scrape.Locks},
 		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
-			Queries: lockQueries()}, ratios())
+			Queries: lockQueries()}, ratios(), 10)
 	return m, &now
 }
 
@@ -114,7 +114,22 @@ func TestMinimumSetPresent(t *testing.T) {
 	for _, m := range got["atc_signal_value"].GetMetric() {
 		assert.Contains(t, labels(m), "service_name")
 	}
-	assert.Len(t, got["atc_signal_value"].GetMetric(), len(detect.Signals))
+	assert.Len(t, got["atc_signal_value"].GetMetric(), len(detect.Signals)+1)
+}
+
+func TestDiskWriteSignal(t *testing.T) {
+	m, _ := setup(t)
+	got := gather(t, m)
+	values, thresholds := make(map[string]float64), make(map[string]float64)
+	for _, metric := range got["atc_signal_value"].GetMetric() {
+		values[labels(metric)["signal"]] = metric.GetGauge().GetValue()
+	}
+	for _, metric := range got["atc_signal_threshold"].GetMetric() {
+		thresholds[labels(metric)["signal"]] = metric.GetGauge().GetValue()
+	}
+	assert.InDelta(t, 7.5, values[detect.DiskWriteSignal], 1e-9, "as a ratio to its normal")
+	require.Contains(t, thresholds, detect.DiskWriteSignal)
+	assert.Zero(t, thresholds[detect.DiskWriteSignal], "it types incidents but has no trigger rule")
 }
 
 func labels(m *dto.Metric) map[string]string {
@@ -221,8 +236,9 @@ func TestIncidentEvidenceSeries(t *testing.T) {
 		assert.Equal(t, "db1-1", labels(metric)["id"])
 		signals[labels(metric)["signal"]] = metric.GetGauge().GetValue()
 	}
-	require.Len(t, signals, len(detect.Signals))
+	require.Len(t, signals, len(detect.Signals)+1)
 	assert.InDelta(t, 3.0, signals["Innodb_row_lock_current_waits"], 1e-9)
+	assert.InDelta(t, 10.0, signals[detect.DiskWriteSignal], 1e-9)
 }
 
 func TestIncidentEvidenceHeldTenMinutes(t *testing.T) {
@@ -252,7 +268,7 @@ func TestIncidentEvidenceBounded(t *testing.T) {
 	for i := range 40 {
 		*now = now.Add(time.Second)
 		m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: fmt.Sprintf("db1-x%d", i), At: *now, Type: scrape.Unknown},
-			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: many}, ratios())
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: many}, ratios(), 1)
 	}
 	got := gather(t, m)
 	perID := make(map[string]int)
@@ -268,7 +284,7 @@ func TestIncidentEvidenceBounded(t *testing.T) {
 	for id, n := range perID {
 		assert.Equal(t, maxDigestKeys, n, id)
 	}
-	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), (1+maxEndedEvidencePerService)*len(detect.Signals))
+	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), (1+maxEndedEvidencePerService)*(len(detect.Signals)+1))
 	assert.Len(t, got["atc_incident_info"].GetMetric(), 41, "the incident list is not cut")
 }
 
@@ -281,7 +297,7 @@ func TestEvidenceTextHasNoLiterals(t *testing.T) {
 			{Role: explain.Waiter, Digest: digestB, Text: "SELECT * FROM `t` WHERE `v` = \"bob\"", Seconds: 2},
 			{Role: explain.Blocker, Digest: digestB, Text: "SELECT\n  ?\t FROM   `t`", Seconds: 1},
 			{Role: explain.Top, Digest: digestB, Text: long, Seconds: 1},
-		}}, ratios())
+		}}, ratios(), 1)
 	texts := make(map[string]string)
 	for _, metric := range gather(t, m)["atc_incident_query_seconds"].GetMetric() {
 		l := labels(metric)
@@ -312,7 +328,7 @@ func churn(m *Metrics, now *time.Time, name string, n int) {
 		*now = now.Add(time.Second)
 		id := fmt.Sprintf("%s-c%d", name, i)
 		m.IncidentStarted(name, detect.Event{Kind: detect.EventStart, ID: id, At: *now, Type: scrape.Unknown},
-			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios())
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios(), 1)
 		m.IncidentEnded(name, detect.Event{Kind: detect.EventEnd, ID: id, At: *now})
 	}
 }
@@ -351,7 +367,7 @@ func TestEvidenceWorstCaseBound(t *testing.T) {
 		name := fmt.Sprintf("db%d", s+1)
 		churn(m, now, name, 2*maxEndedEvidencePerService)
 		m.IncidentStarted(name, detect.Event{Kind: detect.EventStart, ID: name + "-open", At: *now, Type: scrape.Locks},
-			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios())
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios(), 1)
 	}
 	got := gather(t, m)
 	ids := evidenceIDs(got)
@@ -361,14 +377,14 @@ func TestEvidenceWorstCaseBound(t *testing.T) {
 	assert.Len(t, ids, maxServices+maxEndedEvidence)
 	series := len(got["atc_incident_query_seconds"].GetMetric()) + len(got["atc_incident_signal_value"].GetMetric())
 	assert.Equal(t, maxEvidenceSeries, series)
-	assert.Equal(t, 504, maxEvidenceSeries)
+	assert.Equal(t, 528, maxEvidenceSeries)
 }
 
 func TestStartEndsStaleOpenIncident(t *testing.T) {
 	m, now := setup(t)
 	*now = now.Add(time.Minute)
 	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-2", At: *now, Type: scrape.Disk},
-		explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear}, ratios())
+		explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear}, ratios(), 1)
 	got := gather(t, m)
 	require.Len(t, got["atc_incident_end_timestamp_seconds"].GetMetric(), 1)
 	end := got["atc_incident_end_timestamp_seconds"].GetMetric()[0]
@@ -397,7 +413,7 @@ func TestIdleBlockerRowExported(t *testing.T) {
 			{Role: explain.Top, Text: explain.IdleInTransaction, Seconds: 1},
 			{Role: explain.Blocker, Text: "SELECT ?", Seconds: 1},
 			{Role: explain.Waiter, Digest: digestB, Text: "INSERT INTO `t` VALUES (?)", Seconds: 12},
-		}}, ratios())
+		}}, ratios(), 1)
 	rows := make(map[string]float64)
 	for _, metric := range gather(t, m)["atc_incident_query_seconds"].GetMetric() {
 		l := labels(metric)
