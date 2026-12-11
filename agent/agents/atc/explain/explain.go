@@ -33,6 +33,7 @@ const (
 	LockContention  Cause = "lock_contention"
 	ConnectionStorm Cause = "connection_storm"
 	DiskSaturation  Cause = "disk_saturation"
+	SlowDiskWrites  Cause = "slow_disk_writes"
 	PlanRegression  Cause = "plan_regression"
 	ReplicationLag  Cause = "replication_lag"
 	MemoryPressure  Cause = "memory_pressure"
@@ -58,6 +59,10 @@ const (
 	abortedPerSecond  = 10.0
 	diskClear         = 0.9
 	diskLikely        = 0.7
+	diskWriteSlowX    = 4.0
+	diskWriteSlowMs   = 2.0
+	diskWriteMinMs    = 0.1
+	diskWriteClearN   = 2
 	digestShareClear  = 0.5
 	digestShareLikely = 0.25
 	lagClearS         = 60.0
@@ -108,8 +113,13 @@ var causes = map[scrape.Kind]Cause{
 	scrape.QueryPlan: PlanRegression, scrape.Replication: ReplicationLag, scrape.Memory: MemoryPressure,
 }
 
-// Explain explains an incident of the given type from the samples of its window.
-func Explain(kind scrape.Kind, samples []sampler.Sample) Explanation {
+// Baseline holds the normals an explanation compares the record with; a field is nil when unknown.
+type Baseline struct {
+	DiskWriteMs *float64
+}
+
+// Explain explains an incident of the given type from the samples of its window and the service's normals.
+func Explain(kind scrape.Kind, samples []sampler.Sample, base Baseline) Explanation {
 	cause, ok := causes[kind]
 	if !ok {
 		cause = Unknown
@@ -125,7 +135,7 @@ func Explain(kind scrape.Kind, samples []sampler.Sample) Explanation {
 	case ConnectionStorm:
 		explainConnections(&e, samples)
 	case DiskSaturation:
-		explainDisk(&e, samples)
+		explainDisk(&e, samples, base)
 	case PlanRegression:
 		explainPlan(&e, digests)
 	case ReplicationLag:
@@ -139,7 +149,7 @@ func Explain(kind scrape.Kind, samples []sampler.Sample) Explanation {
 		e.Queries = append(e.Queries, Query{Role: Top, Digest: d.digest, Text: d.text, Seconds: d.seconds})
 	}
 	if e.Confidence != Unclear {
-		e.Suggestion = suggestions[cause]
+		e.Suggestion = suggestions[e.Cause]
 	}
 	return e
 }
@@ -347,12 +357,25 @@ func explainConnections(e *Explanation, samples []sampler.Sample) {
 	}
 }
 
-func explainDisk(e *Explanation, samples []sampler.Sample) {
-	peak := -1.0
+// explainDisk prefers slow writes, against their normal, to busy time: a busy disk is often only a loaded one.
+func explainDisk(e *Explanation, samples []sampler.Sample, base Baseline) {
+	peak, slow, slowPeak := -1.0, 0, 0.0
 	for _, s := range samples {
-		if s.Host != nil && s.Host.DiskBusy != nil {
+		if s.Host == nil {
+			continue
+		}
+		if s.Host.DiskBusy != nil {
 			peak = max(peak, *s.Host.DiskBusy)
 		}
+		ms := s.Host.DiskWriteLatencyMs
+		if slowWrite(ms, base.DiskWriteMs) {
+			slow++
+			slowPeak = max(slowPeak, *ms)
+		}
+	}
+	if slow > 0 {
+		explainSlowWrites(e, slow, slowPeak, *base.DiskWriteMs, peak)
+		return
 	}
 	if peak < 0 {
 		e.Evidence = append(e.Evidence, "no disk reading in the record")
@@ -364,6 +387,24 @@ func explainDisk(e *Explanation, samples []sampler.Sample) {
 		e.Confidence = Clear
 	case peak > diskLikely:
 		e.Confidence = Likely
+	}
+}
+
+// slowWrite reports whether writes took at least 4 times their normal, floored at 0.1 ms, and at least 2 ms.
+func slowWrite(ms, normalMs *float64) bool {
+	return ms != nil && normalMs != nil && *ms >= diskWriteSlowMs && *ms >= diskWriteSlowX*max(*normalMs, diskWriteMinMs)
+}
+
+func explainSlowWrites(e *Explanation, slow int, peakMs, normalMs, busy float64) {
+	e.Cause = SlowDiskWrites
+	e.Evidence = append(e.Evidence, fmt.Sprintf("disk writes took %.1f ms at peak against a normal of %.1f ms; "+
+		"commits wait on fsync", peakMs, normalMs))
+	if busy >= 0 {
+		e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*busy))
+	}
+	e.Confidence = Likely
+	if slow >= diskWriteClearN {
+		e.Confidence = Clear
 	}
 }
 
