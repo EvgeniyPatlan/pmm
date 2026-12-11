@@ -250,7 +250,7 @@ func TestIncidentEvidenceBounded(t *testing.T) {
 		many = append(many, explain.Query{Role: explain.Top, Digest: fmt.Sprintf("%032x", i), Text: "SELECT ?", Seconds: 1})
 	}
 	for i := range 40 {
-		*now = now.Add(time.Minute)
+		*now = now.Add(time.Second)
 		m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: fmt.Sprintf("db1-x%d", i), At: *now, Type: scrape.Unknown},
 			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: many}, ratios())
 	}
@@ -260,13 +260,15 @@ func TestIncidentEvidenceBounded(t *testing.T) {
 		perID[labels(metric)["id"]]++
 		assert.NotEqual(t, "not-a-digest", labels(metric)["digest"])
 	}
-	assert.Len(t, perID, maxEvidence, "only the newest incidents keep their evidence")
+	assert.Len(t, perID, 1+maxEndedEvidencePerService, "the open incident and the newest ended ones keep their evidence")
 	assert.Contains(t, perID, "db1-x39")
+	assert.Contains(t, perID, "db1-x35")
+	assert.NotContains(t, perID, "db1-x34")
 	assert.NotContains(t, perID, "db1-1")
 	for id, n := range perID {
 		assert.Equal(t, maxDigestKeys, n, id)
 	}
-	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), maxEvidence*len(detect.Signals))
+	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), (1+maxEndedEvidencePerService)*len(detect.Signals))
 	assert.Len(t, got["atc_incident_info"].GetMetric(), 41, "the incident list is not cut")
 }
 
@@ -292,4 +294,96 @@ func TestEvidenceTextHasNoLiterals(t *testing.T) {
 	assert.Equal(t, "SELECT ? FROM `t`", texts["blocker "+digestB])
 	assert.Equal(t, maxTextRunes, utf8.RuneCountInString(texts["top "+digestB]))
 	assert.True(t, utf8.ValidString(texts["top "+digestB]))
+}
+
+// manyQueries returns more distinct statements than an incident may export.
+func manyQueries() []explain.Query {
+	var qs []explain.Query
+	for i := range maxDigestKeys + 5 {
+		qs = append(qs, explain.Query{Role: explain.Top, Digest: fmt.Sprintf("%032x", i), Text: "SELECT ?", Seconds: 1})
+	}
+	return qs
+}
+
+// churn starts and ends n incidents of a service, one a second, so all stay within holdEvidence.
+func churn(m *Metrics, now *time.Time, name string, n int) {
+	m.SetService(name, map[string]string{"service_name": name})
+	for i := range n {
+		*now = now.Add(time.Second)
+		id := fmt.Sprintf("%s-c%d", name, i)
+		m.IncidentStarted(name, detect.Event{Kind: detect.EventStart, ID: id, At: *now, Type: scrape.Unknown},
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios())
+		m.IncidentEnded(name, detect.Event{Kind: detect.EventEnd, ID: id, At: *now})
+	}
+}
+
+func evidenceIDs(got map[string]*dto.MetricFamily) map[string]int {
+	ids := make(map[string]int)
+	for _, name := range []string{"atc_incident_query_seconds", "atc_incident_signal_value"} {
+		for _, metric := range got[name].GetMetric() {
+			ids[labels(metric)["id"]]++
+		}
+	}
+	return ids
+}
+
+func TestOpenIncidentEvidenceSurvivesBusyServices(t *testing.T) {
+	m, now := setup(t)
+	for _, name := range []string{"db2", "db3", "db4"} {
+		churn(m, now, name, 10)
+	}
+	ids := evidenceIDs(gather(t, m))
+	assert.Contains(t, ids, "db1-1", "an open incident keeps its evidence")
+	perService := make(map[string]int)
+	for id := range ids {
+		perService[strings.Split(id, "-")[0]]++
+	}
+	assert.Equal(t, map[string]int{"db1": 1, "db2": maxEndedEvidencePerService, "db3": maxEndedEvidencePerService,
+		"db4": maxEndedEvidencePerService}, perService)
+	assert.Contains(t, ids, "db4-c9", "the newest ended incidents keep theirs")
+	assert.NotContains(t, ids, "db4-c5")
+}
+
+func TestEvidenceWorstCaseBound(t *testing.T) {
+	m, now := setup(t)
+	m.RemoveService("db1")
+	for s := range maxServices {
+		name := fmt.Sprintf("db%d", s+1)
+		churn(m, now, name, 2*maxEndedEvidencePerService)
+		m.IncidentStarted(name, detect.Event{Kind: detect.EventStart, ID: name + "-open", At: *now, Type: scrape.Locks},
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: manyQueries()}, ratios())
+	}
+	got := gather(t, m)
+	ids := evidenceIDs(got)
+	for s := range maxServices {
+		assert.Contains(t, ids, fmt.Sprintf("db%d-open", s+1))
+	}
+	assert.Len(t, ids, maxServices+maxEndedEvidence)
+	series := len(got["atc_incident_query_seconds"].GetMetric()) + len(got["atc_incident_signal_value"].GetMetric())
+	assert.Equal(t, maxEvidenceSeries, series)
+	assert.Equal(t, 504, maxEvidenceSeries)
+}
+
+func TestStartEndsStaleOpenIncident(t *testing.T) {
+	m, now := setup(t)
+	*now = now.Add(time.Minute)
+	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-2", At: *now, Type: scrape.Disk},
+		explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear}, ratios())
+	got := gather(t, m)
+	require.Len(t, got["atc_incident_end_timestamp_seconds"].GetMetric(), 1)
+	end := got["atc_incident_end_timestamp_seconds"].GetMetric()[0]
+	assert.Equal(t, "db1-1", labels(end)["id"])
+	assert.InDelta(t, float64(now.Unix()), end.GetGauge().GetValue(), 1e-9)
+}
+
+func TestRemoveServiceDropsIncidents(t *testing.T) {
+	m, _ := setup(t)
+	m.RemoveService("db1")
+	assert.Empty(t, m.incidents)
+	m.SetService("db1", map[string]string{"service_name": "db1"})
+	m.Observe("db1", view())
+	got := gather(t, m)
+	for _, name := range []string{"atc_incident_info", "atc_incident_active", "atc_incident_query_seconds", "atc_incident_signal_value"} {
+		assert.NotContains(t, got, name)
+	}
 }
