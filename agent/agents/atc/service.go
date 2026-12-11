@@ -51,6 +51,8 @@ type service struct {
 	clf     detect.Classifier
 	tracker *detect.Tracker
 	retype  *detect.Retyper
+	disk    *detect.DiskWrites
+	diskNow detect.DiskWrite
 
 	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
@@ -75,6 +77,7 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 		clf:        detect.Round3Classifier(),
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
+		disk:       detect.NewDiskWrites(),
 		digestSecs: make(map[string]float64),
 	}
 }
@@ -120,6 +123,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	values := s.carry.Values(smp)
 	ratios := s.normals.RatiosShown(smp.Time, detect.Values(smp), values)
+	s.diskNow = s.disk.Observe(smp)
 	open, changed := s.tracker.Open()
 	since := captureStateCap
 	if !changed.IsZero() {
@@ -131,7 +135,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		fire = hard != ""
 	}
 	v := metrics.ServiceView{
-		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules),
+		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
 	if mode == config.ATCModeShadow {
@@ -192,7 +196,7 @@ func (s *service) endCapture(ev detect.Event) {
 }
 
 func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64, hard string) {
-	ev.Type = detect.TypeOf(smp, ratios)
+	ev.Type = detect.TypeOf(smp, ratios, s.diskNow)
 	ev.Reason = "rules"
 	if hard != "" {
 		ev.Reason = "hard limit: " + hard
@@ -216,10 +220,10 @@ func (s *service) mayBurst(ev *detect.Event, x explain.Explanation) bool {
 
 // openIncident explains a new incident and adds its series; the caller has set its type and reason.
 func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64) explain.Explanation {
-	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time))
+	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests, s.capRatios = ev, x.Digests, ratios
 	s.retype.Reset(ev.At, ev.Type)
-	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios)
+	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
 	return x
 }
@@ -228,7 +232,7 @@ func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len
 // a typed one ends and the next incident, of the new type, opens. A running burst carries over with
 // the new type's collectors and keeps its start, so the guards count it once.
 func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp sampler.Sample, ratios [len(detect.Signals)]float64) {
-	kind := detect.TypeOf(smp, ratios)
+	kind := detect.TypeOf(smp, ratios, s.diskNow)
 	if !s.retype.Observe(now, fire, kind) {
 		return
 	}
@@ -255,11 +259,16 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 func (s *service) relabel(kind scrape.Kind, smp sampler.Sample) explain.Explanation {
 	ev := *s.capture
 	ev.Type = kind
-	x := explain.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time))
+	x := explain.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests = &ev, x.Digests
-	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios)
+	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s typed: %s, cause %s (%s).", ev.ID, kind, x.Cause, x.Confidence)
 	return x
+}
+
+// baseline is what the explanation compares the record with.
+func (s *service) baseline() explain.Baseline {
+	return explain.Baseline{DiskWriteMs: s.diskNow.NormalMs}
 }
 
 // handOver gives a running burst the collectors of ev's type when this service still owns the host's burst;

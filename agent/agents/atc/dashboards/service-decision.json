@@ -122,7 +122,7 @@
       "id": 1,
       "type": "timeseries",
       "title": "Signals against rule thresholds",
-      "description": "Each signal as a ratio to the service's own 10-minute normal; dashed lines are the rule limits.",
+      "description": "Each signal as a ratio to the service's own 10-minute normal; dashed lines are the rule limits. disk_write_latency starts no capture: at 4x and 2 ms or more it types one disk.",
       "gridPos": {
         "x": 0,
         "y": 0,

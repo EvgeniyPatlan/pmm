@@ -48,8 +48,8 @@ const (
 	// maxServices is how many services the guard admits per host.
 	maxServices = 8
 	// maxEvidenceSeries is the worst case of atc_incident_query_seconds plus atc_incident_signal_value series:
-	// (8 open + 16 ended incidents) x (11 signals + 10 statements) = 504.
-	maxEvidenceSeries = (maxServices + maxEndedEvidence) * (len(detect.Signals) + maxDigestKeys)
+	// (8 open + 16 ended incidents) x (11 signals + disk write latency + 10 statements) = 528.
+	maxEvidenceSeries = (maxServices + maxEndedEvidence) * (len(detect.Signals) + 1 + maxDigestKeys)
 	maxTextRunes      = 200
 )
 
@@ -58,11 +58,13 @@ var identity = []string{"service_name", "node_name", "environment", "cluster", "
 
 var digestRE = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{64})$`)
 
-// ServiceView is what the manager observed for one service in the last tick.
+// ServiceView is what the manager observed for one service in the last tick; DiskWrite is the disk write latency
+// as a ratio to its normal.
 type ServiceView struct {
 	Mode               string
 	Risk               float64
 	Ratios, Thresholds [len(detect.Signals)]float64
+	DiskWrite          float64
 	Actions            map[string]bool
 	BurstActive        bool
 	Guards             map[guard.Name]bool
@@ -87,8 +89,9 @@ type incident struct {
 
 // evidence is what an incident exports while open and for holdEvidence after its end.
 type evidence struct {
-	queries []explain.Query
-	ratios  [len(detect.Signals)]float64
+	queries   []explain.Query
+	ratios    [len(detect.Signals)]float64
+	diskWrite float64
 }
 
 type service struct {
@@ -153,9 +156,9 @@ func (m *Metrics) Observe(name string, v ServiceView) {
 	s.view = &v
 }
 
-// IncidentStarted adds the series of a new incident, with its queries and the signal ratios at detection.
-// A service has one capture at a time, so an incident of the service still open here is stale: it ends now.
-func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios [len(detect.Signals)]float64) {
+// IncidentStarted adds the series of a new incident, with its queries and the signal ratios at detection, diskWrite
+// among them. A service has one capture at a time, so an incident of the service still open here is stale: it ends now.
+func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios [len(detect.Signals)]float64, diskWrite float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, inc := range m.incidents {
@@ -165,7 +168,7 @@ func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explana
 	}
 	m.incidents[e.ID] = &incident{
 		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At,
-		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: ratios},
+		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: ratios, diskWrite: diskWrite},
 	}
 	m.capEvidence()
 }
@@ -293,6 +296,7 @@ func collectIncident(ch chan<- prometheus.Metric, l []string, inc *incident, now
 	for i, sig := range detect.Signals {
 		gauge(ch, descIncSignal, inc.evidence.ratios[i], l, inc.id, sig)
 	}
+	gauge(ch, descIncSignal, inc.evidence.diskWrite, l, inc.id, detect.DiskWriteSignal)
 	seen := make(map[string]bool)
 	for _, q := range inc.evidence.queries {
 		key := string(q.Role) + " " + q.Digest
@@ -335,6 +339,8 @@ func (m *Metrics) collectService(ch chan<- prometheus.Metric, s *service) {
 		gauge(ch, descSignal, v.Ratios[i], l, sig)
 		gauge(ch, descThreshold, v.Thresholds[i], l, sig)
 	}
+	gauge(ch, descSignal, v.DiskWrite, l, detect.DiskWriteSignal)
+	gauge(ch, descThreshold, 0, l, detect.DiskWriteSignal)
 	for _, policy := range slices.Sorted(maps.Keys(v.Actions)) {
 		gauge(ch, descAction, b2f(v.Actions[policy]), l, policy)
 	}

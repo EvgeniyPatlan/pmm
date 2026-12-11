@@ -96,7 +96,7 @@ func (p *pipeline) feed(n int, l load, running ...float64) outcome {
 		fire, _ := p.rules.Decide(x, values, s)
 		out.ratios = ratios
 		if fire && !out.fired {
-			out.fired, out.at, out.kind = true, float64(i), TypeOf(s, ratios)
+			out.fired, out.at, out.kind = true, float64(i), TypeOf(s, ratios, DiskWrite{})
 		}
 		p.t++
 	}

@@ -60,7 +60,7 @@ func locked(i int, s *sampler.Sample) {
 }
 
 func TestExplainLocks(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, locked))
+	e := Explain(scrape.Locks, window(20, locked), Baseline{})
 	assert.Equal(t, LockContention, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	joined := strings.Join(e.Evidence, "\n")
@@ -74,7 +74,7 @@ func TestExplainLocksIdleBlocker(t *testing.T) {
 	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
 		locked(i, s)
 		s.Sessions = nil
-	}))
+	}), Baseline{})
 	assert.Equal(t, LockContention, e.Cause)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "idle")
 	assert.Empty(t, e.BlockingSessions)
@@ -82,12 +82,12 @@ func TestExplainLocksIdleBlocker(t *testing.T) {
 
 func TestUnclearHasNoSuggestion(t *testing.T) {
 	for _, k := range []scrape.Kind{scrape.Locks, scrape.Connections, scrape.Disk, scrape.QueryPlan, scrape.Replication, scrape.Memory, scrape.Unknown} {
-		e := Explain(k, window(3, func(int, *sampler.Sample) {}))
+		e := Explain(k, window(3, func(int, *sampler.Sample) {}), Baseline{})
 		assert.Equal(t, Unclear, e.Confidence, k)
 		assert.Empty(t, e.Suggestion, k)
 		assert.NotEmpty(t, e.Evidence, k)
 	}
-	e := Explain(scrape.Locks, nil)
+	e := Explain(scrape.Locks, nil, Baseline{})
 	assert.Equal(t, Unclear, e.Confidence)
 }
 
@@ -97,7 +97,7 @@ func TestDigestsCapped(t *testing.T) {
 			s.Digests = append(s.Digests, sampler.Digest{Schema: "db", Digest: fmt.Sprintf("d%02d", d),
 				Text: "SELECT ?", CountDelta: n(1), SecondsDelta: f(float64(d))})
 		}
-	}))
+	}), Baseline{})
 	require.Len(t, e.Digests, 10)
 	assert.Equal(t, "d29", e.Digests[0])
 	assert.Equal(t, "d20", e.Digests[9])
@@ -105,7 +105,7 @@ func TestDigestsCapped(t *testing.T) {
 
 func TestNoLiteralsInExplanation(t *testing.T) {
 	for _, k := range []scrape.Kind{scrape.Locks, scrape.Connections, scrape.Unknown} {
-		e := Explain(k, window(20, locked))
+		e := Explain(k, window(20, locked), Baseline{})
 		joined := strings.Join(append(e.Evidence, e.Suggestion), "\n")
 		assert.NotContains(t, joined, "app_secret_user")
 		assert.NotContains(t, joined, "10.9.9.9")
@@ -115,13 +115,13 @@ func TestNoLiteralsInExplanation(t *testing.T) {
 }
 
 func TestExplainConnections(t *testing.T) {
-	e := Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Status["Threads_connected"] = 140 }))
+	e := Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Status["Threads_connected"] = 140 }), Baseline{})
 	assert.Equal(t, ConnectionStorm, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Equal(t, suggestions[ConnectionStorm], e.Suggestion)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "140 of 151")
 
-	e = Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Rates["Aborted_connects"] = f(30) }))
+	e = Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Rates["Aborted_connects"] = f(30) }), Baseline{})
 	assert.Equal(t, Likely, e.Confidence)
 }
 
@@ -130,10 +130,43 @@ func TestExplainDisk(t *testing.T) {
 		if i%5 == 0 {
 			s.Host = &sampler.Host{DiskBusy: f(0.97)}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, DiskSaturation, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "97%")
+}
+
+func TestExplainSlowDiskWrites(t *testing.T) {
+	slowFrom := func(from int) []sampler.Sample {
+		return window(20, func(i int, s *sampler.Sample) {
+			if i%5 != 0 {
+				return
+			}
+			s.Host = &sampler.Host{DiskBusy: f(0.85), DiskWriteLatencyMs: f(0.5)}
+			if i >= from {
+				s.Host.DiskWriteLatencyMs = f(5.2)
+			}
+		})
+	}
+	e := Explain(scrape.Disk, slowFrom(5), Baseline{DiskWriteMs: f(0.5)})
+	assert.Equal(t, SlowDiskWrites, e.Cause)
+	assert.Equal(t, Clear, e.Confidence)
+	evidence := strings.Join(e.Evidence, "\n")
+	assert.Contains(t, evidence, "disk writes took 5.2 ms at peak against a normal of 0.5 ms")
+	assert.Contains(t, evidence, "disk busy peaked at 85%")
+	assert.Equal(t, suggestions[SlowDiskWrites], e.Suggestion)
+	assert.Contains(t, e.Suggestion, "fsync")
+
+	e = Explain(scrape.Disk, slowFrom(15), Baseline{DiskWriteMs: f(0.5)})
+	assert.Equal(t, SlowDiskWrites, e.Cause)
+	assert.Equal(t, Likely, e.Confidence, "one slow reading")
+
+	e = Explain(scrape.Disk, slowFrom(5), Baseline{})
+	assert.Equal(t, DiskSaturation, e.Cause, "no normal: busy time is the only evidence")
+	assert.Equal(t, Likely, e.Confidence)
+
+	e = Explain(scrape.Disk, slowFrom(5), Baseline{DiskWriteMs: f(2)})
+	assert.Equal(t, DiskSaturation, e.Cause, "5.2 ms is under 4x a 2 ms normal")
 }
 
 func TestExplainPlanRegression(t *testing.T) {
@@ -144,7 +177,7 @@ func TestExplainPlanRegression(t *testing.T) {
 				{Digest: "fast", Text: "SELECT ?", CountDelta: n(100), SecondsDelta: f(0.5)},
 			}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, PlanRegression, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Equal(t, []string{"slow", "fast"}, e.Digests)
@@ -156,7 +189,7 @@ func TestExplainReplication(t *testing.T) {
 		if i%10 == 0 {
 			s.Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "No"}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, ReplicationLag, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 
@@ -164,7 +197,7 @@ func TestExplainReplication(t *testing.T) {
 		if i%10 == 0 {
 			s.Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "Yes", LagSeconds: f(float64(10 + 3*i))}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, Likely, e.Confidence)
 }
 
@@ -173,7 +206,7 @@ func TestExplainMemory(t *testing.T) {
 		if i%5 == 0 {
 			s.Host = &sampler.Host{MemAvailableBytes: f(30 << 20), MemTotalBytes: f(1 << 30), SwapUsedBytes: f(200 << 20)}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, MemoryPressure, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "swap")
@@ -209,7 +242,7 @@ func roles(qs []Query, r Role) []Query {
 }
 
 func TestQueriesOfLockIncident(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, lockedWithWaiters))
+	e := Explain(scrape.Locks, window(20, lockedWithWaiters), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 19}},
 		roles(e.Queries, Blocker))
 	assert.Equal(t, []Query{
@@ -228,7 +261,7 @@ func TestQueriesIdleBlockerWithNothingKnownIsIdleInTransaction(t *testing.T) {
 	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
 		lockedWithWaiters(i, s)
 		s.Sessions = s.Sessions[1:]
-	}))
+	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 19}}, roles(e.Queries, Blocker),
 		"no digest; the value is how long the lock waits were seen")
 	assert.Len(t, roles(e.Queries, Waiter), 2)
@@ -244,7 +277,7 @@ func TestQueriesIdleBlockerNamesItsLastStatement(t *testing.T) {
 				{ThreadID: 4242, Digest: "d-x", DigestText: "DELETE FROM `x`", TrxAgeS: i64(999)},
 			}
 		}
-	}))
+	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 45}},
 		roles(e.Queries, Blocker), "the blocker's own last statement and its transaction's age")
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "idle in an open transaction; its last statement: UPDATE `t`")
@@ -255,7 +288,7 @@ func TestQueriesIdleBlockerWithOnlyItsAge(t *testing.T) {
 		locked(i, s)
 		s.Sessions = nil
 		s.Blockers = []sampler.Blocker{{ThreadID: 1077, TrxAgeS: i64(int64(100 + i))}}
-	}))
+	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 119}}, roles(e.Queries, Blocker))
 }
 
@@ -263,7 +296,7 @@ func TestQueriesRunningBlockerTakesTheLongerOfRunAndTransaction(t *testing.T) {
 	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
 		lockedWithWaiters(i, s)
 		s.Blockers = []sampler.Blocker{{ThreadID: 1077, Digest: "d-old", DigestText: "INSERT INTO `t` VALUES (?)", TrxAgeS: i64(60)}}
-	}))
+	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 60}},
 		roles(e.Queries, Blocker), "a running statement is named before the read one")
 }
@@ -279,7 +312,7 @@ func TestQueriesCapped(t *testing.T) {
 			s.Digests = append(s.Digests, sampler.Digest{Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
 				CountDelta: n(1), SecondsDelta: f(float64(d))})
 		}
-	}))
+	}), Baseline{})
 	require.Len(t, e.Queries, 10)
 	assert.Len(t, roles(e.Queries, Blocker), 1)
 	assert.Len(t, roles(e.Queries, Waiter), 3)
@@ -289,7 +322,7 @@ func TestQueriesCapped(t *testing.T) {
 }
 
 func TestQueriesCarryNoSessionDetails(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, lockedWithWaiters))
+	e := Explain(scrape.Locks, window(20, lockedWithWaiters), Baseline{})
 	got := fmt.Sprintf("%+v", e.Queries)
 	for _, secret := range []string{"app_secret_user", "10.9.9.9", "1077", "2001", ":90", ":77"} {
 		assert.NotContains(t, got, secret)

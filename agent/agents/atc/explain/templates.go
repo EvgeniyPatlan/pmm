@@ -23,6 +23,7 @@ var suggestions = map[Cause]string{
 		"and retry behaviour, or raise max_connections if the load is expected.",
 	DiskSaturation: "The disk was nearly always busy. Look for large scans or sorts among the statements " +
 		"below and check the disk's throughput.",
+	SlowDiskWrites: "Disk writes were slow, so commits waited on fsync. Check the storage and other I/O on the host.",
 	PlanRegression: "One statement took most of the database time. Run EXPLAIN on it by hand and look " +
 		"for a changed plan or a missing index.",
 	ReplicationLag: "The replica fell behind or stopped applying changes. Check the replica's SQL thread " +

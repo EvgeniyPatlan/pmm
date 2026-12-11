@@ -121,16 +121,21 @@ func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [
 func (n *Normals) recompute(t float64) {
 	n.at = new(t)
 	for i, h := range n.hist {
-		k := 0
-		for k < len(h) && h[k].t < t-normalWindowS {
-			k++
-		}
-		h = h[k:]
+		h = trailing(h, t)
 		n.hist[i] = h
 		if len(h) > 0 {
 			n.normal[i] = new(median(h))
 		}
 	}
+}
+
+// trailing drops the points older than the normal window before t.
+func trailing(h []point, t float64) []point {
+	k := 0
+	for k < len(h) && h[k].t < t-normalWindowS {
+		k++
+	}
+	return h[k:]
 }
 
 func median(h []point) float64 {

@@ -97,9 +97,11 @@ type Digest struct {
 	SecondsDelta         *float64
 }
 
-// Host holds host signals from /proc; a field is nil when unreadable or needing a second reading.
+// Host holds host signals from /proc; a field is nil when unreadable, needing a second reading, or, for the worst
+// whole disk's time per completed write, when no disk completed a write in the interval.
 type Host struct {
 	CPUBusy, DiskBusy                               *float64
+	DiskWriteLatencyMs                              *float64
 	MemAvailableBytes, MemTotalBytes, SwapUsedBytes *float64
 }
 
