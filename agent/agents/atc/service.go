@@ -52,6 +52,7 @@ type service struct {
 	tracker *detect.Tracker
 	retype  *detect.Retyper
 
+	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
 	capRatios   [len(detect.Signals)]float64
 	burstOn     bool
@@ -126,6 +127,9 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	x := s.feats.Row(smp.Time, ratios, open, since)
 	fire, hard := s.rules.Decide(x, values, smp)
+	if s.warming(now) {
+		fire = hard != ""
+	}
 	v := metrics.ServiceView{
 		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules),
 		Actions: map[string]bool{"rules": fire},
@@ -137,6 +141,16 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
+}
+
+// warming reports whether now is in the service's warm-up, when only hard limits trigger (spec 7.5).
+func (s *service) warming(now time.Time) bool {
+	if s.firstSample.IsZero() {
+		s.firstSample = now
+		s.m.l.WithField("service", s.name).Infof("Warm-up: only hard limits trigger until %s.",
+			now.Add(s.m.d.warmup).UTC().Format(time.RFC3339))
+	}
+	return now.Sub(s.firstSample) < s.m.d.warmup
 }
 
 // track opens and ends captures; the type of an open capture is checked every second it stays open.
