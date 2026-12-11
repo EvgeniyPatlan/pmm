@@ -87,24 +87,32 @@ func (n *Normals) Warm(t float64) bool {
 
 // Ratios returns (value + 1) / (normal + 1) per signal; 1 when the value or the normal is missing.
 func (n *Normals) Ratios(t float64, values [len(Signals)]*float64) [len(Signals)]float64 {
+	return n.RatiosShown(t, values, values)
+}
+
+// RatiosShown is Ratios for the shown values, while only values enter the normals:
+// a value shown again in later seconds (a carried p99) counts once in its normal.
+func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [len(Signals)]float64 {
 	if n.first == nil {
 		n.first = new(t)
 	}
 	if n.at == nil || t-*n.at >= recomputeS {
 		n.recompute(t)
 	}
-	var out [len(Signals)]float64
 	for i, v := range values {
-		out[i] = 1
 		if v == nil {
 			continue
-		}
-		if n.normal[i] != nil {
-			out[i] = (*v + eps) / (*n.normal[i] + eps)
 		}
 		n.hist[i] = append(n.hist[i], point{t, *v})
 		if n.normal[i] == nil {
 			n.normal[i] = new(*v)
+		}
+	}
+	var out [len(Signals)]float64
+	for i, v := range shown {
+		out[i] = 1
+		if v != nil && n.normal[i] != nil {
+			out[i] = (*v + eps) / (*n.normal[i] + eps)
 		}
 	}
 	return out

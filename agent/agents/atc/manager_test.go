@@ -230,3 +230,28 @@ func TestPanicInCleanupDoesNotCrash(t *testing.T) {
 	src.panics.Store(true)
 	eventually(t, "fault logged", func() bool { return h.logged("disabled until") >= 1 && src.closed.Load() })
 }
+
+func TestChangedMyCnfEndsOpenIncident(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	h.pattern = locks(1_800_000_020, 1e12)
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "burst for db1", func() bool { return strings.Contains(h.vm.last(), "job_name: atc_burst") })
+	m := h.mgr.Load()
+	infos := gathered(t, m.metrics, "atc_incident_info")
+	require.Len(t, infos, 1)
+	id := label(infos[0], "id")
+	old := h.source("db1")
+	in := h.inputs("db1")
+	in.MyCnf["agent-db1"] = "cnf-db1-v2"
+	h.send(in)
+	eventually(t, "old service stopped", old.closed.Load)
+	eventually(t, "the open incident ended", func() bool {
+		for _, x := range gathered(t, m.metrics, "atc_incident_end_timestamp_seconds") {
+			if label(x, "id") == id {
+				return true
+			}
+		}
+		return false
+	})
+}

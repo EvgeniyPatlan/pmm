@@ -15,12 +15,15 @@
 package atc
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -137,4 +140,106 @@ func TestBriefLockBlipKeepsIncident(t *testing.T) {
 		assert.Equal(t, "connections", typ)
 	}
 	assert.Empty(t, ended)
+}
+
+// rampThenLocks is many threads running from 100 s on, which has no type, with a lock pile-up from 130 s on.
+func rampThenLocks(t float64) sampler.Sample {
+	s := calm(t)
+	if t >= 1_800_000_100 {
+		s.Status["Threads_running"] = 60
+	}
+	if t >= 1_800_000_130 {
+		s.Status["Innodb_row_lock_current_waits"] = 59
+		s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+	}
+	return s
+}
+
+func TestUnknownIncidentTakesItsType(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, rampThenLocks)
+	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.run(t, 0, 130)
+	types, _ := st.incidents(t)
+	require.Len(t, types, 1)
+	var id string
+	for k, typ := range types {
+		id = k
+		require.Equal(t, "unknown", typ)
+	}
+	require.True(t, st.bursting())
+	burstStart := st.s.burstStart
+	st.run(t, 130, 130+detect.RetypeConfirm+1)
+	types, _ = st.incidents(t)
+	assert.Equal(t, map[string]string{id: "locks"}, types, "relabelled in place after the confirm, without the 60 s wait")
+	st.run(t, 130+detect.RetypeConfirm+1, 250)
+	types, ended := st.incidents(t)
+	assert.Equal(t, map[string]string{id: "locks"}, types, "one event, one incident")
+	assert.False(t, ended[id])
+	assert.Equal(t, map[string]float64{"locks": 1}, activeTypes(t, st))
+	bursts := gathered(t, st.m.metrics, "atc_bursts_total")
+	require.Len(t, bursts, 1)
+	assert.InDelta(t, 1, bursts[0].GetCounter().GetValue(), 0, "no extra burst")
+	assert.Equal(t, burstStart, st.s.burstStart, "the burst keeps its start")
+}
+
+func TestUnknownIncidentSwitchesBurstCollectors(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, rampThenLocks)
+	st.run(t, 0, 130)
+	require.True(t, st.bursting())
+	assert.Contains(t, st.h.vm.last(), "scrape_interval: 5s", "the unknown collectors")
+	st.run(t, 130, 130+detect.RetypeConfirm+1)
+	require.True(t, st.bursting())
+	assert.Contains(t, st.h.vm.last(), "scrape_interval: 2s", "the locks collectors")
+	assert.Equal(t, scrape.Locks, st.s.burstKind)
+}
+
+func TestHandoverKeepsAnotherServicesBurst(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1e12))
+	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.run(t, 0, 280+detect.RetypeConfirm-1)
+	types, _ := st.incidents(t)
+	require.Len(t, types, 1)
+	require.True(t, st.s.burstOn)
+	db2, err := st.h.d.targets("db2")
+	require.NoError(t, err)
+	require.NoError(t, st.m.setBurst("db2", &scrape.Job{Target: db2[0], Kind: scrape.Disk}))
+	st.at(t, 280+detect.RetypeConfirm-1)
+	types, _ = st.incidents(t)
+	require.Len(t, types, 2, "the type changed this second")
+	assert.Equal(t, "db2", st.m.burstOwner, "db2 keeps the host burst")
+	assert.Equal(t, scrape.Disk, st.m.burstJob.Kind)
+	assert.False(t, st.s.burstOn, "db1 stopped its burst and the guards refused a new one")
+}
+
+func TestCaptureEndResetsRetyper(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1_800_000_150))
+	st.run(t, 0, 140)
+	require.NotNil(t, st.s.capture)
+	st.run(t, 140, 300)
+	require.Nil(t, st.s.capture)
+	assert.Equal(t, *detect.NewRetyper(), *st.s.retype, "no type or run is left over from the ended capture")
+}
+
+// sparseP99 reports p99 every second for 40 s, then 100 ms only every 5 s until 90 s, then 10 ms at 100 s.
+func sparseP99(t float64) sampler.Sample {
+	s := calm(t)
+	sec := int(t - 1_800_000_000)
+	switch {
+	case sec < 40:
+		s.P99 = new(0.010)
+	case sec < 90 && sec%5 == 0:
+		s.P99 = new(0.100)
+	case sec == 100:
+		s.P99 = new(0.010)
+	}
+	return s
+}
+
+func TestCarriedP99StaysOutOfNormals(t *testing.T) {
+	p99 := slices.Index(detect.Signals[:], "p99_ms")
+	st := newStepper(t, config.ATCModeRules, sparseP99)
+	st.run(t, 0, 43)
+	assert.Greater(t, st.s.view.Ratios[p99], 4.0, "the carried report still counts for the rules")
+	st.run(t, 43, 101)
+	assert.InDelta(t, 1, st.s.view.Ratios[p99], 0.01, "ten 100 ms reports against forty 10 ms ones leave the normal at 10 ms")
 }
