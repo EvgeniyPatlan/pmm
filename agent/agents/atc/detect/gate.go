@@ -38,6 +38,9 @@ const (
 
 var floors = map[string]float64{"Threads_running": runningFloor, "Threads_connected": connectedFloor, "p99_ms": p99FloorMs}
 
+// P99CarryS is p99CarryS for the exported latency, which is carried the same way.
+const P99CarryS = p99CarryS
+
 // Carry fills the seconds between p99 reports with the last report, for at most p99CarryS.
 type Carry struct {
 	p99 *float64
