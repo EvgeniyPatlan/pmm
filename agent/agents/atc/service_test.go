@@ -189,3 +189,32 @@ func TestExitEndsOpenCapture(t *testing.T) {
 		assert.Zero(t, m.GetGauge().GetValue(), "type %s", label(m, "type"))
 	}
 }
+
+const blockerDigest = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a"
+
+func TestIncidentEvidenceReachesMetrics(t *testing.T) {
+	pile := locks(1_800_000_100, 1e12)
+	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+		s := pile(t)
+		if len(s.LockPairs) > 0 {
+			s.Sessions = []sampler.Session{{ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"}}
+		}
+		return s
+	})
+	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.startBurst(t)
+	queries := gathered(t, st.m.metrics, "atc_incident_query_seconds")
+	require.NotEmpty(t, queries)
+	assert.Equal(t, "blocker", label(queries[0], "role"))
+	assert.Equal(t, blockerDigest, label(queries[0], "digest"))
+	assert.Equal(t, "UPDATE `t` SET `v` = ? WHERE `id` = ?", label(queries[0], "text"))
+	signals := gathered(t, st.m.metrics, "atc_incident_signal_value")
+	require.NotEmpty(t, signals)
+	for _, m := range append(queries, signals...) {
+		for _, l := range m.GetLabel() {
+			assert.NotContains(t, l.GetValue(), "app_secret_user")
+			assert.NotContains(t, l.GetValue(), "10.9.9.9")
+		}
+	}
+}

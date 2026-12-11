@@ -168,7 +168,7 @@ func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, 
 	}
 	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests = ev, x.Digests
-	s.m.metrics.IncidentStarted(s.name, *ev, x)
+	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios)
 	l := s.m.l.WithField("service", s.name)
 	l.Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
 	vm := s.m.host()

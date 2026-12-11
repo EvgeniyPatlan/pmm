@@ -15,12 +15,14 @@
 package metrics
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -33,7 +35,26 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
 
-const digestA = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a"
+const (
+	digestA = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a"
+	digestB = "0123456789abcdef0123456789abcdef"
+)
+
+func ratios() [len(detect.Signals)]float64 {
+	var r [len(detect.Signals)]float64
+	for i := range r {
+		r[i] = float64(i + 1)
+	}
+	return r
+}
+
+func lockQueries() []explain.Query {
+	return []explain.Query{
+		{Role: explain.Blocker, Digest: digestA, Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 19},
+		{Role: explain.Waiter, Digest: digestB, Text: "INSERT INTO `t` VALUES (?)", Seconds: 12},
+		{Role: explain.Top, Digest: digestA, Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 40},
+	}
+}
 
 func f(v float64) *float64 { return &v }
 
@@ -73,7 +94,8 @@ func setup(t *testing.T) (*Metrics, *time.Time) {
 	m.SetService("db1", map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "agent_type": "mysqld_exporter", "agent_id": "x"})
 	m.Observe("db1", view())
 	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-1", At: now, Type: scrape.Locks},
-		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA}})
+		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
+			Queries: lockQueries()}, ratios())
 	return m, &now
 }
 
@@ -85,6 +107,7 @@ func TestMinimumSetPresent(t *testing.T) {
 		"atc_bursts_total", "atc_guard_active", "atc_incident_active", "atc_incident_info",
 		"atc_incident_start_timestamp_seconds", "atc_blocked_sessions", "atc_digest_wait_seconds_total",
 		"atc_latency_seconds", "atc_sampler_seconds_total", "atc_connections", "atc_scrape_duration_seconds", "atc_model_info",
+		"atc_incident_query_seconds", "atc_incident_signal_value",
 	} {
 		assert.Contains(t, got, name)
 	}
@@ -176,4 +199,97 @@ func TestServeLoopbackOnly(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	assert.Contains(t, string(body), "atc_risk")
+}
+
+func TestIncidentEvidenceSeries(t *testing.T) {
+	m, _ := setup(t)
+	got := gather(t, m)
+	queries := make(map[string]float64)
+	for _, metric := range got["atc_incident_query_seconds"].GetMetric() {
+		l := labels(metric)
+		assert.Equal(t, "db1", l["service_name"])
+		assert.Equal(t, "n1", l["node_name"])
+		queries[l["id"]+" "+l["role"]+" "+l["digest"]+" "+l["text"]] = metric.GetGauge().GetValue()
+	}
+	assert.Equal(t, map[string]float64{
+		"db1-1 blocker " + digestA + " UPDATE `t` SET `v` = ? WHERE `id` = ?": 19,
+		"db1-1 waiter " + digestB + " INSERT INTO `t` VALUES (?)":             12,
+		"db1-1 top " + digestA + " UPDATE `t` SET `v` = ? WHERE `id` = ?":     40,
+	}, queries)
+	signals := make(map[string]float64)
+	for _, metric := range got["atc_incident_signal_value"].GetMetric() {
+		assert.Equal(t, "db1-1", labels(metric)["id"])
+		signals[labels(metric)["signal"]] = metric.GetGauge().GetValue()
+	}
+	require.Len(t, signals, len(detect.Signals))
+	assert.InDelta(t, 3.0, signals["Innodb_row_lock_current_waits"], 1e-9)
+}
+
+func TestIncidentEvidenceHeldTenMinutes(t *testing.T) {
+	m, now := setup(t)
+	*now = now.Add(2 * time.Minute)
+	m.IncidentEnded("db1", detect.Event{Kind: detect.EventEnd, ID: "db1-1", At: *now})
+	*now = now.Add(10*time.Minute - time.Second)
+	got := gather(t, m)
+	assert.Contains(t, got, "atc_incident_query_seconds")
+	assert.Contains(t, got, "atc_incident_signal_value")
+	*now = now.Add(2 * time.Second)
+	got = gather(t, m)
+	assert.NotContains(t, got, "atc_incident_query_seconds")
+	assert.NotContains(t, got, "atc_incident_signal_value")
+	assert.Contains(t, got, "atc_incident_info", "the incident itself stays for 24 h")
+}
+
+func TestIncidentEvidenceBounded(t *testing.T) {
+	m, now := setup(t)
+	many := []explain.Query{
+		{Role: explain.Top, Digest: fmt.Sprintf("%032x", 0), Text: "SELECT ?"},
+		{Role: explain.Blocker, Digest: "not-a-digest", Text: "SELECT ?"},
+	}
+	for i := range 15 {
+		many = append(many, explain.Query{Role: explain.Top, Digest: fmt.Sprintf("%032x", i), Text: "SELECT ?", Seconds: 1})
+	}
+	for i := range 40 {
+		*now = now.Add(time.Minute)
+		m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: fmt.Sprintf("db1-x%d", i), At: *now, Type: scrape.Unknown},
+			explain.Explanation{Cause: explain.Unknown, Confidence: explain.Unclear, Queries: many}, ratios())
+	}
+	got := gather(t, m)
+	perID := make(map[string]int)
+	for _, metric := range got["atc_incident_query_seconds"].GetMetric() {
+		perID[labels(metric)["id"]]++
+		assert.NotEqual(t, "not-a-digest", labels(metric)["digest"])
+	}
+	assert.Len(t, perID, maxEvidence, "only the newest incidents keep their evidence")
+	assert.Contains(t, perID, "db1-x39")
+	assert.NotContains(t, perID, "db1-1")
+	for id, n := range perID {
+		assert.Equal(t, maxDigestKeys, n, id)
+	}
+	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), maxEvidence*len(detect.Signals))
+	assert.Len(t, got["atc_incident_info"].GetMetric(), 41, "the incident list is not cut")
+}
+
+func TestEvidenceTextHasNoLiterals(t *testing.T) {
+	m, now := setup(t)
+	long := "SELECT `" + strings.Repeat("é", 300) + "` FROM `t`"
+	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-2", At: *now, Type: scrape.QueryPlan},
+		explain.Explanation{Cause: explain.PlanRegression, Confidence: explain.Clear, Queries: []explain.Query{
+			{Role: explain.Top, Digest: digestA, Text: "SELECT * FROM `users` WHERE `name` = 'alice'", Seconds: 3},
+			{Role: explain.Waiter, Digest: digestB, Text: "SELECT * FROM `t` WHERE `v` = \"bob\"", Seconds: 2},
+			{Role: explain.Blocker, Digest: digestB, Text: "SELECT\n  ?\t FROM   `t`", Seconds: 1},
+			{Role: explain.Top, Digest: digestB, Text: long, Seconds: 1},
+		}}, ratios())
+	texts := make(map[string]string)
+	for _, metric := range gather(t, m)["atc_incident_query_seconds"].GetMetric() {
+		l := labels(metric)
+		if l["id"] == "db1-2" {
+			texts[l["role"]+" "+l["digest"]] = l["text"]
+		}
+	}
+	assert.Empty(t, texts["top "+digestA], "a quoted literal withholds the text")
+	assert.Empty(t, texts["waiter "+digestB])
+	assert.Equal(t, "SELECT ? FROM `t`", texts["blocker "+digestB])
+	assert.Equal(t, maxTextRunes, utf8.RuneCountInString(texts["top "+digestB]))
+	assert.True(t, utf8.ValidString(texts["top "+digestB]))
 }
