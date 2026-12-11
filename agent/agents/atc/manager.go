@@ -357,9 +357,9 @@ func (m *manager) checkKillSwitch(ctx context.Context) {
 
 // fault is called by a service goroutine that recovered a panic.
 func (m *manager) fault(name string, r any) {
-	m.l.WithField("service", name).Errorf("Incident capture fault, disabled until pmm-agent restarts: %v\n%s", r, debug.Stack())
 	m.faulted.Store(true)
 	m.guards.Fault()
+	m.l.WithField("service", name).Errorf("Incident capture fault, disabled until pmm-agent restarts: %v\n%s", r, debug.Stack())
 	select {
 	case m.faults <- name:
 	default:
