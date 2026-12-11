@@ -1,5 +1,5 @@
 """Checks the Incident Capture dashboards: datasource only through the variable, PMM's variables, and metrics
-from the spec 7.9 set, burst series (atc_burst_*) or PMM's baseline thread gauges.
+from the spec 7.9 set and the incident evidence series, burst series (atc_burst_*) or PMM's baseline thread gauges.
 
 python3 check.py [file...]   exits 1 and lists the problems.
 """
@@ -13,7 +13,7 @@ ALLOWED = {
     "atc_bursts_total", "atc_guard_active", "atc_incident_active", "atc_incident_info",
     "atc_incident_start_timestamp_seconds", "atc_incident_end_timestamp_seconds", "atc_blocked_sessions",
     "atc_digest_wait_seconds_total", "atc_latency_seconds", "atc_sampler_seconds_total", "atc_connections",
-    "atc_scrape_duration_seconds", "atc_model_info",
+    "atc_scrape_duration_seconds", "atc_model_info", "atc_incident_query_seconds", "atc_incident_signal_value",
     "mysql_global_status_threads_running", "mysql_global_status_threads_connected",
 }
 BURST_PREFIX = "atc_burst_"

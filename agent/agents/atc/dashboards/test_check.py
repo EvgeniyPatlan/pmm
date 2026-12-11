@@ -55,6 +55,53 @@ class CheckTest(unittest.TestCase):
         self.assertEqual({"atc_guard_active"}, check.metrics(expr))
         self.assertEqual({"atc_bursts_total"}, check.metrics("increase(atc_bursts_total[$__range])"))
 
+    def test_allows_incident_evidence_metrics(self):
+        dash = load(FILES[0])
+        first_target(dash)["expr"] = ('max by (digest, text) (last_over_time(atc_incident_query_seconds{id="$incident"}[$__range]))'
+                                      ' or atc_incident_signal_value')
+        self.assertEqual([], check.problems(dash))
+
+
+class IncidentDetailTest(unittest.TestCase):
+    EVIDENCE = {"Blocking statement": "blocker", "Waiting statements": "waiter", "Top statements": "top"}
+
+    def setUp(self):
+        self.dash = load(FILES[0])
+        self.panels = {p["title"]: p for p in check.panels(self.dash)}
+
+    def test_has_incident_variable(self):
+        incident = [v for v in self.dash["templating"]["list"] if v["name"] == "incident"]
+        self.assertEqual(1, len(incident))
+        self.assertIn("atc_incident_info", incident[0]["definition"])
+        self.assertFalse(incident[0]["includeAll"])
+
+    def test_evidence_tables_filter_by_the_incident(self):
+        for title, role in self.EVIDENCE.items():
+            panel = self.panels[title]
+            self.assertEqual("table", panel["type"], title)
+            expr = panel["targets"][0]["expr"]
+            self.assertIn("atc_incident_query_seconds", expr, title)
+            self.assertIn(f'role="{role}"', expr, title)
+            self.assertIn('id="$incident"', expr, title)
+            self.assertIn("text", expr, title)
+
+    def test_signals_at_detection(self):
+        panel = self.panels["Signals at detection"]
+        self.assertEqual("table", panel["type"])
+        exprs = [t["expr"] for t in panel["targets"]]
+        self.assertTrue(any("atc_incident_signal_value" in e and 'id="$incident"' in e for e in exprs))
+
+    def test_digest_links_to_query_analytics_by_queryid(self):
+        for title in self.EVIDENCE:
+            overrides = self.panels[title]["fieldConfig"]["overrides"]
+            links = [prop["value"] for o in overrides if o["matcher"]["options"] == "digest"
+                     for prop in o["properties"] if prop["id"] == "links"]
+            self.assertEqual(1, len(links), title)
+            url = links[0][0]["url"]
+            self.assertTrue(url.startswith("/graph/d/pmm-qan/pmm-query-analytics?"), title)
+            self.assertIn("filter_by=${__value.raw}", url, title)
+            self.assertIn("group_by=queryid", url, title)
+
 
 if __name__ == "__main__":
     unittest.main()
