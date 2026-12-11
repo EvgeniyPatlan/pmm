@@ -29,13 +29,18 @@ var diskName = regexp.MustCompile(`^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmc
 type hostReading struct {
 	t         float64
 	cpu, idle *float64
-	disks     map[string]float64
+	disks     map[string]diskReading
 }
 
-// readHost reads CPU, disk busy time, memory and swap from /proc; anything unreadable stays nil.
+// diskReading holds the /proc/diskstats counters of one disk: writes completed, ms spent writing, ms doing I/O.
+type diskReading struct {
+	writes, writeMs, busyMs float64
+}
+
+// readHost reads CPU, disk busy and write times, memory and swap from /proc; anything unreadable stays nil.
 func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 	h := &Host{}
-	cur := &hostReading{t: now, disks: make(map[string]float64)}
+	cur := &hostReading{t: now, disks: make(map[string]diskReading)}
 
 	line, err := firstLine(filepath.Join(s.procRoot, "stat"))
 	if err == nil {
@@ -56,9 +61,11 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 	forLines(filepath.Join(s.procRoot, "diskstats"), func(line string) {
 		f := strings.Fields(line)
 		if len(f) > 12 && diskName.MatchString(f[2]) {
-			v, err := strconv.ParseFloat(f[12], 64)
-			if err == nil {
-				cur.disks[f[2]] = v
+			writes, err1 := strconv.ParseFloat(f[7], 64)
+			writeMs, err2 := strconv.ParseFloat(f[10], 64)
+			busyMs, err3 := strconv.ParseFloat(f[12], 64)
+			if err1 == nil && err2 == nil && err3 == nil {
+				cur.disks[f[2]] = diskReading{writes: writes, writeMs: writeMs, busyMs: busyMs}
 			}
 		}
 	})
@@ -93,21 +100,36 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 			busy := 1 - (*cur.idle-*prev.idle)/(*cur.cpu-*prev.cpu)
 			h.CPUBusy = &busy
 		}
-		var best *float64
-		for d, ticks := range cur.disks {
-			p, ok := prev.disks[d]
-			if !ok || ticks < p {
-				continue
-			}
-			b := (ticks - p) / 1000 / (now - prev.t)
-			if best == nil || b > *best {
-				best = &b
-			}
-		}
-		h.DiskBusy = best
+		h.DiskBusy, h.DiskWriteLatencyMs = diskDeltas(prev.disks, cur.disks, now-prev.t)
 	}
 	out.Host = h
 	return nil
+}
+
+// diskDeltas returns the busiest disk's busy share and the worst disk's ms per completed write over dt seconds;
+// a counter that went backwards leaves its disk out.
+func diskDeltas(prev, cur map[string]diskReading, dt float64) (*float64, *float64) {
+	var busy, latency *float64
+	for d, c := range cur {
+		p, ok := prev[d]
+		if !ok {
+			continue
+		}
+		if c.busyMs >= p.busyMs {
+			b := (c.busyMs - p.busyMs) / 1000 / dt
+			if busy == nil || b > *busy {
+				busy = &b
+			}
+		}
+		writes, ms := c.writes-p.writes, c.writeMs-p.writeMs
+		if writes > 0 && ms >= 0 {
+			l := ms / writes
+			if latency == nil || l > *latency {
+				latency = &l
+			}
+		}
+	}
+	return busy, latency
 }
 
 func lookup(m map[string]float64, k string) *float64 {

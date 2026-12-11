@@ -681,6 +681,39 @@ func TestHostSignalsFromProc(t *testing.T) {
 	approx(t, 0.1, second.Host.DiskBusy)
 }
 
+func TestDiskWriteLatencyFromProc(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "diskstats"), []byte(text), 0o600))
+	}
+	write("   8       0 sda 10 0 80 5 1000 0 8000 500 0 100 0 0 0 0 0 0 0\n" +
+		"   8       1 sda1 10 0 80 5 1000 0 8000 500 0 100 0 0 0 0 0 0 0\n" +
+		" 259       0 nvme0n1 10 0 80 5 2000 0 9000 900 0 100 0 0 0 0 0 0 0\n" +
+		"   8      16 sdb 10 0 80 5 300 0 2000 90 0 100 0 0 0 0 0 0 0\n")
+	c := &fakeClock{}
+	db := newFakeDB(c)
+	s := New(db.dial, c.now, dir)
+	first, ok := s.Sample(t.Context(), 0)
+	require.True(t, ok)
+	assert.Nil(t, first.Host.DiskWriteLatencyMs, "the first read has no interval")
+
+	write("   8       0 sda 10 0 80 5 1100 0 8800 550 0 600 0 0 0 0 0 0 0\n" +
+		"   8       1 sda1 10 0 80 5 1001 0 8008 9500 0 600 0 0 0 0 0 0 0\n" +
+		" 259       0 nvme0n1 10 0 80 5 2400 0 9400 2900 0 600 0 0 0 0 0 0 0\n" +
+		"   8      16 sdb 10 0 80 5 300 0 2000 90 0 600 0 0 0 0 0 0 0\n")
+	c.t = 5
+	second, ok := s.Sample(t.Context(), 5)
+	require.True(t, ok)
+	approx(t, 5, second.Host.DiskWriteLatencyMs)
+
+	write("   8       0 sda 10 0 80 5 1100 0 8800 550 0 700 0 0 0 0 0 0 0\n" +
+		" 259       0 nvme0n1 10 0 80 5 2400 0 9400 2900 0 700 0 0 0 0 0 0 0\n")
+	c.t = 10
+	third, ok := s.Sample(t.Context(), 10)
+	require.True(t, ok)
+	assert.Nil(t, third.Host.DiskWriteLatencyMs, "no disk completed a write in the interval")
+}
+
 func TestMaxConnectionsReported(t *testing.T) {
 	e := setup(t)
 	assert.Equal(t, 151, e.run(t, 1, 0)[0].MaxConnections)
