@@ -51,26 +51,65 @@ func TestHardLimitDuringWarmup(t *testing.T) {
 
 	r = NewRules(Round3Rules)
 	busy := 0.95
-	for i := range 6 {
-		s := sampler.Sample{Time: float64(i), Status: status(float64(2+i), 10), MaxConnections: 151}
-		if i == 5 {
-			s.Host = &sampler.Host{DiskBusy: &busy}
-		}
-		fire, hard = r.Decide(calm(), none, s)
+	x := calm()
+	x[signalIndex("p99_ms")] = 5
+	for i := range 12 {
+		fire, hard = r.Decide(x, none, diskSecond(float64(i), float64(2+i), busy))
 	}
 	assert.True(t, fire)
 	assert.Equal(t, HardDisk, hard)
 
 	r = NewRules(Round3Rules)
-	for i := range 6 {
-		s := sampler.Sample{Time: float64(i), Status: status(2, 10), MaxConnections: 151}
-		if i == 5 {
-			s.Host = &sampler.Host{DiskBusy: &busy}
-		}
-		fire, hard = r.Decide(calm(), none, s)
+	for i := range 12 {
+		fire, hard = r.Decide(x, none, diskSecond(float64(i), 2, busy))
 	}
-	assert.False(t, fire)
-	assert.Empty(t, hard)
+	assert.Empty(t, hard, "running threads are not rising")
+}
+
+// diskSecond is one second with the given running threads and disk busy.
+func diskSecond(t, running, busy float64) sampler.Sample {
+	return sampler.Sample{Time: t, Status: status(running, 10), MaxConnections: 151, Host: &sampler.Host{DiskBusy: &busy}}
+}
+
+func TestHardDiskHoldsForTheConfirmTime(t *testing.T) {
+	x := calm()
+	x[signalIndex("p99_ms")] = 5
+	r := NewRules(Round3Rules)
+	for i := range Round3Rules.Confirm - 1 {
+		_, hard := r.Decide(x, none, diskSecond(float64(i), float64(2+i), 0.95))
+		assert.Empty(t, hard, "second %d", i)
+	}
+	_, hard := r.Decide(x, none, diskSecond(float64(Round3Rules.Confirm-1), float64(1+Round3Rules.Confirm), 0.95))
+	assert.Equal(t, HardDisk, hard, "after %d s", Round3Rules.Confirm)
+
+	r = NewRules(Round3Rules)
+	for i := range 30 {
+		busy := 0.95
+		if i%8 == 7 {
+			busy = 0.85
+		}
+		_, hard = r.Decide(x, none, diskSecond(float64(i), float64(2+i), busy))
+		assert.Empty(t, hard, "busy dips below 90%% every 8 s; second %d", i)
+	}
+}
+
+func TestHardDiskNeedsADatabaseSign(t *testing.T) {
+	// The 2026-12-11 demo: the laptop's own disk activity, every ratio about 1.
+	r := NewRules(Round3Rules)
+	for i := range 60 {
+		_, hard := r.Decide(calm(), none, diskSecond(float64(i), float64(2+i), 0.95))
+		assert.Empty(t, hard, "second %d", i)
+	}
+	for _, sig := range []string{"Threads_running", "p99_ms", "Innodb_row_lock_current_waits"} {
+		x := calm()
+		x[signalIndex(sig)] = 3
+		r = NewRules(Round3Rules)
+		var hard string
+		for i := range 12 {
+			_, hard = r.Decide(x, none, diskSecond(float64(i), float64(2+i), 0.95))
+		}
+		assert.Equal(t, HardDisk, hard, sig)
+	}
 }
 
 func TestRulesNeedTwoSignsOrConfirm(t *testing.T) {

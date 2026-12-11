@@ -18,7 +18,8 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 )
 
-// Hard limits that fire alone, also during warm-up.
+// Hard limits that fire alone, also during warm-up. The disk limit must hold for the rules' confirm time
+// with a database sign above normal (diskSigns): disk busy alone is often the host's own I/O.
 const (
 	HardDisk        = "disk"
 	HardConnections = "connections"
@@ -30,6 +31,10 @@ const (
 	risingS          = 5.0
 	diskFreshS       = 10.0
 )
+
+// diskSigns are the database signs, one of which must be above normal (floored ratio over shareAbove)
+// for the disk hard limit to fire.
+var diskSigns = []string{"Threads_running", "p99_ms", "Innodb_row_lock_current_waits"}
 
 type sign struct {
 	signal string
@@ -57,6 +62,7 @@ type Rules struct {
 	plan    int
 	running []point
 	disk    *point
+	diskRun int
 }
 
 // NewRules returns rules with no history.
@@ -96,11 +102,11 @@ func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sampler.Sample
 	if !planSign(floored, v) {
 		r.plan = 0
 	}
-	hard := r.hard(s)
+	hard := r.hard(s, floored)
 	return fire || r.plan >= planHoldS || hard != "", hard
 }
 
-func (r *Rules) hard(s sampler.Sample) string {
+func (r *Rules) hard(s sampler.Sample, floored [len(Signals)]float64) string {
 	if s.Status == nil {
 		return ""
 	}
@@ -117,10 +123,24 @@ func (r *Rules) hard(s sampler.Sample) string {
 		r.disk = &point{s.Time, *s.Host.DiskBusy}
 	}
 	rising := running > r.running[0].v
-	if r.disk != nil && s.Time-r.disk.t <= diskFreshS && r.disk.v > diskBusy && rising {
+	if r.disk != nil && s.Time-r.disk.t <= diskFreshS && r.disk.v > diskBusy {
+		r.diskRun++
+	} else {
+		r.diskRun = 0
+	}
+	if r.diskRun >= r.p.Confirm && rising && dbAboveNormal(floored) {
 		return HardDisk
 	}
 	return ""
+}
+
+func dbAboveNormal(floored [len(Signals)]float64) bool {
+	for _, name := range diskSigns {
+		if floored[signalIndex(name)] > shareAbove {
+			return true
+		}
+	}
+	return false
 }
 
 func signalIndex(name string) int {
