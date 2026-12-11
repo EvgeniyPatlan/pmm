@@ -113,6 +113,25 @@
         },
         "definition": "label_values(atc_mode, service_name)",
         "sort": 1
+      },
+      {
+        "name": "incident",
+        "label": "Incident",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "includeAll": false,
+        "multi": false,
+        "current": {},
+        "sort": 2,
+        "query": {
+          "query": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}, id)",
+          "refId": "incident"
+        },
+        "definition": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}, id)"
       }
     ]
   },
@@ -227,12 +246,431 @@
     },
     {
       "id": 2,
+      "type": "table",
+      "title": "Blocking statement",
+      "description": "The statement the blocking session was running (normalized digest text). Empty when the blocker was idle in an open transaction.",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"blocker\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "digest": 0,
+              "text": 1,
+              "Value": 2,
+              "service_name": 3
+            },
+            "renameByName": {
+              "Value": "ran for"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "ran for",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "digest"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Query Analytics",
+                    "url": "/graph/d/pmm-qan/pmm-query-analytics?group_by=queryid&filter_by=${__value.raw}&var-service_type=mysql&var-service_name=${__data.fields[\"service_name\"]}&query_selected=true&details_tab=details&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "text"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ran for"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Waiting statements",
+      "description": "Up to 3 statements that waited for the blocker, one row per digest.",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"waiter\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "digest": 0,
+              "text": 1,
+              "Value": 2,
+              "service_name": 3
+            },
+            "renameByName": {
+              "Value": "longest wait"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "longest wait",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "digest"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Query Analytics",
+                    "url": "/graph/d/pmm-qan/pmm-query-analytics?group_by=queryid&filter_by=${__value.raw}&var-service_type=mysql&var-service_name=${__data.fields[\"service_name\"]}&query_selected=true&details_tab=details&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "text"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "longest wait"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Top statements",
+      "description": "Digests with the most statement time in the 60 s before detection. Text with a quoted literal is withheld; click a digest for Query Analytics.",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 14,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"top\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "digest": 0,
+              "text": 1,
+              "Value": 2,
+              "service_name": 3
+            },
+            "renameByName": {
+              "Value": "statement time"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "statement time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "digest"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Open in Query Analytics",
+                    "url": "/graph/d/pmm-qan/pmm-query-analytics?group_by=queryid&filter_by=${__value.raw}&var-service_type=mysql&var-service_name=${__data.fields[\"service_name\"]}&query_selected=true&details_tab=details&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 150
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "text"
+            },
+            "properties": [
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "statement time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Signals at detection",
+      "description": "Each signal as a ratio to the service's own normal when the incident started, beside the rule threshold where one exists.",
+      "gridPos": {
+        "x": 14,
+        "y": 15,
+        "w": 10,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (signal) (last_over_time(atc_incident_signal_value{id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max by (signal) (atc_signal_threshold{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"} > 0)",
+          "legendFormat": "",
+          "refId": "B",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value #A": "ratio to normal",
+              "Value #B": "rule threshold"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "ratio to normal",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 2
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
       "type": "state-timeline",
       "title": "Open incidents by type",
       "description": "",
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 24,
         "w": 12,
         "h": 7
       },
@@ -254,13 +692,13 @@
       ]
     },
     {
-      "id": 3,
+      "id": 7,
       "type": "timeseries",
       "title": "Blocked sessions",
       "description": "Sessions waiting for row locks, from the sampler.",
       "gridPos": {
         "x": 12,
-        "y": 9,
+        "y": 24,
         "w": 12,
         "h": 7
       },
@@ -282,13 +720,13 @@
       ]
     },
     {
-      "id": 4,
+      "id": 8,
       "type": "timeseries",
       "title": "Running threads: PMM beside burst",
       "description": "PMM's own series and the faster burst series; burst data exists only during a burst.",
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 31,
         "w": 12,
         "h": 8
       },
@@ -320,13 +758,13 @@
       ]
     },
     {
-      "id": 5,
+      "id": 9,
       "type": "timeseries",
       "title": "Statement latency",
       "description": "",
       "gridPos": {
         "x": 12,
-        "y": 16,
+        "y": 31,
         "w": 12,
         "h": 8
       },
@@ -354,13 +792,13 @@
       }
     },
     {
-      "id": 6,
+      "id": 10,
       "type": "bargauge",
       "title": "Top incident digests by statement time",
-      "description": "At most 10 digests per incident. Open Query Analytics for their text.",
+      "description": "At most 10 digests per incident, over the dashboard's time range; the Top statements table has their text.",
       "gridPos": {
         "x": 0,
-        "y": 24,
+        "y": 39,
         "w": 12,
         "h": 8
       },
@@ -396,12 +834,12 @@
       }
     },
     {
-      "id": 7,
+      "id": 11,
       "type": "text",
       "title": "Suggestions by cause",
       "gridPos": {
         "x": 12,
-        "y": 24,
+        "y": 39,
         "w": 12,
         "h": 8
       },

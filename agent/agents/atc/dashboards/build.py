@@ -5,6 +5,10 @@ import pathlib
 SEL = 'environment=~"$environment", cluster=~"$cluster", node_name=~"$node_name", service_name=~"$service_name"'
 DS = {"type": "prometheus", "uid": "${datasource}"}
 QAN = "/graph/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name}&${__url_time_range}"
+# PMM's perfschema agent sends the statement digest as the QAN query id, so a digest opens its own QAN details.
+QAN_DIGEST = ("/graph/d/pmm-qan/pmm-query-analytics?group_by=queryid&filter_by=${__value.raw}&var-service_type=mysql"
+              '&var-service_name=${__data.fields["service_name"]}&query_selected=true&details_tab=details&${__url_time_range}')
+INCIDENT = '$incident'
 
 
 def var(name, label):
@@ -18,6 +22,10 @@ TEMPLATING = {"list": [
     {"name": "datasource", "label": "Metrics", "type": "datasource", "query": "prometheus", "current": {}},
     var("environment", "Environment"), var("cluster", "Cluster"), var("node_name", "Node"), var("service_name", "Service"),
 ]}
+INCIDENT_VAR = {"name": "incident", "label": "Incident", "type": "query", "datasource": DS, "refresh": 2, "includeAll": False,
+                "multi": False, "current": {}, "sort": 2,
+                "query": {"query": f"label_values(atc_incident_info{{{SEL}}}, id)", "refId": "incident"},
+                "definition": f"label_values(atc_incident_info{{{SEL}}}, id)"}
 
 
 class Layout:
@@ -53,11 +61,51 @@ def text(layout, title, content, w=24, h=6):
     return {"id": pid, "type": "text", "title": title, "gridPos": pos, "options": {"mode": "markdown", "content": content}}
 
 
-def dashboard(uid, title, description, build):
+def dashboard(uid, title, description, build, extra_vars=()):
     layout = Layout()
     return {"uid": uid, "title": title, "description": description, "tags": ["incident-capture"], "editable": True,
             "schemaVersion": 39, "time": {"from": "now-6h", "to": "now"}, "refresh": "30s", "timezone": "browser",
-            "templating": TEMPLATING, "links": [], "panels": build(layout)}
+            "templating": {"list": TEMPLATING["list"] + list(extra_vars)}, "links": [], "panels": build(layout)}
+
+
+def statements(l, title, role, value, description, w, h):
+    expr = (f'max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds'
+            f'{{role="{role}", id="{INCIDENT}", {SEL}}}[$__range]))')
+    return panel(l, "table", title, [target(expr, ref="A", instant=True, fmt="table")], w=w, h=h, description=description,
+                 transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True},
+                                                                 "indexByName": {"digest": 0, "text": 1, "Value": 2, "service_name": 3},
+                                                                 "renameByName": {"Value": value}}},
+                                  {"id": "sortBy", "options": {"sort": [{"field": value, "desc": True}]}}],
+                 fieldConfig={"defaults": {}, "overrides": [
+                     {"matcher": {"id": "byName", "options": "digest"}, "properties": [
+                         {"id": "links", "value": [{"title": "Open in Query Analytics", "url": QAN_DIGEST}]},
+                         {"id": "custom.width", "value": 150}]},
+                     {"matcher": {"id": "byName", "options": "text"}, "properties": [{"id": "custom.inspect", "value": True}]},
+                     {"matcher": {"id": "byName", "options": value}, "properties": [{"id": "unit", "value": "s"},
+                                                                                    {"id": "custom.width", "value": 140}]}]})
+
+
+def evidence(l):
+    return [
+        statements(l, "Blocking statement", "blocker", "ran for", "The statement the blocking session was running "
+                   "(normalized digest text). Empty when the blocker was idle in an open transaction.", w=12, h=6),
+        statements(l, "Waiting statements", "waiter", "longest wait", "Up to 3 statements that waited for the blocker, "
+                   "one row per digest.", w=12, h=6),
+        statements(l, "Top statements", "top", "statement time", "Digests with the most statement time in the 60 s before "
+                   "detection. Text with a quoted literal is withheld; click a digest for Query Analytics.", w=14, h=9),
+        panel(l, "table", "Signals at detection", [
+            target(f'max by (signal) (last_over_time(atc_incident_signal_value{{id="{INCIDENT}", {SEL}}}[$__range]))',
+                   ref="A", instant=True, fmt="table"),
+            target(f"max by (signal) (atc_signal_threshold{{{SEL}}} > 0)", ref="B", instant=True, fmt="table"),
+        ], w=10, h=9, description="Each signal as a ratio to the service's own normal when the incident started, "
+                                  "beside the rule threshold where one exists.",
+            transformations=[{"id": "merge", "options": {}},
+                             {"id": "organize", "options": {"excludeByName": {"Time": True},
+                                                            "renameByName": {"Value #A": "ratio to normal",
+                                                                             "Value #B": "rule threshold"}}},
+                             {"id": "sortBy", "options": {"sort": [{"field": "ratio to normal", "desc": True}]}}],
+            fieldConfig={"defaults": {"decimals": 2}, "overrides": []}),
+    ]
 
 
 def incident_detail(l):
@@ -74,6 +122,7 @@ def incident_detail(l):
                 {"matcher": {"id": "byRegexp", "options": "start|end"}, "properties": [{"id": "unit", "value": "dateTimeAsIso"}]},
                 {"matcher": {"id": "byName", "options": "service_name"}, "properties": [
                     {"id": "links", "value": [{"title": "Query Analytics", "url": QAN}]}]}]}),
+        *evidence(l),
         panel(l, "state-timeline", "Open incidents by type",
               [target(f"max by (type) (atc_incident_active{{{SEL}}})", "{{type}}")], w=12, h=7),
         panel(l, "timeseries", "Blocked sessions", [target(f"sum by (service_name) (atc_blocked_sessions{{{SEL}}})", "{{service_name}}")],
@@ -87,7 +136,8 @@ def incident_detail(l):
               w=12, h=8, fieldConfig={"defaults": {"unit": "s"}, "overrides": []}),
         panel(l, "bargauge", "Top incident digests by statement time",
               [target(f"topk(10, sum by (digest) (increase(atc_digest_wait_seconds_total{{{SEL}}}[$__range])))", "{{digest}}",
-                      instant=True)], w=12, h=8, description="At most 10 digests per incident. Open Query Analytics for their text.",
+                      instant=True)], w=12, h=8, description="At most 10 digests per incident, over the dashboard's time range; "
+                                                              "the Top statements table has their text.",
               fieldConfig={"defaults": {"unit": "s", "links": [{"title": "Query Analytics", "url": QAN}]}, "overrides": []}),
         text(l, "Suggestions by cause",
              "| Cause | Suggestion |\n|---|---|\n"
@@ -148,12 +198,13 @@ def cost_and_health(l):
 
 
 DASHBOARDS = {
-    "incident-detail.json": ("atc-incident-detail", "Incident Capture: Incident Detail", "What happened, and why?", incident_detail),
+    "incident-detail.json": ("atc-incident-detail", "Incident Capture: Incident Detail", "What happened, and why?", incident_detail,
+                             [INCIDENT_VAR]),
     "service-decision.json": ("atc-service-decision", "Incident Capture: Service Decision", "Why was it captured?", service_decision),
     "cost-and-health.json": ("atc-cost-and-health", "Incident Capture: Cost and Health", "Is it safe?", cost_and_health),
 }
 
 if __name__ == "__main__":
     here = pathlib.Path(__file__).parent
-    for name, (uid, title, desc, build) in DASHBOARDS.items():
-        (here / name).write_text(json.dumps(dashboard(uid, title, desc, build), indent=2) + "\n")
+    for name, (uid, title, desc, build, *extra) in DASHBOARDS.items():
+        (here / name).write_text(json.dumps(dashboard(uid, title, desc, build, *extra), indent=2) + "\n")

@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +38,11 @@ const ModelVersion = "round3-cba454d"
 const (
 	keepIncident  = 24 * time.Hour
 	maxDigestKeys = 10
+	// holdEvidence keeps an incident's query and signal series after it ends, long enough to reach PMM.
+	holdEvidence = 10 * time.Minute
+	// maxEvidence is how many incidents, newest first, carry query and signal series.
+	maxEvidence  = 16
+	maxTextRunes = 200
 )
 
 // identity are the target labels every series carries; the exporter's own labels are left out.
@@ -68,6 +74,13 @@ type incident struct {
 	confidence explain.Confidence
 	start      time.Time
 	end        *time.Time
+	evidence   *evidence
+}
+
+// evidence is what an incident exports while open and for holdEvidence after its end.
+type evidence struct {
+	queries []explain.Query
+	ratios  [len(detect.Signals)]float64
 }
 
 type service struct {
@@ -131,11 +144,34 @@ func (m *Metrics) Observe(name string, v ServiceView) {
 	s.view = &v
 }
 
-// IncidentStarted adds the series of a new incident.
-func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation) {
+// IncidentStarted adds the series of a new incident, with its queries and the signal ratios at detection.
+func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios [len(detect.Signals)]float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.incidents[e.ID] = &incident{service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At}
+	m.incidents[e.ID] = &incident{
+		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At,
+		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: ratios},
+	}
+	m.capEvidence()
+}
+
+// capEvidence drops the evidence of the oldest incidents beyond maxEvidence.
+func (m *Metrics) capEvidence() {
+	var with []*incident
+	for _, inc := range m.incidents {
+		if inc.evidence != nil {
+			with = append(with, inc)
+		}
+	}
+	slices.SortFunc(with, func(a, b *incident) int {
+		if c := b.start.Compare(a.start); c != 0 {
+			return c
+		}
+		return strings.Compare(b.id, a.id)
+	})
+	for _, inc := range with[min(len(with), maxEvidence):] {
+		inc.evidence = nil
+	}
 }
 
 // IncidentEnded marks an incident ended; its series are dropped 24 h later.
@@ -152,6 +188,9 @@ func desc(name, help string, extra ...string) *prometheus.Desc {
 	return prometheus.NewDesc(name, help, append(slices.Clone(identity), extra...), nil)
 }
 
+const queryHelp = "Statements of an incident: the blocker and its waiters (longest run, s) and the top digests " +
+	"(statement time, s), with normalized digest text."
+
 var (
 	descMode       = desc("atc_mode", "Capture mode of the service; the mode label carries it.", "mode")
 	descRisk       = desc("atc_risk", "Shadow classifier score, 0 to 1.")
@@ -166,6 +205,8 @@ var (
 	descStart      = desc("atc_incident_start_timestamp_seconds", "Incident start time.", "id")
 	descEnd        = desc("atc_incident_end_timestamp_seconds", "Incident end time.", "id")
 	descBlocked    = desc("atc_blocked_sessions", "Sessions waiting for row locks.")
+	descQuery      = desc("atc_incident_query_seconds", queryHelp, "id", "role", "digest", "text")
+	descIncSignal  = desc("atc_incident_signal_value", "Signal ratio to the service's normal when the incident started.", "id", "signal")
 	descDigestWait = desc("atc_digest_wait_seconds_total", "Statement time of an incident digest.", "digest")
 	descLatency    = desc("atc_latency_seconds", "Statement latency over the last 15 s.", "quantile")
 	descSampler    = desc("atc_sampler_seconds_total", "Database time used by the sampler.")
@@ -200,17 +241,50 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 			open[inc.service] = make(map[scrape.Kind]bool)
 		}
 		open[inc.service][inc.kind] = open[inc.service][inc.kind] || inc.end == nil
-		gauge(ch, descInfo, 1, s.labels, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence))
-		gauge(ch, descStart, float64(inc.start.Unix()), s.labels, inc.id)
-		if inc.end != nil {
-			gauge(ch, descEnd, float64(inc.end.Unix()), s.labels, inc.id)
-		}
+		collectIncident(ch, s.labels, inc, now)
 	}
 	for name, byKind := range open {
 		for kind, active := range byKind {
 			gauge(ch, descActive, b2f(active), m.services[name].labels, string(kind))
 		}
 	}
+}
+
+func collectIncident(ch chan<- prometheus.Metric, l []string, inc *incident, now time.Time) {
+	gauge(ch, descInfo, 1, l, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence))
+	gauge(ch, descStart, float64(inc.start.Unix()), l, inc.id)
+	if inc.end != nil {
+		gauge(ch, descEnd, float64(inc.end.Unix()), l, inc.id)
+	}
+	if inc.evidence == nil {
+		return
+	}
+	if inc.end != nil && now.Sub(*inc.end) > holdEvidence {
+		inc.evidence = nil
+		return
+	}
+	for i, sig := range detect.Signals {
+		gauge(ch, descIncSignal, inc.evidence.ratios[i], l, inc.id, sig)
+	}
+	seen := make(map[string]bool)
+	for _, q := range inc.evidence.queries {
+		key := string(q.Role) + " " + q.Digest
+		if len(seen) == maxDigestKeys || seen[key] || !digestRE.MatchString(q.Digest) {
+			continue
+		}
+		seen[key] = true
+		gauge(ch, descQuery, q.Seconds, l, inc.id, string(q.Role), q.Digest, exportText(q.Text))
+	}
+}
+
+// exportText collapses white space and cuts digest text to maxTextRunes; text with a quote is withheld,
+// since a normalized digest has no quoted literals and such text may carry one.
+func exportText(text string) string {
+	if strings.ContainsAny(text, `'"`) {
+		return ""
+	}
+	r := []rune(strings.Join(strings.Fields(text), " "))
+	return string(r[:min(len(r), maxTextRunes)])
 }
 
 func (m *Metrics) collectService(ch chan<- prometheus.Metric, s *service) {

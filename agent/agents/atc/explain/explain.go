@@ -51,6 +51,8 @@ const (
 
 const (
 	maxDigests        = 10
+	maxQueries        = 10
+	maxWaiterQueries  = 3
 	clearLockSeconds  = 10
 	connectionsShare  = 0.8
 	abortedPerSecond  = 10.0
@@ -63,13 +65,34 @@ const (
 	memLikely         = 0.10
 )
 
+// Role of a statement in an incident's evidence; it is exported as a metric label, so it comes from this fixed list.
+type Role string
+
+// Roles.
+const (
+	Blocker Role = "blocker"
+	Waiter  Role = "waiter"
+	Top     Role = "top"
+)
+
+// Query is one statement named as evidence: its digest and normalized digest text, never session details.
+// Seconds is the statement time in the window for Top, and the longest the statement ran for Blocker and Waiter.
+type Query struct {
+	Role    Role
+	Digest  string
+	Text    string
+	Seconds float64
+}
+
 // Explanation is what the record says about one incident; BlockingSessions are for the local command only.
+// Queries holds at most 10 statements: the blocker, up to 3 waiter digests, then the top digests.
 type Explanation struct {
 	Cause            Cause
 	Confidence       Confidence
 	Evidence         []string
 	Suggestion       string
 	Digests          []string
+	Queries          []Query
 	BlockingSessions []uint64
 }
 
@@ -104,6 +127,9 @@ func Explain(kind scrape.Kind, samples []sampler.Sample) Explanation {
 		explainMemory(&e, samples)
 	default:
 		explainUnknown(&e, samples, digests)
+	}
+	for _, d := range digests[:min(len(digests), max(0, maxQueries-len(e.Queries)))] {
+		e.Queries = append(e.Queries, Query{Role: Top, Digest: d.digest, Text: d.text, Seconds: d.seconds})
 	}
 	if e.Confidence != Unclear {
 		e.Suggestion = suggestions[cause]
@@ -148,21 +174,17 @@ func topDigests(samples []sampler.Sample) []digestTotal {
 	return out[:min(len(out), maxDigests)]
 }
 
-func explainLocks(e *Explanation, samples []sampler.Sample) {
-	type blocker struct {
-		seen, maxWaiters int
-		session          *sampler.Session
-	}
+type blocker struct {
+	seen, maxWaiters int
+	session          *sampler.Session
+	maxTimeS         int64
+}
+
+// findBlocker returns the thread that kept the most sessions waiting the longest, and what was seen of it.
+func findBlocker(samples []sampler.Sample) (int64, *blocker) {
 	blockers := make(map[int64]*blocker)
 	for _, s := range samples {
-		waiters := make(map[int64]map[int64]bool)
-		for _, p := range s.LockPairs {
-			if waiters[p.Blocking] == nil {
-				waiters[p.Blocking] = make(map[int64]bool)
-			}
-			waiters[p.Blocking][p.Waiting] = true
-		}
-		for thread, w := range waiters {
+		for thread, w := range waitersOf(s) {
 			b, ok := blockers[thread]
 			if !ok {
 				b = &blocker{}
@@ -173,6 +195,7 @@ func explainLocks(e *Explanation, samples []sampler.Sample) {
 			for i := range s.Sessions {
 				if s.Sessions[i].ThreadID == thread {
 					b.session = &s.Sessions[i]
+					b.maxTimeS = max(b.maxTimeS, s.Sessions[i].TimeS)
 				}
 			}
 		}
@@ -184,6 +207,53 @@ func explainLocks(e *Explanation, samples []sampler.Sample) {
 			top, topThread = b, thread
 		}
 	}
+	return topThread, top
+}
+
+// waitersOf maps each blocking thread of a sample to the set of threads waiting for it.
+func waitersOf(s sampler.Sample) map[int64]map[int64]bool {
+	waiters := make(map[int64]map[int64]bool)
+	for _, p := range s.LockPairs {
+		if waiters[p.Blocking] == nil {
+			waiters[p.Blocking] = make(map[int64]bool)
+		}
+		waiters[p.Blocking][p.Waiting] = true
+	}
+	return waiters
+}
+
+// waiterQueries returns the digests of the sessions that waited for thread, one per digest, longest wait first.
+func waiterQueries(samples []sampler.Sample, thread int64) []Query {
+	byDigest := make(map[string]*Query)
+	for _, s := range samples {
+		waiting := waitersOf(s)[thread]
+		for _, x := range s.Sessions {
+			if !waiting[x.ThreadID] || x.Digest == "" {
+				continue
+			}
+			q, ok := byDigest[x.Digest]
+			if !ok {
+				q = &Query{Role: Waiter, Digest: x.Digest, Text: x.DigestText}
+				byDigest[x.Digest] = q
+			}
+			q.Seconds = max(q.Seconds, float64(x.TimeS))
+		}
+	}
+	out := make([]Query, 0, len(byDigest))
+	for _, q := range byDigest {
+		out = append(out, *q)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Seconds != out[j].Seconds {
+			return out[i].Seconds > out[j].Seconds
+		}
+		return out[i].Digest < out[j].Digest
+	})
+	return out[:min(len(out), maxWaiterQueries)]
+}
+
+func explainLocks(e *Explanation, samples []sampler.Sample) {
+	thread, top := findBlocker(samples)
 	if top == nil {
 		e.Evidence = append(e.Evidence, "no row-lock waits were seen in the record")
 		return
@@ -194,6 +264,11 @@ func explainLocks(e *Explanation, samples []sampler.Sample) {
 	} else {
 		e.Evidence = append(e.Evidence, "the blocking session was idle, holding an open transaction")
 	}
+	if top.session != nil && top.session.Digest != "" {
+		e.Queries = append(e.Queries, Query{Role: Blocker, Digest: top.session.Digest, Text: top.session.DigestText,
+			Seconds: float64(top.maxTimeS)})
+	}
+	e.Queries = append(e.Queries, waiterQueries(samples, thread)...)
 	if top.session != nil && top.session.ID > 0 {
 		e.BlockingSessions = []uint64{uint64(top.session.ID)}
 	}

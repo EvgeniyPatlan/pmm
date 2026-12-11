@@ -178,3 +178,83 @@ func TestExplainMemory(t *testing.T) {
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "swap")
 }
+
+// lockedWithWaiters adds sessions for two of the waiters: two runs of one INSERT digest and one DELETE.
+func lockedWithWaiters(i int, s *sampler.Sample) {
+	locked(i, s)
+	s.Sessions = append(s.Sessions,
+		sampler.Session{ID: 90, ThreadID: 2000, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: int64(i / 2), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)"},
+		sampler.Session{ID: 91, ThreadID: 2001, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: int64(i), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)"},
+		sampler.Session{ID: 92, ThreadID: 2002, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: 3, Digest: "d-del", DigestText: "DELETE FROM `t` WHERE `id` = ?"},
+		sampler.Session{ID: 93, ThreadID: 5000, User: "other", Host: "10.9.9.9", Command: "Query",
+			TimeS: 50, Digest: "d-other", DigestText: "SELECT ?"},
+	)
+	s.Digests = []sampler.Digest{
+		{Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", CountDelta: n(1), SecondsDelta: f(2)},
+		{Digest: "d-sel", Text: "SELECT * FROM `t`", CountDelta: n(5), SecondsDelta: f(1)},
+	}
+}
+
+func roles(qs []Query, r Role) []Query {
+	var out []Query
+	for _, q := range qs {
+		if q.Role == r {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+func TestQueriesOfLockIncident(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, lockedWithWaiters))
+	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 19}},
+		roles(e.Queries, Blocker))
+	assert.Equal(t, []Query{
+		{Role: Waiter, Digest: "d-ins", Text: "INSERT INTO `t` VALUES (?)", Seconds: 19},
+		{Role: Waiter, Digest: "d-del", Text: "DELETE FROM `t` WHERE `id` = ?", Seconds: 3},
+	}, roles(e.Queries, Waiter), "waiters of the blocker only, one per digest, longest first")
+	assert.Equal(t, []Query{
+		{Role: Top, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 40},
+		{Role: Top, Digest: "d-sel", Text: "SELECT * FROM `t`", Seconds: 20},
+	}, roles(e.Queries, Top))
+}
+
+func TestQueriesIdleBlockerHasNoBlockerQuery(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+		lockedWithWaiters(i, s)
+		s.Sessions = s.Sessions[1:]
+	}))
+	assert.Empty(t, roles(e.Queries, Blocker))
+	assert.Len(t, roles(e.Queries, Waiter), 2)
+}
+
+func TestQueriesCapped(t *testing.T) {
+	e := Explain(scrape.Locks, window(5, func(i int, s *sampler.Sample) {
+		locked(i, s)
+		for w := range 8 {
+			s.Sessions = append(s.Sessions, sampler.Session{ThreadID: int64(2000 + w), TimeS: int64(w),
+				Digest: fmt.Sprintf("w%d", w), DigestText: "SELECT ?"})
+		}
+		for d := range 30 {
+			s.Digests = append(s.Digests, sampler.Digest{Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
+				CountDelta: n(1), SecondsDelta: f(float64(d))})
+		}
+	}))
+	require.Len(t, e.Queries, 10)
+	assert.Len(t, roles(e.Queries, Blocker), 1)
+	assert.Len(t, roles(e.Queries, Waiter), 3)
+	assert.Equal(t, "w7", roles(e.Queries, Waiter)[0].Digest)
+	assert.Equal(t, "d29", roles(e.Queries, Top)[0].Digest)
+	assert.Len(t, e.Digests, 10, "the digest-time series keep their own cap")
+}
+
+func TestQueriesCarryNoSessionDetails(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, lockedWithWaiters))
+	got := fmt.Sprintf("%+v", e.Queries)
+	for _, secret := range []string{"app_secret_user", "10.9.9.9", "1077", "2001", ":90", ":77"} {
+		assert.NotContains(t, got, secret)
+	}
+}
