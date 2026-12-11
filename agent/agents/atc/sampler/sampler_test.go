@@ -52,6 +52,7 @@ type fakeDB struct {
 	limit, maxConnections, inUse    int
 	ownPS, userPS                   int64
 	locks, replica, sessions, dgsts []Row
+	history, trxAge                 []Row
 	hist                            [][2]int64
 	connects, open, maxOpen         int
 	threadID                        int
@@ -107,6 +108,10 @@ func (db *fakeDB) answer(q string) []Row {
 		return []Row{{"ps": n(db.ownPS)}}
 	case strings.Contains(q, "by_user_by_event_name"):
 		return []Row{{"ps": n(db.userPS)}}
+	case strings.Contains(q, "events_statements_history"):
+		return db.history
+	case strings.Contains(q, "INNODB_TRX"):
+		return db.trxAge
 	case strings.Contains(q, "data_lock_waits"):
 		return db.locks
 	case strings.Contains(q, "histogram_global"):
@@ -729,4 +734,97 @@ func TestDigestQueryLeavesOutMonitoringInSQL(t *testing.T) {
 		"SCHEMA_NAME NOT IN ('performance_schema','information_schema','mysql','sys')"} {
 		assert.Contains(t, q, part, "the LIMIT is not spent on statements the sampler would drop")
 	}
+}
+
+func i64(v int64) *int64 { return &v }
+
+func lockWait(e env) {
+	e.db.status["Innodb_row_lock_current_waits"] = 2
+	e.db.locks = []Row{{"waiting": "7", "blocking": "3", "waiting_trx": "70", "blocking_trx": "30"}}
+}
+
+func hist(thread, ev, nesting, trx int, digest, text string) Row {
+	r := Row{"thread": n(thread), "ev": n(ev), "nesting": n(nesting), "digest": digest, "digest_text": text}
+	if trx > 0 {
+		r["trx_event"] = n(trx)
+	}
+	return r
+}
+
+func TestBlockerLastStatementOfItsOpenTransaction(t *testing.T) {
+	e := setup(t)
+	lockWait(e)
+	e.db.history = []Row{
+		hist(3, 60, 50, 50, "dc", "COMMIT"),
+		hist(3, 59, 50, 50, "ds", "SET `autocommit` = ?"),
+		hist(3, 58, 50, 50, "du", "UPDATE `t` SET `v` = ? WHERE `id` = ?"),
+		hist(3, 57, 50, 50, "di", "INSERT INTO `t` VALUES (?)"),
+		hist(3, 40, 30, 50, "dold", "DELETE FROM `t`"),
+	}
+	e.db.trxAge = []Row{{"thread": "3", "age": "42"}}
+	s := e.run(t, 1, 0)[0]
+	assert.Equal(t, []Blocker{{ThreadID: 3, Digest: "du", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?", TrxAgeS: i64(42)}},
+		s.Blockers)
+	assert.Equal(t, []LockPair{{Waiting: 7, Blocking: 3, WaitingTrx: 70, BlockingTrx: 30}}, s.LockPairs)
+}
+
+func TestBlockerWithoutTransactionEventsUsesItsLastStatement(t *testing.T) {
+	e := setup(t)
+	lockWait(e)
+	e.db.history = []Row{hist(3, 9, 0, 0, "db", "BEGIN"), hist(3, 8, 0, 0, "du", "UPDATE `t` SET `v` = ?")}
+	s := e.run(t, 1, 0)[0]
+	assert.Equal(t, []Blocker{{ThreadID: 3, Digest: "du", DigestText: "UPDATE `t` SET `v` = ?"}}, s.Blockers)
+}
+
+func TestBlockerWithNoStatementInItsTransactionHasOnlyItsAge(t *testing.T) {
+	e := setup(t)
+	lockWait(e)
+	e.db.history = []Row{hist(3, 9, 5, 50, "db", "BEGIN"), hist(3, 8, 7, 50, "du", "UPDATE `t` SET `v` = ?")}
+	e.db.trxAge = []Row{{"thread": "3", "age": "8"}}
+	s := e.run(t, 1, 0)[0]
+	assert.Equal(t, []Blocker{{ThreadID: 3, TrxAgeS: i64(8)}}, s.Blockers, "a statement of an earlier transaction is not named")
+}
+
+func TestBlockersReadOnlyWhileWaitingAndEveryFiveSeconds(t *testing.T) {
+	e := setup(t)
+	e.run(t, 3, 0)
+	assert.Zero(t, count(e.db.queries, "events_statements_history"))
+	lockWait(e)
+	e.db.history = []Row{hist(3, 8, 0, 0, "du", "UPDATE `t` SET `v` = ?")}
+	got := e.run(t, 6, 3)
+	assert.Equal(t, 2, count(e.db.queries, "events_statements_history"))
+	assert.Equal(t, 2, count(e.db.queries, "INNODB_TRX"))
+	assert.NotEmpty(t, got[0].Blockers)
+	assert.Empty(t, got[1].Blockers)
+	assert.NotEmpty(t, got[5].Blockers)
+}
+
+func TestBlockerReadFailuresKeepLockPairs(t *testing.T) {
+	e := setup(t)
+	lockWait(e)
+	e.db.history = []Row{hist(3, 8, 0, 0, "du", "UPDATE `t` SET `v` = ?")}
+	e.db.fail = append(e.db.fail, failure{"INNODB_TRX", &mysql.MySQLError{Number: 1227, Message: "denied"}})
+	s := e.run(t, 1, 0)[0]
+	assert.Len(t, s.LockPairs, 1)
+	assert.Equal(t, []Blocker{{ThreadID: 3, Digest: "du", DigestText: "UPDATE `t` SET `v` = ?"}}, s.Blockers)
+	assert.True(t, slicesAny(s.Errors, "blockers"))
+}
+
+func TestBlockerPrefersTheStatementThatTookLocks(t *testing.T) {
+	e := setup(t)
+	lockWait(e)
+	e.db.history = []Row{
+		hist(3, 9, 50, 50, "dsel", "SELECT COUNT ( * ) FROM `t`"),
+		hist(3, 8, 50, 50, "du", "UPDATE `t` SET `v` = ? WHERE `id` = ?"),
+		hist(3, 7, 50, 50, "dfu", "SELECT * FROM `t` WHERE `id` = ? FOR UPDATE"),
+		hist(4, 9, 60, 60, "dsel", "SELECT COUNT ( * ) FROM `t`"),
+		hist(5, 9, 70, 70, "dsel2", "SELECT `v` FROM `t` WHERE `id` = ?"),
+		hist(5, 8, 70, 70, "dlock", "select * from `t` where `id` = ? for share"),
+	}
+	e.db.locks = append(e.db.locks, Row{"waiting": "8", "blocking": "4"}, Row{"waiting": "9", "blocking": "5"})
+	got := e.run(t, 1, 0)[0].Blockers
+	require.Len(t, got, 3)
+	assert.Equal(t, "du", got[0].Digest, "the newest lock-taking statement")
+	assert.Equal(t, "dsel", got[1].Digest, "else the newest statement")
+	assert.Equal(t, "dlock", got[2].Digest)
 }

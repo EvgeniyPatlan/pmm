@@ -75,8 +75,15 @@ const (
 	Top     Role = "top"
 )
 
+// IdleInTransaction is the text of the blocker row when the blocker was idle and none of its statements was read;
+// that row has an empty digest.
+const IdleInTransaction = "idle in transaction"
+
 // Query is one statement named as evidence: its digest and normalized digest text, never session details.
-// Seconds is the statement time in the window for Top, and the longest the statement ran for Blocker and Waiter.
+// Seconds is the statement time in the window for Top, and the longest wait for Waiter. For Blocker it is how long
+// the blocking transaction was known to be open: the longest of its age, its statement's run time and the span the
+// lock waits were seen. The Blocker row names the statement the blocker was running, else the last statement of its
+// open transaction, else it has no digest and the text IdleInTransaction.
 type Query struct {
 	Role    Role
 	Digest  string
@@ -177,7 +184,9 @@ func topDigests(samples []sampler.Sample) []digestTotal {
 type blocker struct {
 	seen, maxWaiters int
 	session          *sampler.Session
+	read             *sampler.Blocker
 	maxTimeS         int64
+	first, last      float64
 }
 
 // findBlocker returns the thread that kept the most sessions waiting the longest, and what was seen of it.
@@ -187,10 +196,23 @@ func findBlocker(samples []sampler.Sample) (int64, *blocker) {
 		for thread, w := range waitersOf(s) {
 			b, ok := blockers[thread]
 			if !ok {
-				b = &blocker{}
+				b = &blocker{first: s.Time}
 				blockers[thread] = b
 			}
 			b.seen++
+			b.last = s.Time
+			for i := range s.Blockers {
+				x := &s.Blockers[i]
+				if x.ThreadID != thread {
+					continue
+				}
+				if x.TrxAgeS != nil {
+					b.maxTimeS = max(b.maxTimeS, *x.TrxAgeS)
+				}
+				if x.Digest != "" || b.read == nil || b.read.Digest == "" {
+					b.read = x
+				}
+			}
 			b.maxWaiters = max(b.maxWaiters, len(w))
 			for i := range s.Sessions {
 				if s.Sessions[i].ThreadID == thread {
@@ -259,14 +281,9 @@ func explainLocks(e *Explanation, samples []sampler.Sample) {
 		return
 	}
 	e.Evidence = append(e.Evidence, fmt.Sprintf("up to %d sessions waited for one blocking session, seen in %d samples", top.maxWaiters, top.seen))
-	if top.session != nil && top.session.DigestText != "" {
-		e.Evidence = append(e.Evidence, "the blocking session was running: "+top.session.DigestText)
-	} else {
-		e.Evidence = append(e.Evidence, "the blocking session was idle, holding an open transaction")
-	}
-	if top.session != nil && top.session.Digest != "" {
-		e.Queries = append(e.Queries, Query{Role: Blocker, Digest: top.session.Digest, Text: top.session.DigestText,
-			Seconds: float64(top.maxTimeS)})
+	e.Evidence = append(e.Evidence, blockerEvidence(top))
+	if q, ok := blockerQuery(top); ok {
+		e.Queries = append(e.Queries, q)
 	}
 	e.Queries = append(e.Queries, waiterQueries(samples, thread)...)
 	if top.session != nil && top.session.ID > 0 {
@@ -275,6 +292,32 @@ func explainLocks(e *Explanation, samples []sampler.Sample) {
 	e.Confidence = Likely
 	if top.seen >= clearLockSeconds && top.maxWaiters >= 2 {
 		e.Confidence = Clear
+	}
+}
+
+func blockerEvidence(top *blocker) string {
+	switch {
+	case top.session != nil && top.session.DigestText != "":
+		return "the blocking session was running: " + top.session.DigestText
+	case top.read != nil && top.read.DigestText != "":
+		return "the blocking session was idle in an open transaction; its last statement: " + top.read.DigestText
+	default:
+		return "the blocking session was idle, holding an open transaction"
+	}
+}
+
+// blockerQuery names the blocker's statement; a blocker seen running a statement without a digest is not named.
+func blockerQuery(top *blocker) (Query, bool) {
+	seconds := max(float64(top.maxTimeS), top.last-top.first)
+	switch {
+	case top.session != nil && top.session.Digest != "":
+		return Query{Role: Blocker, Digest: top.session.Digest, Text: top.session.DigestText, Seconds: seconds}, true
+	case top.session != nil:
+		return Query{}, false
+	case top.read != nil && top.read.Digest != "":
+		return Query{Role: Blocker, Digest: top.read.Digest, Text: top.read.DigestText, Seconds: seconds}, true
+	default:
+		return Query{Role: Blocker, Text: IdleInTransaction, Seconds: seconds}, true
 	}
 }
 

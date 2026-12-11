@@ -387,3 +387,26 @@ func TestRemoveServiceDropsIncidents(t *testing.T) {
 		assert.NotContains(t, got, name)
 	}
 }
+
+func TestIdleBlockerRowExported(t *testing.T) {
+	m, now := setup(t)
+	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-3", At: *now, Type: scrape.Locks},
+		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Likely, Queries: []explain.Query{
+			{Role: explain.Blocker, Text: explain.IdleInTransaction, Seconds: 95},
+			{Role: explain.Waiter, Text: explain.IdleInTransaction, Seconds: 1},
+			{Role: explain.Top, Text: explain.IdleInTransaction, Seconds: 1},
+			{Role: explain.Blocker, Text: "SELECT ?", Seconds: 1},
+			{Role: explain.Waiter, Digest: digestB, Text: "INSERT INTO `t` VALUES (?)", Seconds: 12},
+		}}, ratios())
+	rows := make(map[string]float64)
+	for _, metric := range gather(t, m)["atc_incident_query_seconds"].GetMetric() {
+		l := labels(metric)
+		if l["id"] == "db1-3" {
+			rows[l["role"]+"|"+l["digest"]+"|"+l["text"]] = metric.GetGauge().GetValue()
+		}
+	}
+	assert.Equal(t, map[string]float64{
+		"blocker||idle in transaction":                      95,
+		"waiter|" + digestB + "|INSERT INTO `t` VALUES (?)": 12,
+	}, rows, "only the blocker may go without a digest, and only as idle in transaction")
+}

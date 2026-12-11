@@ -222,13 +222,50 @@ func TestQueriesOfLockIncident(t *testing.T) {
 	}, roles(e.Queries, Top))
 }
 
-func TestQueriesIdleBlockerHasNoBlockerQuery(t *testing.T) {
+func i64(v int64) *int64 { return &v }
+
+func TestQueriesIdleBlockerWithNothingKnownIsIdleInTransaction(t *testing.T) {
 	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
 		lockedWithWaiters(i, s)
 		s.Sessions = s.Sessions[1:]
 	}))
-	assert.Empty(t, roles(e.Queries, Blocker))
+	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 19}}, roles(e.Queries, Blocker),
+		"no digest; the value is how long the lock waits were seen")
 	assert.Len(t, roles(e.Queries, Waiter), 2)
+}
+
+func TestQueriesIdleBlockerNamesItsLastStatement(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+		lockedWithWaiters(i, s)
+		s.Sessions = s.Sessions[1:]
+		if i%5 == 0 {
+			s.Blockers = []sampler.Blocker{
+				{ThreadID: 1077, Digest: "d-upd", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?", TrxAgeS: i64(int64(30 + i))},
+				{ThreadID: 4242, Digest: "d-x", DigestText: "DELETE FROM `x`", TrxAgeS: i64(999)},
+			}
+		}
+	}))
+	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 45}},
+		roles(e.Queries, Blocker), "the blocker's own last statement and its transaction's age")
+	assert.Contains(t, strings.Join(e.Evidence, "\n"), "idle in an open transaction; its last statement: UPDATE `t`")
+}
+
+func TestQueriesIdleBlockerWithOnlyItsAge(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+		locked(i, s)
+		s.Sessions = nil
+		s.Blockers = []sampler.Blocker{{ThreadID: 1077, TrxAgeS: i64(int64(100 + i))}}
+	}))
+	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 119}}, roles(e.Queries, Blocker))
+}
+
+func TestQueriesRunningBlockerTakesTheLongerOfRunAndTransaction(t *testing.T) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+		lockedWithWaiters(i, s)
+		s.Blockers = []sampler.Blocker{{ThreadID: 1077, Digest: "d-old", DigestText: "INSERT INTO `t` VALUES (?)", TrxAgeS: i64(60)}}
+	}))
+	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 60}},
+		roles(e.Queries, Blocker), "a running statement is named before the read one")
 }
 
 func TestQueriesCapped(t *testing.T) {

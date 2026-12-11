@@ -54,3 +54,9 @@ func TestRecordKeepsTheNewestEvenIfHuge(t *testing.T) {
 	r.Add(sampler.Sample{Time: 1, Digests: []sampler.Digest{{Text: strings.Repeat("x", 4<<10)}}})
 	assert.Empty(t, r.Window(0, 10), "a sample over the limit is not kept")
 }
+
+func TestRecordCountsBlockerStatements(t *testing.T) {
+	r := New(60, 1<<10)
+	r.Add(sampler.Sample{Time: 1, Blockers: []sampler.Blocker{{DigestText: strings.Repeat("x", 4<<10)}}})
+	assert.Empty(t, r.Window(0, 10), "blocker statement text counts toward the size")
+}

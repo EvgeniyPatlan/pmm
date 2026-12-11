@@ -214,8 +214,9 @@ func desc(name, help string, extra ...string) *prometheus.Desc {
 	return prometheus.NewDesc(name, help, append(slices.Clone(identity), extra...), nil)
 }
 
-const queryHelp = "Statements of an incident: the blocker and its waiters (longest run, s) and the top digests " +
-	"(statement time, s), with normalized digest text."
+const queryHelp = "Statements of an incident, with normalized digest text: the blocker (how long its transaction " +
+	"was known open, s; an idle blocker whose statement is unknown has no digest and the text 'idle in transaction'), " +
+	"its waiters (longest wait, s) and the top digests (statement time, s)."
 
 var (
 	descMode       = desc("atc_mode", "Capture mode of the service; the mode label carries it.", "mode")
@@ -295,12 +296,21 @@ func collectIncident(ch chan<- prometheus.Metric, l []string, inc *incident, now
 	seen := make(map[string]bool)
 	for _, q := range inc.evidence.queries {
 		key := string(q.Role) + " " + q.Digest
-		if len(seen) == maxDigestKeys || seen[key] || !digestRE.MatchString(q.Digest) {
+		if len(seen) == maxDigestKeys || seen[key] || !exportable(q) {
 			continue
 		}
 		seen[key] = true
 		gauge(ch, descQuery, q.Seconds, l, inc.id, string(q.Role), q.Digest, exportText(q.Text))
 	}
+}
+
+// exportable says whether a statement may be a series: it has a digest, or it is the idle blocker row, whose digest
+// is empty and whose text is the fixed explain.IdleInTransaction.
+func exportable(q explain.Query) bool {
+	if q.Digest == "" {
+		return q.Role == explain.Blocker && q.Text == explain.IdleInTransaction
+	}
+	return digestRE.MatchString(q.Digest)
 }
 
 // exportText collapses white space and cuts digest text to maxTextRunes; text with a quote is withheld,

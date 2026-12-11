@@ -25,6 +25,8 @@ const (
 	hint = "/*+ MAX_EXECUTION_TIME(200) */"
 	psDB = "performance_schema"
 	user = "SUBSTRING_INDEX(CURRENT_USER(),'@',1)"
+	// maxBlockers bounds the blocking threads whose statements and transaction age are read.
+	maxBlockers = 10
 )
 
 var (
@@ -63,6 +65,27 @@ func control(text string) bool {
 	}
 	for _, p := range controlPrefixes {
 		if len(t) >= len(p) && strings.EqualFold(t[:len(p)], p) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	writePrefixes = []string{"UPDATE ", "INSERT ", "DELETE ", "REPLACE "}
+	lockingReads  = []string{" FOR UPDATE", " FOR SHARE", " LOCK IN SHARE MODE"}
+)
+
+// takesLocks says whether normalized statement text takes row locks: a write or a locking read.
+func takesLocks(text string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(text))
+	for _, p := range writePrefixes {
+		if strings.HasPrefix(upper, p) {
+			return true
+		}
+	}
+	for _, r := range lockingReads {
+		if strings.Contains(upper, r) {
 			return true
 		}
 	}
@@ -134,6 +157,18 @@ var queries = map[string]string{
 	"data_lock_waits": fmt.Sprintf("SELECT %s REQUESTING_THREAD_ID AS waiting, BLOCKING_THREAD_ID AS blocking, "+
 		"REQUESTING_ENGINE_TRANSACTION_ID AS waiting_trx, BLOCKING_ENGINE_TRANSACTION_ID AS blocking_trx "+
 		"FROM %s.data_lock_waits LIMIT 100", hint, psDB),
+	// The blocking threads' recent statements, with the event of the transaction each has open, so the last statement
+	// of an idle blocker's transaction can be named. history keeps 10 statements a thread by default.
+	"blocker_history": fmt.Sprintf("SELECT %s h.THREAD_ID AS thread, h.EVENT_ID AS ev, h.NESTING_EVENT_ID AS nesting, "+
+		"h.DIGEST AS digest, h.DIGEST_TEXT AS digest_text, t.EVENT_ID AS trx_event "+
+		"FROM (SELECT DISTINCT BLOCKING_THREAD_ID AS thread FROM %s.data_lock_waits LIMIT %d) b "+
+		"JOIN %s.events_statements_history h ON h.THREAD_ID = b.thread "+
+		"LEFT JOIN %s.events_transactions_current t ON t.THREAD_ID = h.THREAD_ID AND t.STATE = 'ACTIVE' "+
+		"WHERE h.DIGEST IS NOT NULL ORDER BY h.THREAD_ID, h.EVENT_ID DESC LIMIT %d", hint, psDB, maxBlockers, psDB, psDB, 10*maxBlockers),
+	// How long each blocking transaction has been open; INNODB_TRX needs PROCESS, so it is read on its own.
+	"blocker_age": fmt.Sprintf("SELECT %s DISTINCT w.BLOCKING_THREAD_ID AS thread, "+
+		"TIMESTAMPDIFF(SECOND, x.trx_started, NOW()) AS age FROM %s.data_lock_waits w "+
+		"JOIN information_schema.INNODB_TRX x ON x.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID LIMIT %d", hint, psDB, maxBlockers),
 	"histogram": fmt.Sprintf("SELECT %s BUCKET_TIMER_HIGH AS hi, COUNT_BUCKET AS n "+
 		"FROM %s.events_statements_histogram_global WHERE COUNT_BUCKET > 0 ORDER BY BUCKET_NUMBER LIMIT 500", hint, psDB),
 	"digests": fmt.Sprintf("SELECT %s SCHEMA_NAME AS db, DIGEST AS digest, DIGEST_TEXT AS text, COUNT_STAR AS n, "+
