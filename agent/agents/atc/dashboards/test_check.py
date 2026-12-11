@@ -102,6 +102,13 @@ class IncidentDetailTest(unittest.TestCase):
             self.assertIn("filter_by=${__value.raw}", url, title)
             self.assertIn("group_by=queryid", url, title)
 
+    def test_lock_suggestion_is_sql_a_dba_can_run(self):
+        content = self.panels["Suggestions by cause"]["options"]["content"]
+        row = next(line for line in content.splitlines() if line.startswith("| lock_contention |"))
+        self.assertNotIn("pmm-agent atc", row)
+        self.assertIn("sys.innodb_lock_waits", row)
+        self.assertIn("information_schema.innodb_trx", row)
+
 
 if __name__ == "__main__":
     unittest.main()

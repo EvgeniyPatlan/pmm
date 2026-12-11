@@ -16,8 +16,9 @@ package explain
 
 // Suggestions are fixed text, one per cause; "unclear" explanations carry none.
 var suggestions = map[Cause]string{
-	LockContention: "One session held row locks that others waited for. Find its open transaction " +
-		"(the local command shows the session) and commit or end it; keep transactions short.",
+	LockContention: "One session held row locks that others waited for. Run SELECT * FROM sys.innodb_lock_waits " +
+		"to find the blocking transaction, check its age in information_schema.innodb_trx, and end it if safe " +
+		"(KILL its blocking_pid); keep transactions short.",
 	ConnectionStorm: "Connections came close to the server's limit. Check the application's pool size " +
 		"and retry behaviour, or raise max_connections if the load is expected.",
 	DiskSaturation: "The disk was nearly always busy. Look for large scans or sorts among the statements " +

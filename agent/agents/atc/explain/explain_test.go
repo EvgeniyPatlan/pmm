@@ -295,3 +295,11 @@ func TestQueriesCarryNoSessionDetails(t *testing.T) {
 		assert.NotContains(t, got, secret)
 	}
 }
+
+func TestLockSuggestionIsSQLADBACanRun(t *testing.T) {
+	got := suggestions[LockContention]
+	assert.Contains(t, got, "SELECT * FROM sys.innodb_lock_waits")
+	assert.Contains(t, got, "information_schema.innodb_trx")
+	assert.NotContains(t, got, "local command")
+	assert.NotContains(t, got, "pmm-agent")
+}
