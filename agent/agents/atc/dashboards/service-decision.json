@@ -281,18 +281,38 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (guard) (atc_guard_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (guard) (atc_guard_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"guard\", \"length\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cooldown\", \"\", \"\") or label_replace(vector(0), \"guard\", \"rate\", \"\", \"\") or label_replace(vector(0), \"guard\", \"host\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\") or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"services\", \"\", \"\")",
           "legendFormat": "{{guard}}",
           "refId": "A",
           "format": "time_series"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "off",
+                  "color": "transparent"
+                },
+                "1": {
+                  "text": "on",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     },
     {
       "id": 5,
       "type": "table",
       "title": "Mode and model",
-      "description": "",
+      "description": "Capture mode of each service and the classifier version of its agent.",
       "gridPos": {
         "x": 12,
         "y": 17,
@@ -309,24 +329,32 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, mode) (atc_mode{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name, mode, version) (atc_mode{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"} * on (job, instance) group_left (version) atc_model_info)",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
           "instant": true,
           "range": false
-        },
+        }
+      ],
+      "transformations": [
         {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "expr": "max by (version) (atc_model_info)",
-          "legendFormat": "",
-          "refId": "B",
-          "format": "table",
-          "instant": true,
-          "range": false
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "indexByName": {
+              "service_name": 0,
+              "mode": 1,
+              "version": 2
+            },
+            "renameByName": {
+              "service_name": "service",
+              "version": "classifier version"
+            }
+          }
         }
       ]
     }

@@ -684,12 +684,32 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (type) (atc_incident_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (type) (atc_incident_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"type\", \"locks\", \"\", \"\") or label_replace(vector(0), \"type\", \"connections\", \"\", \"\") or label_replace(vector(0), \"type\", \"disk\", \"\", \"\") or label_replace(vector(0), \"type\", \"query plan\", \"\", \"\") or label_replace(vector(0), \"type\", \"replication\", \"\", \"\") or label_replace(vector(0), \"type\", \"memory\", \"\", \"\") or label_replace(vector(0), \"type\", \"unknown\", \"\", \"\")",
           "legendFormat": "{{type}}",
           "refId": "A",
           "format": "time_series"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "off",
+                  "color": "transparent"
+                },
+                "1": {
+                  "text": "on",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     },
     {
       "id": 7,

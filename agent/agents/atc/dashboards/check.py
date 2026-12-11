@@ -1,5 +1,7 @@
 """Checks the Incident Capture dashboards: datasource only through the variable, PMM's variables, and metrics
 from the spec 7.9 set and the incident evidence series, burst series (atc_burst_*) or PMM's baseline thread gauges.
+Also checks panel data: a time panel needs range queries and a fallback for series that exist only while something
+is on, and a table names its value columns.
 
 python3 check.py [file...]   exits 1 and lists the problems.
 """
@@ -17,6 +19,10 @@ ALLOWED = {
     "mysql_global_status_threads_running", "mysql_global_status_threads_connected",
 }
 BURST_PREFIX = "atc_burst_"
+TIME_PANELS = {"timeseries", "state-timeline", "status-history"}
+# Exported only while something is on: a quiet time range gives an empty frame, which a state timeline shows as
+# "Data does not have a time field". A time panel reading one needs an `or ... vector(0)` fallback.
+SPARSE = {"atc_guard_active", "atc_incident_active"}
 VARIABLES = ("datasource", "environment", "cluster", "node_name", "service_name")
 DATASOURCE_REFS = {"$datasource", "${datasource}"}
 PROMQL_WORDS = {
@@ -57,6 +63,34 @@ def _datasources(obj):
             yield from _datasources(value)
 
 
+def _time_panel_problems(p):
+    targets = p.get("targets", [])
+    out = []
+    if targets and all(t.get("instant") and not t.get("range") for t in targets):
+        out.append(f"panel '{p.get('title')}' is a {p['type']} fed only by instant queries: its data has no time field")
+    exprs = [t.get("expr", "") for t in targets]
+    for m in sorted(SPARSE & set().union(*map(metrics, exprs))):
+        if not any("vector(" in e for e in exprs):
+            out.append(f"panel '{p.get('title')}' reads {m}, which exists only while on, without an "
+                       "'or ... vector(0)' fallback: a quiet range has no time field")
+    return out
+
+
+def _table_problems(p):
+    targets = [t for t in p.get("targets", []) if t.get("format") == "table"]
+    if not targets:
+        return []
+    # Grafana names the value column "Value" for one query and "Value #<refId>" for several.
+    columns = ["Value"] if len(targets) == 1 else [f"Value #{t.get('refId')}" for t in targets]
+    named = set()
+    for tr in p.get("transformations", []):
+        if tr.get("id") == "organize":
+            opts = tr.get("options", {})
+            named |= set(opts.get("renameByName", {})) | {k for k, v in opts.get("excludeByName", {}).items() if v}
+    return [f"panel '{p.get('title')}' shows a column '{c}': rename or exclude it in an organize transformation"
+            for c in columns if c not in named]
+
+
 def problems(dash):
     out = []
     names = [v.get("name") for v in dash.get("templating", {}).get("list", [])]
@@ -70,6 +104,10 @@ def problems(dash):
             for m in sorted(metrics(t.get("expr", ""))):
                 if m not in ALLOWED and not m.startswith(BURST_PREFIX):
                     out.append(f"panel '{p.get('title')}' uses {m}, which is not an Incident Capture metric")
+        if p.get("type") in TIME_PANELS:
+            out += _time_panel_problems(p)
+        if p.get("type") == "table":
+            out += _table_problems(p)
     return out
 
 

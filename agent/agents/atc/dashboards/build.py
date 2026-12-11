@@ -9,6 +9,14 @@ QAN = "/graph/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name}&${_
 QAN_DIGEST = ("/graph/d/pmm-qan/pmm-query-analytics?group_by=queryid&filter_by=${__value.raw}&var-service_type=mysql"
               '&var-service_name=${__data.fields["service_name"]}&query_selected=true&details_tab=details&${__url_time_range}')
 INCIDENT = '$incident'
+# Names from agent/agents/atc/guard and scrape.Kind. atc_guard_active and atc_incident_active exist only while
+# something is on, so a quiet range gave an empty frame and a state timeline said "Data does not have a time field".
+GUARDS = ("length", "cooldown", "rate", "host", "connections", "backoff", "memory", "cpu", "fault", "services")
+FAULT_GUARDS = ("backoff", "memory", "cpu", "fault", "connections")
+INCIDENT_TYPES = ("locks", "connections", "disk", "query plan", "replication", "memory", "unknown")
+ON_OFF = {"defaults": {"mappings": [{"type": "value", "options": {"0": {"text": "off", "color": "transparent"},
+                                                                  "1": {"text": "on", "color": "red"}}}]},
+          "overrides": []}
 
 
 def var(name, label):
@@ -68,6 +76,15 @@ def dashboard(uid, title, description, build, extra_vars=()):
             "templating": {"list": TEMPLATING["list"] + list(extra_vars)}, "links": [], "panels": build(layout)}
 
 
+def states(metric, label, values, only=False):
+    """One series per value: the metric where it exists, 0 elsewhere, so every range has a time field.
+    only keeps just these values; otherwise a value the dashboard does not know still shows."""
+    sel = f'{label}=~"{"|".join(values)}", {SEL}' if only else SEL
+    on = f'max by ({label}) ({metric}{{{sel}}})'
+    off = " or ".join(f'label_replace(vector(0), "{label}", "{v}", "", "")' for v in values)
+    return f"{on} or {off}"
+
+
 def statements(l, title, role, value, description, w, h):
     expr = (f'max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds'
             f'{{role="{role}", id="{INCIDENT}", {SEL}}}[$__range]))')
@@ -124,7 +141,7 @@ def incident_detail(l):
                     {"id": "links", "value": [{"title": "Query Analytics", "url": QAN}]}]}]}),
         *evidence(l),
         panel(l, "state-timeline", "Open incidents by type",
-              [target(f"max by (type) (atc_incident_active{{{SEL}}})", "{{type}}")], w=12, h=7),
+              [target(states("atc_incident_active", "type", INCIDENT_TYPES), "{{type}}")], w=12, h=7, fieldConfig=ON_OFF),
         panel(l, "timeseries", "Blocked sessions", [target(f"sum by (service_name) (atc_blocked_sessions{{{SEL}}})", "{{service_name}}")],
               w=12, h=7, description="Sessions waiting for row locks, from the sampler."),
         panel(l, "timeseries", "Running threads: PMM beside burst", [
@@ -166,12 +183,16 @@ def service_decision(l):
                   "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}),
         panel(l, "state-timeline", "Would start a capture", [target(f"max by (policy) (atc_policy_action{{{SEL}}})", "{{policy}}")],
               w=12, h=8),
-        panel(l, "state-timeline", "Guards", [target(f"max by (guard) (atc_guard_active{{{SEL}}})", "{{guard}}")], w=12, h=8,
-              description="A guard is on while it blocks or stops bursts; it clears 30 s after its cause."),
+        panel(l, "state-timeline", "Guards", [target(states("atc_guard_active", "guard", GUARDS), "{{guard}}")], w=12, h=8,
+              description="A guard is on while it blocks or stops bursts; it clears 30 s after its cause.", fieldConfig=ON_OFF),
         panel(l, "table", "Mode and model", [
-            target(f"max by (service_name, mode) (atc_mode{{{SEL}}})", ref="A", instant=True, fmt="table"),
-            target("max by (version) (atc_model_info)", ref="B", instant=True, fmt="table"),
-        ], w=12, h=8),
+            target(f"max by (service_name, mode, version) (atc_mode{{{SEL}}} * on (job, instance) group_left (version) "
+                   "atc_model_info)", ref="A", instant=True, fmt="table"),
+        ], w=12, h=8, description="Capture mode of each service and the classifier version of its agent.",
+            transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True, "Value": True},
+                                                            "indexByName": {"service_name": 0, "mode": 1, "version": 2},
+                                                            "renameByName": {"service_name": "service",
+                                                                             "version": "classifier version"}}}]),
     ]
 
 
@@ -192,8 +213,8 @@ def cost_and_health(l):
                                                                "{{service_name}}")],
               w=12, h=8, fieldConfig={"defaults": {"unit": "s"}, "overrides": []}),
         panel(l, "state-timeline", "Back-offs, memory, CPU and faults",
-              [target(f'max by (guard) (atc_guard_active{{guard=~"backoff|memory|cpu|fault|connections", {SEL}}})', "{{guard}}")],
-              w=24, h=8),
+              [target(states("atc_guard_active", "guard", FAULT_GUARDS, only=True), "{{guard}}")], w=24, h=8, fieldConfig=ON_OFF,
+              description="On while the guard blocks or stops bursts; off rows mean the guard has not fired."),
     ]
 
 

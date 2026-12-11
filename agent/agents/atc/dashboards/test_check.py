@@ -62,6 +62,55 @@ class CheckTest(unittest.TestCase):
         self.assertEqual([], check.problems(dash))
 
 
+    def test_rejects_time_panel_fed_only_by_instant_queries(self):
+        dash = load(FILES[2])
+        panel = next(p for p in check.panels(dash) if p["type"] == "timeseries")
+        for t in panel["targets"]:
+            t.update(instant=True, range=False)
+        self.assertTrue(any(panel["title"] in p and "instant" in p for p in check.problems(dash)))
+
+    def test_rejects_sparse_series_in_time_panel_without_fallback(self):
+        # atc_guard_active and atc_incident_active exist only while something is on: a quiet range gives an empty
+        # frame, which a state timeline reports as "Data does not have a time field".
+        dash = load(FILES[2])
+        panel = next(p for p in check.panels(dash) if p["type"] == "state-timeline")
+        panel["targets"] = [{"datasource": {"type": "prometheus", "uid": "${datasource}"}, "refId": "A",
+                             "expr": 'max by (guard) (atc_guard_active{guard=~"backoff|memory", service_name=~"$service_name"})'}]
+        self.assertTrue(any(panel["title"] in p and "atc_guard_active" in p for p in check.problems(dash)))
+
+    def test_rejects_table_value_column_without_a_name(self):
+        dash = load(FILES[0])
+        panel = next(p for p in check.panels(dash) if p["title"] == "Signals at detection")
+        panel["transformations"] = [{"id": "merge", "options": {}}]
+        found = check.problems(dash)
+        self.assertTrue(any("Value #A" in p for p in found), found)
+        self.assertTrue(any("Value #B" in p for p in found), found)
+
+    def test_rejects_single_target_table_value_column_without_a_name(self):
+        dash = load(FILES[0])
+        panel = next(p for p in check.panels(dash) if p["title"] == "Top statements")
+        panel["transformations"] = []
+        self.assertTrue(any("'Value'" in p for p in check.problems(dash)))
+
+    def test_table_value_column_may_be_excluded(self):
+        dash = load(FILES[0])
+        panel = next(p for p in check.panels(dash) if p["title"] == "Top statements")
+        panel["transformations"] = [{"id": "organize", "options": {"excludeByName": {"Value": True}}}]
+        self.assertEqual([], check.problems(dash))
+
+class PanelDataTest(unittest.TestCase):
+    def test_mode_and_model_names_its_columns(self):
+        panel = next(p for p in check.panels(load(FILES[1])) if p["title"] == "Mode and model")
+        self.assertEqual(1, len(panel["targets"]))
+        self.assertIn("atc_model_info", panel["targets"][0]["expr"])
+
+    def test_guard_timelines_always_have_a_series(self):
+        for name, title in [(FILES[2], "Back-offs, memory, CPU and faults"), (FILES[1], "Guards"),
+                            (FILES[0], "Open incidents by type")]:
+            panel = next(p for p in check.panels(load(name)) if p["title"] == title)
+            self.assertIn("vector(0)", panel["targets"][0]["expr"], title)
+
+
 class IncidentDetailTest(unittest.TestCase):
     EVIDENCE = {"Blocking statement": "blocker", "Waiting statements": "waiter", "Top statements": "top"}
 
