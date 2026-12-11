@@ -61,7 +61,8 @@ func TestTrackerSplit(t *testing.T) {
 	require.NotNil(t, first)
 	_, changed := tr.Open()
 	at := t0.Add(90 * time.Second)
-	end, start := tr.Split(at)
+	end, start, ok := tr.Split(at)
+	require.True(t, ok)
 	assert.Equal(t, Event{Kind: EventEnd, ID: first.ID, At: at}, end)
 	assert.Equal(t, EventStart, start.Kind)
 	assert.Equal(t, at, start.At)
@@ -76,4 +77,48 @@ func TestTrackerSplit(t *testing.T) {
 	require.NotNil(t, last)
 	assert.Equal(t, start.ID, last.ID)
 	assert.Equal(t, t0.Add(151*time.Second), last.At, "ends 60 s after the split, its last firing second")
+}
+
+func TestRetypeFromUnknownSkipsMinAge(t *testing.T) {
+	t0 := time.Unix(1_800_000_000, 0)
+	r := NewRetyper()
+	r.Reset(t0, scrape.Unknown)
+	got := feed(r, t0, 1, 30, true, scrape.Locks)
+	assert.Equal(t, []int{RetypeConfirm}, got, "an untyped incident takes the first confirmed type at once")
+}
+
+func TestSplitKeepsCaptureCap(t *testing.T) {
+	t0 := time.Unix(1_800_000_000, 0)
+	tr := NewTracker("db1")
+	require.NotNil(t, tr.Update(t0, true))
+	tr.Split(t0.Add(20 * time.Minute))
+	var end *Event
+	sec := 20*60 + 1
+	for ; end == nil && sec < 3600; sec++ {
+		end = tr.Update(t0.Add(time.Duration(sec)*time.Second), true)
+	}
+	require.NotNil(t, end)
+	assert.Equal(t, t0.Add(maxCapture), end.At, "a split does not extend the capture past %s", maxCapture)
+}
+
+func TestSplitsPerCaptureAreCapped(t *testing.T) {
+	t0 := time.Unix(1_800_000_000, 0)
+	tr := NewTracker("db1")
+	first := tr.Update(t0, true)
+	require.NotNil(t, first)
+	id := first.ID
+	for i := 1; i <= maxSplits; i++ {
+		end, next, ok := tr.Split(t0.Add(time.Duration(i) * time.Minute))
+		require.True(t, ok, "split %d", i)
+		assert.Equal(t, id, end.ID)
+		id = next.ID
+	}
+	_, _, ok := tr.Split(t0.Add(10 * time.Minute))
+	assert.False(t, ok, "no more than %d splits in one capture", maxSplits)
+	open, _ := tr.Open()
+	require.True(t, open)
+	require.NotNil(t, tr.Update(t0.Add(12*time.Minute), false))
+	require.NotNil(t, tr.Update(t0.Add(13*time.Minute), true), "a new capture")
+	_, _, ok = tr.Split(t0.Add(14 * time.Minute))
+	assert.True(t, ok, "the cap is per capture")
 }

@@ -23,7 +23,8 @@ import (
 const (
 	// RetypeConfirm is how many consecutive firing seconds a new incident type must hold, like the rules' confirm.
 	RetypeConfirm = 10
-	// retypeMinAge keeps incidents of one capture at least this long, so types cannot flap.
+	// retypeMinAge keeps typed incidents of one capture at least this long, so types cannot flap;
+	// an unknown incident takes its first confirmed type without waiting.
 	retypeMinAge = 60 * time.Second
 )
 
@@ -46,7 +47,7 @@ func (r *Retyper) Reset(at time.Time, kind scrape.Kind) {
 }
 
 // Observe records one second; it reports true when kind, not unknown, held RetypeConfirm firing seconds
-// in a row and the current incident is at least retypeMinAge old. kind then becomes the current type.
+// in a row and the current incident is unknown or at least retypeMinAge old. kind then becomes the current type.
 func (r *Retyper) Observe(at time.Time, firing bool, kind scrape.Kind) bool {
 	if !firing || kind == r.kind || kind == scrape.Unknown {
 		r.next, r.runs = "", 0
@@ -56,7 +57,7 @@ func (r *Retyper) Observe(at time.Time, firing bool, kind scrape.Kind) bool {
 		r.next, r.runs = kind, 0
 	}
 	r.runs++
-	if r.runs < RetypeConfirm || at.Sub(r.opened) < retypeMinAge {
+	if r.runs < RetypeConfirm || (r.kind != scrape.Unknown && at.Sub(r.opened) < retypeMinAge) {
 		return false
 	}
 	r.Reset(at, kind)
