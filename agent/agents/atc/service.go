@@ -51,6 +51,8 @@ type service struct {
 	clf     detect.Classifier
 	tracker *detect.Tracker
 	retype  *detect.Retyper
+	disk    *detect.DiskWrites
+	diskNow detect.DiskWrite
 
 	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
@@ -75,6 +77,7 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 		clf:        detect.Round3Classifier(),
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
+		disk:       detect.NewDiskWrites(),
 		digestSecs: make(map[string]float64),
 	}
 }
@@ -120,6 +123,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	values := s.carry.Values(smp)
 	ratios := s.normals.RatiosShown(smp.Time, detect.Values(smp), values)
+	s.diskNow = s.disk.Observe(smp)
 	open, changed := s.tracker.Open()
 	since := captureStateCap
 	if !changed.IsZero() {
@@ -192,7 +196,7 @@ func (s *service) endCapture(ev detect.Event) {
 }
 
 func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64, hard string) {
-	ev.Type = detect.TypeOf(smp, ratios)
+	ev.Type = detect.TypeOf(smp, ratios, s.diskNow)
 	ev.Reason = "rules"
 	if hard != "" {
 		ev.Reason = "hard limit: " + hard
@@ -228,7 +232,7 @@ func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len
 // a typed one ends and the next incident, of the new type, opens. A running burst carries over with
 // the new type's collectors and keeps its start, so the guards count it once.
 func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp sampler.Sample, ratios [len(detect.Signals)]float64) {
-	kind := detect.TypeOf(smp, ratios)
+	kind := detect.TypeOf(smp, ratios, s.diskNow)
 	if !s.retype.Observe(now, fire, kind) {
 		return
 	}

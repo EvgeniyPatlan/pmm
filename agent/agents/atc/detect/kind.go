@@ -28,9 +28,10 @@ const (
 	memAvailableShare = 0.05
 )
 
-// TypeOf picks the incident type from one sample and its ratios (spec 7.5), first match wins; ratios are floored
-// like the rules', and a plan needs planMinRowsPerQuestion rows read per question.
-func TypeOf(s sampler.Sample, ratios [len(Signals)]float64) scrape.Kind {
+// TypeOf picks the incident type from one sample, its ratios and the disk write latency (spec 7.5), first match wins;
+// ratios are floored like the rules', a plan needs planMinRowsPerQuestion rows read per question, and slow disk
+// writes type only what no other sign explains.
+func TypeOf(s sampler.Sample, ratios [len(Signals)]float64, disk DiskWrite) scrape.Kind {
 	values := Values(s)
 	floored := Floor(ratios, values)
 	ratio := func(name string) float64 { return floored[signalIndex(name)] }
@@ -51,6 +52,8 @@ func TypeOf(s sampler.Sample, ratios [len(Signals)]float64) scrape.Kind {
 	case s.Host != nil && s.Host.MemAvailableBytes != nil && s.Host.MemTotalBytes != nil && *s.Host.MemTotalBytes > 0 &&
 		*s.Host.MemAvailableBytes / *s.Host.MemTotalBytes < memAvailableShare:
 		return scrape.Memory
+	case disk.Slow():
+		return scrape.Disk
 	}
 	return scrape.Unknown
 }
