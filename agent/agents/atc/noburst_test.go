@@ -81,15 +81,17 @@ func TestUnknownIncidentIsRecordedWithoutBurst(t *testing.T) {
 	assert.Positive(t, st.h.logged("No burst for capture"))
 }
 
-func TestUnclearIncidentIsRecordedWithoutBurst(t *testing.T) {
+func TestTypedUnclearIncidentGetsBurst(t *testing.T) {
+	// A known type with thin evidence is still a real fault (the demo's query-plan fault was plan/unclear):
+	// only type unknown is kept off the burst budget.
 	st := newStepper(t, config.ATCModeRules, unclearLocks)
 	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
 	assert.True(t, st.opens(t, 0, 200))
 	for _, tc := range st.info(t) {
 		assert.Equal(t, [2]string{"locks", "unclear"}, tc)
 	}
-	assert.False(t, st.bursting())
-	assert.Zero(t, st.burstCount(t))
+	assert.True(t, st.bursting())
+	assert.InDelta(t, 1, st.burstCount(t), 0)
 }
 
 func TestUnknownIncidentsLeaveTheBurstBudget(t *testing.T) {
@@ -130,7 +132,7 @@ func TestUnknownIncidentBurstsOnceTyped(t *testing.T) {
 	assert.InDelta(t, 1, st.burstCount(t), 0)
 }
 
-func TestSplitIntoUnclearIncidentStopsTheBurst(t *testing.T) {
+func TestSplitIntoTypedUnclearIncidentKeepsTheBurst(t *testing.T) {
 	// A connection storm (clear, bursting) turns into a lock pile-up with no lock pairs read (unclear).
 	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
 		s := calm(t)
@@ -148,5 +150,6 @@ func TestSplitIntoUnclearIncidentStopsTheBurst(t *testing.T) {
 	require.True(t, st.bursting())
 	st.run(t, 280, 300)
 	require.Len(t, st.info(t), 2)
-	assert.False(t, st.bursting(), "an unclear incident does not take over the burst")
+	assert.True(t, st.bursting(), "a typed, unclear incident takes over the burst")
+	assert.Zero(t, st.h.logged("No burst for capture"))
 }

@@ -203,10 +203,11 @@ func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, 
 	}
 }
 
-// mayBurst says whether incident ev, explained by x, may ask the guards for a burst: an unknown or unclear
-// incident is recorded with its evidence but uses no burst and none of the guards' budget.
+// mayBurst says whether incident ev, explained by x, may ask the guards for a burst: an unknown incident is
+// recorded with its evidence but uses no burst and none of the guards' budget. A known type with unclear
+// evidence still bursts: it is a typed fault whose detail is what the burst is for.
 func (s *service) mayBurst(ev *detect.Event, x explain.Explanation) bool {
-	if ev.Type != scrape.Unknown && x.Confidence != explain.Unclear {
+	if ev.Type != scrape.Unknown {
 		return true
 	}
 	s.m.l.WithField("service", s.name).Infof("No burst for capture %s: type %s, confidence %s.", ev.ID, ev.Type, x.Confidence)
