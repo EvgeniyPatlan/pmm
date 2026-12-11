@@ -80,7 +80,8 @@ type LockPair struct {
 	Waiting, Blocking, WaitingTrx, BlockingTrx int64
 }
 
-// Digest is one statement digest with its change since the previous read; deltas are nil without a valid previous read.
+// Digest is one statement digest of the application with its change since the previous read; deltas are nil without a
+// valid previous read. Monitoring reads and transaction-control statements are left out (see internal).
 type Digest struct {
 	Schema, Digest, Text string
 	CountDelta           *int64
@@ -541,6 +542,7 @@ func (s *Sampler) readDigests(ctx context.Context, _ float64, out *Sample) error
 	prev := s.prevDigests
 	cur := make(map[[2]string][2]float64, len(rows))
 	digests := make([]Digest, 0, len(rows))
+	rows = slices.DeleteFunc(rows, func(r Row) bool { return internal(r["db"], r["text"]) })
 	for _, r := range rows {
 		key := [2]string{r["db"], r["digest"]}
 		cur[key] = [2]float64{atof(r["n"]), atof(r["ps"]) / pico}

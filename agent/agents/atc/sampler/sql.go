@@ -16,6 +16,8 @@ package sampler
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -37,6 +39,72 @@ var (
 		"Created_tmp_disk_tables", "Select_full_join", "Select_scan",
 	}
 )
+
+// Statements that are not the application's work are left out of the digests: reads of the server's own schemas
+// (PMM's exporters and this sampler) and transaction control, session settings, SHOW and SELECT @@ statements.
+// DIGEST_TEXT is normalized: keywords in upper case, identifiers in backticks.
+var (
+	internalSchemas = []string{"performance_schema", "information_schema", "mysql", "sys"}
+	// internalReads appear in the text of statements reading those schemas; matched without regard to case.
+	internalReads = []string{"performance_schema", "information_schema", "`mysql` .", "`sys` ."}
+	// controlPrefixes start the text of statements that do no application work; matched without regard to case.
+	controlPrefixes = []string{
+		"BEGIN", "COMMIT", "ROLLBACK", "START TRANSACTION", "SAVEPOINT", "RELEASE SAVEPOINT",
+		"SET ", "SHOW ", "SELECT @@",
+	}
+	optimizerHint = regexp.MustCompile(`^/\*\+.*?\*/\s*`)
+)
+
+// control says whether normalized statement text is transaction control, a setting, SHOW or SELECT @@.
+func control(text string) bool {
+	t := strings.TrimSpace(text)
+	if strings.HasPrefix(strings.ToUpper(t), "SELECT ") {
+		t = "SELECT " + optimizerHint.ReplaceAllString(strings.TrimSpace(t[len("SELECT "):]), "")
+	}
+	for _, p := range controlPrefixes {
+		if len(t) >= len(p) && strings.EqualFold(t[:len(p)], p) {
+			return true
+		}
+	}
+	return false
+}
+
+// internal says whether a digest is monitoring or control rather than the application's work.
+func internal(schema, text string) bool {
+	if slices.Contains(internalSchemas, strings.ToLower(schema)) || control(text) {
+		return true
+	}
+	lower := strings.ToLower(text)
+	for _, r := range internalReads {
+		if strings.Contains(lower, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// likeLiteral escapes LIKE wildcards; the patterns hold no quotes or backslashes.
+func likeLiteral(s string) string {
+	return strings.NewReplacer("_", `\_`, "%", `\%`).Replace(s)
+}
+
+// internalFilter is the SQL form of internal, so the digest LIMIT is not spent on rows the sampler drops.
+// The Go check stays as well: the column's collation decides whether LIKE ignores case.
+func internalFilter() string {
+	quoted := make([]string, len(internalSchemas))
+	for i, s := range internalSchemas {
+		quoted[i] = "'" + s + "'"
+	}
+	parts := []string{"(SCHEMA_NAME IS NULL OR SCHEMA_NAME NOT IN (" + strings.Join(quoted, ",") + "))"}
+	for _, p := range controlPrefixes {
+		parts = append(parts, "IFNULL(DIGEST_TEXT, '') NOT LIKE '"+likeLiteral(p)+"%'")
+	}
+	parts = append(parts, "IFNULL(DIGEST_TEXT, '') NOT LIKE 'SELECT /*+ %*/ @@%'")
+	for _, r := range internalReads {
+		parts = append(parts, "IFNULL(DIGEST_TEXT, '') NOT LIKE '%"+likeLiteral(r)+"%'")
+	}
+	return strings.Join(parts, " AND ")
+}
 
 func names() string {
 	all := append(append([]string{}, Gauges...), Counters...)
@@ -70,7 +138,7 @@ var queries = map[string]string{
 		"FROM %s.events_statements_histogram_global WHERE COUNT_BUCKET > 0 ORDER BY BUCKET_NUMBER LIMIT 500", hint, psDB),
 	"digests": fmt.Sprintf("SELECT %s SCHEMA_NAME AS db, DIGEST AS digest, DIGEST_TEXT AS text, COUNT_STAR AS n, "+
 		"SUM_TIMER_WAIT AS ps FROM %s.events_statements_summary_by_digest "+
-		"WHERE DIGEST IS NOT NULL ORDER BY SUM_TIMER_WAIT DESC LIMIT 50", hint, psDB),
+		"WHERE DIGEST IS NOT NULL AND %s ORDER BY SUM_TIMER_WAIT DESC LIMIT 50", hint, psDB, internalFilter()),
 	"replication": "SHOW REPLICA STATUS",
 	"own_time": fmt.Sprintf("SELECT %s SUM(SUM_TIMER_WAIT) AS ps FROM %s.events_statements_summary_by_thread_by_event_name "+
 		"WHERE THREAD_ID = ? LIMIT 1", hint, psDB),

@@ -689,3 +689,44 @@ func TestLostErrors(t *testing.T) {
 	assert.False(t, lost(interrupted()))
 	assert.False(t, lost(errors.New("x")))
 }
+
+func TestMonitoringAndControlDigestsLeftOut(t *testing.T) {
+	e := setup(t)
+	row := func(db, digest, text string) Row {
+		return Row{"db": db, "digest": digest, "text": text, "n": "10", "ps": n(2 * ps)}
+	}
+	e.db.dgsts = []Row{
+		row("", "m1", "SELECT `EVENT_NAME` , `COUNT_STAR` FROM `performance_schema` . `events_statements_summary_global_by_event_name`"),
+		row("", "m2", "SELECT * FROM `information_schema` . `INNODB_METRICS` WHERE `status` = ?"),
+		row("", "m3", "SELECT `user` FROM `mysql` . `user`"),
+		row("", "m4", "SELECT * FROM `sys` . `innodb_lock_waits`"),
+		row("", "m5", "SELECT * FROM `PERFORMANCE_SCHEMA` . `threads`"),
+		row("", "c1", "BEGIN"),
+		row("", "c2", "COMMIT"),
+		row("", "c3", "rollback"),
+		row("", "c4", "START TRANSACTION"),
+		row("", "c5", "SET `autocommit` = ?"),
+		row("", "c6", "SHOW GLOBAL STATUS"),
+		row("", "c7", "SELECT @@`version_comment` LIMIT ?"),
+		row("", "c8", "SELECT /*+ MAX_EXECUTION_TIME (?) */ @@`session` . `max_user_connections`"),
+		row("sys", "s1", "SELECT * FROM `x$ps_digest_avg_latency_distribution`"),
+		row("performance_schema", "s2", "SELECT * FROM `threads`"),
+		row("sbtest", "app1", "UPDATE `sbtest1` SET `k` = `k` + ? WHERE `id` = ?"),
+		row("sbtest", "app2", "SELECT `c` FROM `sbtest1` WHERE `id` = ?"),
+		row("sbtest", "app3", "SETTLE_ACCOUNTS"),
+		row("", "app4", "SELECT * FROM `myapp` . `mysql_jobs`"),
+	}
+	var got []string
+	for _, d := range e.run(t, 1, 0)[0].Digests {
+		got = append(got, d.Digest)
+	}
+	assert.Equal(t, []string{"app1", "app2", "app3", "app4"}, got)
+}
+
+func TestDigestQueryLeavesOutMonitoringInSQL(t *testing.T) {
+	q := queries["digests"]
+	for _, part := range []string{"NOT LIKE 'BEGIN%'", "NOT LIKE '%performance\\_schema%'", "NOT LIKE '%`mysql` .%'",
+		"SCHEMA_NAME NOT IN ('performance_schema','information_schema','mysql','sys')"} {
+		assert.Contains(t, q, part, "the LIMIT is not spent on statements the sampler would drop")
+	}
+}
