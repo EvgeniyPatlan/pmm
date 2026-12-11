@@ -52,6 +52,7 @@ type service struct {
 	tracker *detect.Tracker
 	retype  *detect.Retyper
 
+	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
 	capRatios   [len(detect.Signals)]float64
 	burstOn     bool
@@ -126,6 +127,9 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	x := s.feats.Row(smp.Time, ratios, open, since)
 	fire, hard := s.rules.Decide(x, values, smp)
+	if s.warming(now) {
+		fire = hard != ""
+	}
 	v := metrics.ServiceView{
 		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules),
 		Actions: map[string]bool{"rules": fire},
@@ -137,6 +141,16 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
+}
+
+// warming reports whether now is in the service's warm-up, when only hard limits trigger (spec 7.5).
+func (s *service) warming(now time.Time) bool {
+	if s.firstSample.IsZero() {
+		s.firstSample = now
+		s.m.l.WithField("service", s.name).Infof("Warm-up: only hard limits trigger until %s.",
+			now.Add(s.m.d.warmup).UTC().Format(time.RFC3339))
+	}
+	return now.Sub(s.firstSample) < s.m.d.warmup
 }
 
 // track opens and ends captures; the type of an open capture is checked every second it stays open.
@@ -183,17 +197,30 @@ func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, 
 	if hard != "" {
 		ev.Reason = "hard limit: " + hard
 	}
-	s.openIncident(ev, smp, ratios)
-	s.startBurst(ctx, now, ev, smp)
+	x := s.openIncident(ev, smp, ratios)
+	if s.mayBurst(ev, x) {
+		s.startBurst(ctx, now, ev, smp)
+	}
+}
+
+// mayBurst says whether incident ev, explained by x, may ask the guards for a burst: an unknown or unclear
+// incident is recorded with its evidence but uses no burst and none of the guards' budget.
+func (s *service) mayBurst(ev *detect.Event, x explain.Explanation) bool {
+	if ev.Type != scrape.Unknown && x.Confidence != explain.Unclear {
+		return true
+	}
+	s.m.l.WithField("service", s.name).Infof("No burst for capture %s: type %s, confidence %s.", ev.ID, ev.Type, x.Confidence)
+	return false
 }
 
 // openIncident explains a new incident and adds its series; the caller has set its type and reason.
-func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64) {
+func (s *service) openIncident(ev *detect.Event, smp sampler.Sample, ratios [len(detect.Signals)]float64) explain.Explanation {
 	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests, s.capRatios = ev, x.Digests, ratios
 	s.retype.Reset(ev.At, ev.Type)
 	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios)
 	s.m.l.WithField("service", s.name).Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
+	return x
 }
 
 // checkType acts once a different type has held (spec 7.5): an unknown incident takes the type in place,
@@ -205,8 +232,8 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 		return
 	}
 	if s.capture.Type == scrape.Unknown {
-		s.relabel(kind, smp)
-		s.handOver(ctx, now, s.capture, smp)
+		x := s.relabel(kind, smp)
+		s.handOver(ctx, now, s.capture, smp, x)
 		return
 	}
 	end, next, ok := s.tracker.Split(now)
@@ -218,24 +245,30 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 	s.m.metrics.IncidentEnded(s.name, end)
 	s.m.l.WithField("service", s.name).Infof("Capture %s ended: type changed to %s.", end.ID, kind)
 	next.Type, next.Reason = kind, "type changed from "+string(end.Type)
-	s.openIncident(&next, smp, ratios)
-	s.handOver(ctx, now, &next, smp)
+	x := s.openIncident(&next, smp, ratios)
+	s.handOver(ctx, now, &next, smp, x)
 }
 
 // relabel gives the open unknown incident its type in place: same id and start, a new explanation.
 // IncidentStarted replaces the incident's series under its id.
-func (s *service) relabel(kind scrape.Kind, smp sampler.Sample) {
+func (s *service) relabel(kind scrape.Kind, smp sampler.Sample) explain.Explanation {
 	ev := *s.capture
 	ev.Type = kind
 	x := explain.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests = &ev, x.Digests
 	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios)
 	s.m.l.WithField("service", s.name).Infof("Capture %s typed: %s, cause %s (%s).", ev.ID, kind, x.Cause, x.Confidence)
+	return x
 }
 
 // handOver gives a running burst the collectors of ev's type when this service still owns the host's burst;
 // otherwise the burst stops and the guards decide on a new one, like at any capture start.
-func (s *service) handOver(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample) {
+// An incident that may not burst (mayBurst) stops a running burst and starts none.
+func (s *service) handOver(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample, x explain.Explanation) {
+	if !s.mayBurst(ev, x) {
+		s.stopBurst("capture " + ev.ID + " is " + string(x.Confidence))
+		return
+	}
 	if s.burstOn {
 		_, owns := s.m.hostFor(s.name)
 		if !owns {

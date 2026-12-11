@@ -166,8 +166,7 @@ func TestUnknownIncidentTakesItsType(t *testing.T) {
 		id = k
 		require.Equal(t, "unknown", typ)
 	}
-	require.True(t, st.bursting())
-	burstStart := st.s.burstStart
+	require.False(t, st.bursting(), "an unknown incident does not burst")
 	st.run(t, 130, 130+detect.RetypeConfirm+1)
 	types, _ = st.incidents(t)
 	assert.Equal(t, map[string]string{id: "locks"}, types, "relabelled in place after the confirm, without the 60 s wait")
@@ -178,19 +177,7 @@ func TestUnknownIncidentTakesItsType(t *testing.T) {
 	assert.Equal(t, map[string]float64{"locks": 1}, activeTypes(t, st))
 	bursts := gathered(t, st.m.metrics, "atc_bursts_total")
 	require.Len(t, bursts, 1)
-	assert.InDelta(t, 1, bursts[0].GetCounter().GetValue(), 0, "no extra burst")
-	assert.Equal(t, burstStart, st.s.burstStart, "the burst keeps its start")
-}
-
-func TestUnknownIncidentSwitchesBurstCollectors(t *testing.T) {
-	st := newStepper(t, config.ATCModeRules, rampThenLocks)
-	st.run(t, 0, 130)
-	require.True(t, st.bursting())
-	assert.Contains(t, st.h.vm.last(), "scrape_interval: 5s", "the unknown collectors")
-	st.run(t, 130, 130+detect.RetypeConfirm+1)
-	require.True(t, st.bursting())
-	assert.Contains(t, st.h.vm.last(), "scrape_interval: 2s", "the locks collectors")
-	assert.Equal(t, scrape.Locks, st.s.burstKind)
+	assert.InDelta(t, 1, bursts[0].GetCounter().GetValue(), 0, "one burst, from the typed incident")
 }
 
 func TestHandoverKeepsAnotherServicesBurst(t *testing.T) {

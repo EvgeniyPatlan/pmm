@@ -47,6 +47,8 @@ const (
 	restartFirst    = 5 * time.Second
 	restartMax      = 5 * time.Minute
 	restartHealthy  = 10 * time.Minute
+	// triggerWarmup is spec 7.5: no trigger in a service's first 30 minutes except hard limits.
+	triggerWarmup = 30 * time.Minute
 )
 
 var errBackoff = errors.New("waiting before the next vmagent start")
@@ -86,6 +88,8 @@ type deps struct {
 	tick         time.Duration
 	cpuShare     func() float64
 	onManager    func(m *manager)
+	// warmup is how long after a service's first sample only hard limits trigger; tests set 0.
+	warmup time.Duration
 }
 
 func unixSeconds(t time.Time) float64 {
@@ -109,6 +113,7 @@ func defaultDeps() deps {
 		clock:        time.Now,
 		tick:         time.Second,
 		cpuShare:     newCPUMeter().share,
+		warmup:       triggerWarmup,
 	}
 }
 
@@ -352,9 +357,9 @@ func (m *manager) checkKillSwitch(ctx context.Context) {
 
 // fault is called by a service goroutine that recovered a panic.
 func (m *manager) fault(name string, r any) {
-	m.l.WithField("service", name).Errorf("Incident capture fault, disabled until pmm-agent restarts: %v\n%s", r, debug.Stack())
 	m.faulted.Store(true)
 	m.guards.Fault()
+	m.l.WithField("service", name).Errorf("Incident capture fault, disabled until pmm-agent restarts: %v\n%s", r, debug.Stack())
 	select {
 	case m.faults <- name:
 	default:
