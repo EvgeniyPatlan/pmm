@@ -79,6 +79,9 @@ func sizeOf(s sampler.Sample) int {
 	for _, x := range s.Sessions {
 		n += 96 + len(x.User) + len(x.Host) + len(x.Command) + len(x.State) + len(x.Digest) + len(x.DigestText)
 	}
+	for _, b := range s.Blockers {
+		n += 48 + len(b.Digest) + len(b.DigestText)
+	}
 	for _, d := range s.Digests {
 		n += 64 + len(d.Schema) + len(d.Digest) + len(d.Text)
 	}

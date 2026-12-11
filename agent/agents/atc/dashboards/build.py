@@ -158,7 +158,8 @@ def incident_detail(l):
               fieldConfig={"defaults": {"unit": "s", "links": [{"title": "Query Analytics", "url": QAN}]}, "overrides": []}),
         text(l, "Suggestions by cause",
              "| Cause | Suggestion |\n|---|---|\n"
-             "| lock_contention | Find the blocking session's open transaction (`pmm-agent atc` on the host shows it) and end it; keep transactions short. |\n"
+             "| lock_contention | Run `SELECT * FROM sys.innodb_lock_waits` to find the blocking transaction, check its age in "
+             "`information_schema.innodb_trx`, and end it if safe (`KILL` its `blocking_pid`); keep transactions short. |\n"
              "| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n"
              "| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n"
              "| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n"

@@ -80,7 +80,17 @@ type LockPair struct {
 	Waiting, Blocking, WaitingTrx, BlockingTrx int64
 }
 
-// Digest is one statement digest with its change since the previous read; deltas are nil without a valid previous read.
+// Blocker is what was read of a thread that holds row locks others wait for: the last statement of its open
+// transaction (empty when none is known) and the transaction's age in seconds (nil when unreadable).
+// ThreadID stays in the local record; it is never exported.
+type Blocker struct {
+	ThreadID           int64
+	Digest, DigestText string
+	TrxAgeS            *int64
+}
+
+// Digest is one statement digest of the application with its change since the previous read; deltas are nil without a
+// valid previous read. Monitoring reads and transaction-control statements are left out (see internal).
 type Digest struct {
 	Schema, Digest, Text string
 	CountDelta           *int64
@@ -109,6 +119,7 @@ type Sample struct {
 	Rates           map[string]*float64
 	Sessions        []Session
 	LockPairs       []LockPair
+	Blockers        []Blocker
 	P50, P99        *float64
 	Digests         []Digest
 	Host            *Host
@@ -392,6 +403,10 @@ func (s *Sampler) measure(ctx context.Context, now float64) Sample {
 		s.attempt(ctx, st.name, st.read, now, &out)
 		if st.name == "global_status" && out.Status["Innodb_row_lock_current_waits"] > 0 {
 			s.attempt(ctx, "lock_pairs", s.readLocks, now, &out)
+			if len(out.LockPairs) > 0 && s.due("blockers", every5S, now) {
+				s.lastRun["blockers"] = now
+				s.attempt(ctx, "blockers", s.readBlockers, now, &out)
+			}
 		}
 	}
 	out.Duration = s.clock() - t0
@@ -493,6 +508,61 @@ func (s *Sampler) readLocks(ctx context.Context, _ float64, out *Sample) error {
 	return nil
 }
 
+// readBlockers reads the last statement of each blocking thread's open transaction and the transaction's age:
+// the newest one that takes row locks, else the newest. Without transaction events the thread's recent statements
+// are used. Control statements (BEGIN, SET, ...) are skipped.
+func (s *Sampler) readBlockers(ctx context.Context, _ float64, out *Sample) error {
+	byThread := make(map[int64]*Blocker)
+	var order []int64
+	get := func(thread int64) *Blocker {
+		b, ok := byThread[thread]
+		if !ok {
+			b = &Blocker{ThreadID: thread}
+			byThread[thread] = b
+			order = append(order, thread)
+		}
+		return b
+	}
+	histRows, histErr := s.q(ctx, "blocker_history")
+	trx := make(map[int64]string)
+	for _, r := range histRows {
+		thread := atoi(r["thread"])
+		get(thread)
+		if r["trx_event"] != "" {
+			trx[thread] = r["trx_event"]
+		}
+	}
+	locking := make(map[int64]bool)
+	for _, r := range histRows { // newest first within a thread
+		b := get(atoi(r["thread"]))
+		open, known := trx[b.ThreadID]
+		text := r["digest_text"]
+		if locking[b.ThreadID] || control(text) || (known && r["nesting"] != open) {
+			continue
+		}
+		if b.Digest == "" || takesLocks(text) {
+			b.Digest, b.DigestText = r["digest"], text
+			locking[b.ThreadID] = takesLocks(text)
+		}
+	}
+	var ageErr error
+	if s.conn != nil {
+		var ageRows []Row
+		ageRows, ageErr = s.q(ctx, "blocker_age")
+		for _, r := range ageRows {
+			age, err := strconv.ParseInt(r["age"], 10, 64)
+			if err == nil {
+				get(atoi(r["thread"])).TrxAgeS = &age
+			}
+		}
+	}
+	out.Blockers = make([]Blocker, 0, len(order))
+	for _, thread := range order[:min(len(order), maxBlockers)] {
+		out.Blockers = append(out.Blockers, *byThread[thread])
+	}
+	return errors.Join(histErr, ageErr)
+}
+
 func (s *Sampler) readSessions(ctx context.Context, _ float64, out *Sample) error {
 	rows, err := s.q(ctx, "sessions")
 	if err != nil {
@@ -541,6 +611,7 @@ func (s *Sampler) readDigests(ctx context.Context, _ float64, out *Sample) error
 	prev := s.prevDigests
 	cur := make(map[[2]string][2]float64, len(rows))
 	digests := make([]Digest, 0, len(rows))
+	rows = slices.DeleteFunc(rows, func(r Row) bool { return internal(r["db"], r["text"]) })
 	for _, r := range rows {
 		key := [2]string{r["db"], r["digest"]}
 		cur[key] = [2]float64{atof(r["n"]), atof(r["ps"]) / pico}
