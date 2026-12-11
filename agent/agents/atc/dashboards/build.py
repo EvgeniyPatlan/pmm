@@ -116,7 +116,8 @@ def evidence(l):
                    ref="A", instant=True, fmt="table"),
             target(f"max by (signal) (atc_signal_threshold{{{SEL}}} > 0)", ref="B", instant=True, fmt="table"),
         ], w=10, h=9, description="Each signal as a ratio to the service's own normal when the incident started, "
-                                  "beside the rule threshold where one exists.",
+                                  "beside the rule threshold where one exists. disk_write_latency has no rule: at 4x "
+                                  "and 2 ms or more it types the incident disk.",
             transformations=[{"id": "merge", "options": {}},
                              {"id": "organize", "options": {"excludeByName": {"Time": True},
                                                             "renameByName": {"Value #A": "ratio to normal",
@@ -163,6 +164,7 @@ def incident_detail(l):
              "`information_schema.innodb_trx`, and end it if safe (`KILL` its `blocking_pid`); keep transactions short. |\n"
              "| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n"
              "| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n"
+             "| slow_disk_writes | Disk writes were slow, so commits waited on fsync. Check the storage and other I/O on the host. |\n"
              "| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n"
              "| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n"
              "| memory_pressure | Check the buffer pool size and other processes on the host. |\n\n"
@@ -175,7 +177,8 @@ def service_decision(l):
         panel(l, "timeseries", "Signals against rule thresholds", [
             target(f"max by (signal) (atc_signal_value{{{SEL}}})", "{{signal}}", "A"),
             target(f"max by (signal) (atc_signal_threshold{{{SEL}}} > 0)", "{{signal}} threshold", "B"),
-        ], w=24, h=9, description="Each signal as a ratio to the service's own 10-minute normal; dashed lines are the rule limits.",
+        ], w=24, h=9, description="Each signal as a ratio to the service's own 10-minute normal; dashed lines are the rule "
+                                  "limits. disk_write_latency starts no capture: at 4x and 2 ms or more it types one disk.",
             fieldConfig={"defaults": {}, "overrides": [{"matcher": {"id": "byFrameRefID", "options": "B"}, "properties": [
                 {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}]}]}),
         panel(l, "timeseries", "Classifier score (shadow)", [target(f"max by (service_name) (atc_risk{{{SEL}}})", "{{service_name}}")],

@@ -158,6 +158,17 @@ class IncidentDetailTest(unittest.TestCase):
         self.assertIn("sys.innodb_lock_waits", row)
         self.assertIn("information_schema.innodb_trx", row)
 
+    def test_slow_disk_writes_has_a_suggestion(self):
+        content = self.panels["Suggestions by cause"]["options"]["content"]
+        row = next(line for line in content.splitlines() if line.startswith("| slow_disk_writes |"))
+        self.assertIn("fsync", row)
+
+    def test_signal_panels_name_the_disk_write_latency(self):
+        decision = {p["title"]: p for p in check.panels(load(FILES[1]))}
+        for panel in (self.panels["Signals at detection"], decision["Signals against rule thresholds"]):
+            self.assertIn("disk_write_latency", panel["description"], panel["title"])
+            self.assertIn("max by (signal)", panel["targets"][0]["expr"], panel["title"])
+
 
 if __name__ == "__main__":
     unittest.main()

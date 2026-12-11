@@ -590,7 +590,7 @@
       "id": 5,
       "type": "table",
       "title": "Signals at detection",
-      "description": "Each signal as a ratio to the service's own normal when the incident started, beside the rule threshold where one exists.",
+      "description": "Each signal as a ratio to the service's own normal when the incident started, beside the rule threshold where one exists. disk_write_latency has no rule: at 4x and 2 ms or more it types the incident disk.",
       "gridPos": {
         "x": 14,
         "y": 15,
@@ -865,7 +865,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "| Cause | Suggestion |\n|---|---|\n| lock_contention | Run `SELECT * FROM sys.innodb_lock_waits` to find the blocking transaction, check its age in `information_schema.innodb_trx`, and end it if safe (`KILL` its `blocking_pid`); keep transactions short. |\n| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n| memory_pressure | Check the buffer pool size and other processes on the host. |\n\nConfidence `unclear` means the evidence was thin: no suggestion applies."
+        "content": "| Cause | Suggestion |\n|---|---|\n| lock_contention | Run `SELECT * FROM sys.innodb_lock_waits` to find the blocking transaction, check its age in `information_schema.innodb_trx`, and end it if safe (`KILL` its `blocking_pid`); keep transactions short. |\n| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n| slow_disk_writes | Disk writes were slow, so commits waited on fsync. Check the storage and other I/O on the host. |\n| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n| memory_pressure | Check the buffer pool size and other processes on the host. |\n\nConfidence `unclear` means the evidence was thin: no suggestion applies."
       }
     }
   ]
