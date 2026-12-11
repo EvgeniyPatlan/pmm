@@ -28,9 +28,13 @@ const (
 	memAvailableShare = 0.05
 )
 
-// TypeOf picks the incident type from one sample and its ratios (spec 7.5), first match wins.
+// TypeOf picks the incident type from one sample and its ratios (spec 7.5), first match wins; ratios are floored
+// like the rules', and a plan needs planMinRowsPerQuestion rows read per question.
 func TypeOf(s sampler.Sample, ratios [len(Signals)]float64) scrape.Kind {
-	ratio := func(name string) float64 { return ratios[signalIndex(name)] }
+	values := Values(s)
+	floored := Floor(ratios, values)
+	ratio := func(name string) float64 { return floored[signalIndex(name)] }
+	perQ, _ := rowsPerQuestion(values)
 	switch {
 	case s.Status["Innodb_row_lock_current_waits"] >= 1 && ratio("Innodb_row_lock_current_waits") > lockRatio:
 		return scrape.Locks
@@ -39,7 +43,7 @@ func TypeOf(s sampler.Sample, ratios [len(Signals)]float64) scrape.Kind {
 		return scrape.Connections
 	case s.Host != nil && s.Host.DiskBusy != nil && *s.Host.DiskBusy > diskBusy:
 		return scrape.Disk
-	case ratio("Innodb_rows_read")/ratio("Questions") >= rowsPerQuestionX:
+	case ratio("Innodb_rows_read")/ratio("Questions") >= rowsPerQuestionX && perQ >= planMinRowsPerQuestion:
 		return scrape.QueryPlan
 	case s.Replication != nil && (s.Replication.IORunning != "Yes" || s.Replication.SQLRunning != "Yes" ||
 		(s.Replication.LagSeconds != nil && *s.Replication.LagSeconds > replicaLagS)):

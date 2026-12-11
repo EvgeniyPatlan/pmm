@@ -54,6 +54,7 @@ var Round3Rules = RuleParams{Scale: 1.0, Hold: 2, Confirm: 10}
 type Rules struct {
 	p       RuleParams
 	runs    []int
+	plan    int
 	running []point
 	disk    *point
 }
@@ -80,11 +81,23 @@ func (r *Rules) Ratio(x [15]float64) bool {
 	return held >= 2 || confirmed
 }
 
-// Decide applies the ratio signs and the hard limits; hard names the hard limit that fired, if any.
-func (r *Rules) Decide(x [15]float64, s sampler.Sample) (bool, string) {
-	fire := r.Ratio(x)
+// Decide applies the ratio signs, gated by the floors, the plan sign and the hard limits to one second;
+// v are that second's values (p99 carried). hard names the hard limit that fired, if any.
+func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sampler.Sample) (bool, string) {
+	var ratios [len(Signals)]float64
+	copy(ratios[:], x[:len(Signals)])
+	floored := Floor(ratios, v)
+	gated := x
+	for i := range Signals {
+		gated[i] = min(x[i], f32(floored[i]))
+	}
+	fire := r.Ratio(gated)
+	r.plan++
+	if !planSign(floored, v) {
+		r.plan = 0
+	}
 	hard := r.hard(s)
-	return fire || hard != "", hard
+	return fire || r.plan >= planHoldS || hard != "", hard
 }
 
 func (r *Rules) hard(s sampler.Sample) string {
