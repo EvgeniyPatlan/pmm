@@ -256,7 +256,7 @@
       "id": 5,
       "type": "state-timeline",
       "title": "Back-offs, memory, CPU and faults",
-      "description": "",
+      "description": "On while the guard blocks or stops bursts; off rows mean the guard has not fired.",
       "gridPos": {
         "x": 0,
         "y": 16,
@@ -273,12 +273,32 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (guard) (atc_guard_active{guard=~\"backoff|memory|cpu|fault|connections\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (guard) (atc_guard_active{guard=~\"backoff|memory|cpu|fault|connections\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\")",
           "legendFormat": "{{guard}}",
           "refId": "A",
           "format": "time_series"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "off",
+                  "color": "transparent"
+                },
+                "1": {
+                  "text": "on",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     }
   ]
 }
