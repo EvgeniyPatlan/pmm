@@ -80,3 +80,12 @@ func (t *Tracker) Update(at time.Time, firing bool) *Event {
 	t.id, t.changed = "", at
 	return ev
 }
+
+// Split ends the open capture's incident and opens the next one at at, for a new incident type;
+// the capture stays open, so its open state does not change.
+func (t *Tracker) Split(at time.Time) (Event, Event) {
+	end := Event{Kind: EventEnd, ID: t.id, At: at}
+	t.id = fmt.Sprintf("%s-%d", t.service, at.Unix())
+	t.start, t.lastFire = at, at
+	return end, Event{Kind: EventStart, ID: t.id, At: at}
+}

@@ -49,6 +49,7 @@ type service struct {
 	rules   *detect.Rules
 	clf     detect.Classifier
 	tracker *detect.Tracker
+	retype  *detect.Retyper
 
 	capture     *detect.Event
 	burstOn     bool
@@ -69,6 +70,7 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 		rules:      detect.NewRules(detect.Round3Rules),
 		clf:        detect.Round3Classifier(),
 		tracker:    detect.NewTracker(t.ServiceName),
+		retype:     detect.NewRetyper(),
 		digestSecs: make(map[string]float64),
 	}
 }
@@ -132,6 +134,9 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	if ev != nil && ev.Kind == detect.EventStart {
 		s.onStart(ctx, now, ev, smp, ratios, hard)
 	}
+	if ev == nil && s.capture != nil {
+		s.checkType(ctx, now, fire, smp, ratios)
+	}
 	if s.burstOn {
 		s.checkBurst(ctx, smp)
 	}
@@ -145,6 +150,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 // withoutSample keeps the guards and the capture end running while the sampler has nothing.
 func (s *service) withoutSample(ctx context.Context, now time.Time) {
 	ev := s.tracker.Update(now, false)
+	s.retype.Observe(now, false, scrape.Unknown)
 	if s.burstOn {
 		s.checkBurst(ctx, sampler.Sample{})
 	}
@@ -166,11 +172,48 @@ func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, 
 	if hard != "" {
 		ev.Reason = "hard limit: " + hard
 	}
+	s.openIncident(ev, smp)
+	s.startBurst(ctx, now, ev, smp)
+}
+
+// openIncident explains a new incident and adds its series; the caller has set its type and reason.
+func (s *service) openIncident(ev *detect.Event, smp sampler.Sample) {
 	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time))
 	s.capture, s.incDigests = ev, x.Digests
+	s.retype.Reset(ev.At, ev.Type)
 	s.m.metrics.IncidentStarted(s.name, *ev, x)
+	s.m.l.WithField("service", s.name).Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
+}
+
+// checkType ends the open incident and opens one of the new type once a different type has held (spec 7.5).
+// A running burst carries over with the new type's collectors and keeps its start, so the guards count it once;
+// with no burst running, the new incident asks the guards like any capture start.
+func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp sampler.Sample, ratios [len(detect.Signals)]float64) {
+	kind := detect.TypeOf(smp, ratios)
+	if !s.retype.Observe(now, fire, kind) {
+		return
+	}
+	end, next := s.tracker.Split(now)
+	end.Type = s.capture.Type
+	s.m.metrics.IncidentEnded(s.name, end)
+	s.m.l.WithField("service", s.name).Infof("Capture %s ended: type changed to %s.", end.ID, kind)
+	next.Type, next.Reason = kind, "type changed from "+string(end.Type)
+	s.openIncident(&next, smp)
+	if !s.burstOn {
+		s.startBurst(ctx, now, &next, smp)
+		return
+	}
+	err := s.m.setBurst(s.name, &scrape.Job{Target: s.target, Kind: kind})
+	if err != nil {
+		s.stopBurst("burst job change failed: " + err.Error())
+		return
+	}
+	s.burstKind = kind
+}
+
+// startBurst starts a burst for the incident when the guards allow it.
+func (s *service) startBurst(ctx context.Context, now time.Time, ev *detect.Event, smp sampler.Sample) {
 	l := s.m.l.WithField("service", s.name)
-	l.Infof("Capture %s started: type %s, %s, cause %s (%s).", ev.ID, ev.Type, ev.Reason, x.Cause, x.Confidence)
 	vm := s.m.host()
 	if vm == nil {
 		return
