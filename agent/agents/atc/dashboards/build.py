@@ -104,8 +104,9 @@ def statements(l, title, role, value, description, w, h):
 
 def evidence(l):
     return [
-        statements(l, "Blocking statement", "blocker", "ran for", "The statement the blocking session was running "
-                   "(normalized digest text). Empty when the blocker was idle in an open transaction.", w=12, h=6),
+        statements(l, "Blocking statement", "blocker", "transaction open for", "The blocking session's statement "
+                   "(normalized digest text): the one it was running or, if it sat idle, its last write or locking read in the "
+                   "open transaction. 'idle in transaction' with no digest when no statement could be read.", w=12, h=6),
         statements(l, "Waiting statements", "waiter", "longest wait", "Up to 3 statements that waited for the blocker, "
                    "one row per digest.", w=12, h=6),
         statements(l, "Top statements", "top", "statement time", "Digests with the most statement time in the 60 s before "
