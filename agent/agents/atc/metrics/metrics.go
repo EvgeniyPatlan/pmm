@@ -40,9 +40,17 @@ const (
 	maxDigestKeys = 10
 	// holdEvidence keeps an incident's query and signal series after it ends, long enough to reach PMM.
 	holdEvidence = 10 * time.Minute
-	// maxEvidence is how many incidents, newest first, carry query and signal series.
-	maxEvidence  = 16
-	maxTextRunes = 200
+	// An open incident always keeps its evidence; a service has at most one open (see IncidentStarted).
+	// Ended incidents keep theirs for holdEvidence, at most maxEndedEvidencePerService per service, newest first,
+	// and at most maxEndedEvidence in all, so a busy service cannot empty the tables of the others.
+	maxEndedEvidencePerService = 4
+	maxEndedEvidence           = 16
+	// maxServices is how many services the guard admits per host.
+	maxServices = 8
+	// maxEvidenceSeries is the worst case of atc_incident_query_seconds plus atc_incident_signal_value series:
+	// (8 open + 16 ended incidents) x (11 signals + 10 statements) = 504.
+	maxEvidenceSeries = (maxServices + maxEndedEvidence) * (len(detect.Signals) + maxDigestKeys)
+	maxTextRunes      = 200
 )
 
 // identity are the target labels every series carries; the exporter's own labels are left out.
@@ -126,11 +134,12 @@ func (m *Metrics) SetService(name string, labels map[string]string) {
 	}
 }
 
-// RemoveService drops a service and its series.
+// RemoveService drops a service, its incidents and their series.
 func (m *Metrics) RemoveService(name string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.services, name)
+	maps.DeleteFunc(m.incidents, func(_ string, inc *incident) bool { return inc.service == name })
 }
 
 // Observe stores the latest view of a service; a burst that became active counts in atc_bursts_total.
@@ -145,9 +154,15 @@ func (m *Metrics) Observe(name string, v ServiceView) {
 }
 
 // IncidentStarted adds the series of a new incident, with its queries and the signal ratios at detection.
+// A service has one capture at a time, so an incident of the service still open here is stale: it ends now.
 func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios [len(detect.Signals)]float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, inc := range m.incidents {
+		if inc.service == name && inc.end == nil {
+			inc.end = new(e.At)
+		}
+	}
 	m.incidents[e.ID] = &incident{
 		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At,
 		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: ratios},
@@ -155,32 +170,43 @@ func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explana
 	m.capEvidence()
 }
 
-// capEvidence drops the evidence of the oldest incidents beyond maxEvidence.
+// capEvidence keeps the evidence of open incidents and drops that of ended incidents beyond
+// maxEndedEvidencePerService for their service or maxEndedEvidence in all, newest end first.
 func (m *Metrics) capEvidence() {
-	var with []*incident
+	var ended []*incident
 	for _, inc := range m.incidents {
-		if inc.evidence != nil {
-			with = append(with, inc)
+		if inc.evidence != nil && inc.end != nil {
+			ended = append(ended, inc)
 		}
 	}
-	slices.SortFunc(with, func(a, b *incident) int {
+	slices.SortFunc(ended, func(a, b *incident) int {
+		if c := b.end.Compare(*a.end); c != 0 {
+			return c
+		}
 		if c := b.start.Compare(a.start); c != 0 {
 			return c
 		}
 		return strings.Compare(b.id, a.id)
 	})
-	for _, inc := range with[min(len(with), maxEvidence):] {
-		inc.evidence = nil
+	perService, kept := make(map[string]int), 0
+	for _, inc := range ended {
+		if kept == maxEndedEvidence || perService[inc.service] == maxEndedEvidencePerService {
+			inc.evidence = nil
+			continue
+		}
+		perService[inc.service]++
+		kept++
 	}
 }
 
-// IncidentEnded marks an incident ended; its series are dropped 24 h later.
+// IncidentEnded marks an incident ended; its evidence is held as capEvidence allows, its other series 24 h.
 func (m *Metrics) IncidentEnded(_ string, e detect.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	inc, ok := m.incidents[e.ID]
-	if ok {
+	if ok && inc.end == nil {
 		inc.end = new(e.At)
+		m.capEvidence()
 	}
 }
 
