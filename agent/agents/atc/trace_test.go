@@ -42,6 +42,12 @@ const (
 	goldenDiskBusy  = 0.2
 	goldenMaxConns  = 151
 	riskTolerance   = 1e-9
+	diskWindowFrom  = 2716
+	diskWindowTo    = 2733
+	diskWindowBusy  = 0.95
+	connWindowFrom  = 100
+	connWindowTo    = 104
+	connWindowMax   = 15
 	eventStart      = "start"
 	eventEnd        = "end"
 	eventRetype     = "retype"
@@ -121,6 +127,12 @@ func goldenSamples(t *testing.T) []sampler.Sample {
 		}
 		out = append(out, smp)
 	}
+	for i := diskWindowFrom; i <= diskWindowTo; i++ {
+		out[i].Host = &sampler.Host{DiskBusy: new(diskWindowBusy)}
+	}
+	for i := connWindowFrom; i <= connWindowTo; i++ {
+		out[i].MaxConnections = connWindowMax
+	}
 	return out
 }
 
@@ -166,9 +178,8 @@ func hardOf(reason string) string {
 	return hard
 }
 
-func recordMySQLTrace(t *testing.T) trace {
+func recordMySQLTrace(t *testing.T, samples []sampler.Sample) trace {
 	t.Helper()
-	samples := goldenSamples(t)
 	idx := 0
 	st := newStepper(t, config.ATCModeShadow, func(float64) sampler.Sample { return samples[idx] })
 	var tr trace
@@ -218,10 +229,10 @@ func readTrace(t *testing.T) trace {
 }
 
 func TestMySQLTrace(t *testing.T) {
-	got := recordMySQLTrace(t)
+	got := recordMySQLTrace(t, goldenSamples(t))
 	require.Len(t, got.Seconds, goldenRowCount)
 
-	fires, starts := 0, 0
+	fires, starts, hardDisk, hardConns := 0, 0, 0, 0
 	for _, s := range got.Seconds {
 		if s.Fire {
 			fires++
@@ -229,10 +240,18 @@ func TestMySQLTrace(t *testing.T) {
 		if s.Event == eventStart {
 			starts++
 		}
+		if s.Event == eventStart && s.Reason == hardLimitPrefix+detect.HardDisk {
+			hardDisk++
+		}
+		if s.Event == eventStart && s.Reason == hardLimitPrefix+detect.HardConnections {
+			hardConns++
+		}
 	}
 	t.Logf("seconds fired: %d, start events: %d", fires, starts)
 	require.Positive(t, fires, "the trace has no firing second")
 	require.Positive(t, starts, "the trace has no start event")
+	require.Positive(t, hardDisk, "no capture started by the disk hard limit")
+	require.Positive(t, hardConns, "no capture started by the connections hard limit")
 
 	if *update {
 		writeTrace(t, got)
