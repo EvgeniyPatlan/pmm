@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"></head><body>
+<div class="frame">
+  <div class="kicker">Two models, one ships</div>
+  <h1>Why pmm-agent carries one neuron</h1>
+  <table style="margin-top:10px">
+    <tr><th></th><th>Perceptron (shipped)</th><th>Lab DQN ensemble</th></tr>
+    <tr><td>Structure</td><td>15 → 1, sigmoid, cut-off 0.635</td><td>15 → 64 → 32 → 2, ReLU, 7 copies vote</td></tr>
+    <tr><td>Parameters</td><td class="num">16</td><td class="num">22,190</td></tr>
+    <tr><td>Trained as</td><td>logistic regression: incident within 30 s</td><td>deep Q-learning on replayed recordings</td></tr>
+    <tr><td>With rules, 225 unseen faults</td><td class="num">5 misses, 6.9 s sooner</td><td class="num">7 misses, 4.3 s sooner</td></tr>
+    <tr><td>Runs as</td><td>15 multiply-adds in Go, no ML runtime</td><td>NumPy in the lab only</td></tr>
+  </table>
+  <p class="sub" style="margin-top:34px">Rule fixed before the test: if the simple model does as well, ship the simple model. It did.</p>
+</div></body></html>

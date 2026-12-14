@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="card.css">
+<style>.term{background:#16181d;color:#d7dae0;border-radius:16px;padding:36px 44px;font-family:'DejaVu Sans Mono',monospace;font-size:30px;line-height:1.55;white-space:pre-wrap}
+.p{color:#7ab7ff}.c{color:#8b929e}.g{color:#9fdc8f}</style></head><body>
+<div class="frame">
+  <div class="kicker">Live demo in the lab</div>
+  <h1 style="font-size:64px">A lock storm, 10:06:03 UTC</h1>
+  <div class="term"><span class="c"># 200 tps of sysbench running; 60 sessions now fight over the same rows for 180 s</span>
+<span class="p">$</span> lab/lab.sh fault lock 60
+max_connections=151 in_use=35 requested=60 using=60
+ready
+<span class="c"># about 2 s later, pmm-agent's own metrics:</span>
+<span class="g">atc_incident_info{id="lab-mysql-1797242766", type="locks",
+                  cause="lock_contention", confidence="likely"} 1
+atc_burst_active 1</span></div>
+</div></body></html>

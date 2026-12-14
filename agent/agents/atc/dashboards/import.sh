@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Imports the Incident Capture dashboards into the "Incident Capture" folder of PMM's Grafana.
 #   GRAFANA_TOKEN=<service account token> ./import.sh https://pmm.example.com/graph
-# The token is read from the environment and passed to curl on stdin, never on a command line.
+#   GRAFANA_USER=admin GRAFANA_PASSWORD=<password> ./import.sh https://pmm.example.com/graph
+# The token or password is read from the environment and passed to curl on stdin, never on a command line.
 # GRAFANA_INSECURE=1 accepts a self-signed certificate.
 set -euo pipefail
 
-url=${1:?usage: GRAFANA_TOKEN=... import.sh <grafana url>}
+url=${1:?usage: GRAFANA_TOKEN=... (or GRAFANA_USER=... GRAFANA_PASSWORD=...) import.sh <grafana url>}
 url=${url%/}
-: "${GRAFANA_TOKEN:?GRAFANA_TOKEN is not set}"
+if [ -n "${GRAFANA_TOKEN:-}" ]; then
+  auth=$(printf 'header = "Authorization: Bearer %s"' "$GRAFANA_TOKEN")
+elif [ -n "${GRAFANA_USER:-}" ] && [ -n "${GRAFANA_PASSWORD:-}" ]; then
+  auth=$(printf 'user = "%s:%s"' "$GRAFANA_USER" "$GRAFANA_PASSWORD")
+else
+  echo "set GRAFANA_TOKEN, or GRAFANA_USER and GRAFANA_PASSWORD" >&2; exit 2
+fi
 here=$(cd "$(dirname "$0")" && pwd)
 folder="Incident Capture"
 insecure=()
@@ -15,7 +22,7 @@ insecure=()
 
 api() {
   local method=$1 path=$2 body=${3:-}
-  printf 'header = "Authorization: Bearer %s"\n' "$GRAFANA_TOKEN" |
+  printf '%s\n' "$auth" |
     curl -sS --fail-with-body "${insecure[@]}" -K - -X "$method" -H 'Content-Type: application/json' \
       ${body:+--data-binary "$body"} "$url$path"
 }

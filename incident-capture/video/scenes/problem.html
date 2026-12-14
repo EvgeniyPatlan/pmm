@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"></head><body>
+<div class="frame">
+  <div class="kicker">The problem</div>
+  <h1>Short incidents fall between scrapes</h1>
+  <svg viewBox="0 0 1700 560" width="1700" height="560" style="width:100%;height:auto" >
+    <style>text{font-family:'Noto Sans','DejaVu Sans',sans-serif}</style>
+    <!-- axis: 0..180 s mapped to x 120..1640 -->
+    <line x1="120" y1="400" x2="1640" y2="400" stroke="#5b616b" stroke-width="3"/>
+    <g font-size="32" fill="#5b616b" text-anchor="middle">
+      <text x="120" y="440">0 s</text><text x="627" y="440">60 s</text><text x="1133" y="440">120 s</text><text x="1640" y="440">180 s</text>
+    </g>
+    <!-- incident 40..95 s -->
+    <rect x="458" y="150" width="464" height="250" fill="#fde7dc" stroke="#c2410c" stroke-width="3" rx="6"/>
+    <text x="690" y="200" font-size="40" text-anchor="middle" fill="#c2410c" font-weight="700">Lock storm, 55 s</text>
+    <text x="690" y="250" font-size="32" text-anchor="middle" fill="#7c2d12">who blocked whom</text>
+    <!-- 60 s scrapes -->
+    <g fill="#1f2328">
+      <circle cx="120" cy="400" r="12"/><circle cx="627" cy="400" r="12"/><circle cx="1133" cy="400" r="12"/><circle cx="1640" cy="400" r="12"/>
+    </g>
+    <text x="120" y="500" font-size="34" fill="#1f2328">● scrape every 60 s: one point lands inside the storm, as an average</text>
+    <!-- alert -->
+    <line x1="1380" y1="110" x2="1380" y2="400" stroke="#1f2328" stroke-width="3" stroke-dasharray="10 8"/>
+    <text x="1365" y="135" text-anchor="end" font-size="38" fill="#1f2328" font-weight="700">alert fires</text>
+    <text x="1365" y="178" text-anchor="end" font-size="32" fill="#5b616b">storm already over,</text>
+    <text x="1365" y="216" text-anchor="end" font-size="32" fill="#5b616b">sessions and locks gone</text>
+    <text x="120" y="550" font-size="28" fill="#5b616b">Illustration, not lab data.</text>
+  </svg>
+</div></body></html>

@@ -1,0 +1,7 @@
+start_ms 1797242763724
+$ lab/lab.sh fault lock 60
+max_connections=151 in_use=35 requested=60 using=60
+ready
+$ lab/lab.sh fault none
+stopped
+end_ms 1797242948100

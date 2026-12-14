@@ -1,0 +1,175 @@
+1
+00:00:00,150 --> 00:00:08,944
+Incident Capture: a lab build of PMM 3.11 that watches MySQL every second and captures the detail when an incident starts.
+
+2
+00:00:09,244 --> 00:00:13,162
+PMM scrapes most metrics every 5 to 60 seconds.
+
+3
+00:00:13,462 --> 00:00:20,364
+A lock storm or a bad plan can start and end between two scrapes, and alerts often fire after it is over.
+
+4
+00:00:20,664 --> 00:00:25,336
+The graphs then show averages: something was slow, but not who blocked whom.
+
+5
+00:00:25,636 --> 00:00:33,176
+Incident Capture runs inside pmm-agent. Every second it compares cheap MySQL counters with this server's own normal.
+
+6
+00:00:33,476 --> 00:00:40,296
+When an incident starts, it opens a burst: faster scrapes of PMM's existing collectors for up to 5 minutes.
+
+7
+00:00:40,596 --> 00:00:45,744
+While the locks are still there, it records who blocks whom and the blocker's statements.
+
+8
+00:00:46,044 --> 00:00:54,060
+Then it types the incident, names the cause and the evidence, and suggests one next step. It never changes the database.
+
+9
+00:00:54,360 --> 00:01:00,913
+Everything runs inside pmm-agent, on one read-only connection. PMM server receives only metrics.
+
+10
+00:01:01,213 --> 00:01:05,479
+Raw samples stay in memory on the host for 60 seconds and never leave it.
+
+11
+00:01:05,779 --> 00:01:11,044
+Rules decide when to capture. The classifier scores the same inputs in shadow.
+
+12
+00:01:11,344 --> 00:01:19,256
+Fixed guards cap every burst: a 15-minute cooldown, at most 2 per hour, free connections, CPU and memory.
+
+13
+00:01:19,556 --> 00:01:22,673
+The model sees 15 numbers every second.
+
+14
+00:01:22,973 --> 00:01:32,034
+11 signals as a ratio to this server's normal, a trailing 10-minute median: threads, lock waits, full scans, p99 latency.
+
+15
+00:01:32,334 --> 00:01:37,018
+2 say how much of the last minute and the last 5 minutes looked abnormal.
+
+16
+00:01:37,318 --> 00:01:41,491
+2 describe the capture itself: is one open, and for how long.
+
+17
+00:01:41,791 --> 00:01:45,860
+The model in pmm-agent is a perceptron: a single neuron.
+
+18
+00:01:46,160 --> 00:01:51,587
+Each input enters as the log of its ratio, times a learned weight, plus a bias.
+
+19
+00:01:51,887 --> 00:01:55,631
+Running threads and current row-lock waits carry the most weight.
+
+20
+00:01:55,931 --> 00:02:03,181
+A sigmoid turns the sum into a score from 0 to 1. Above 0.635 it would start a capture.
+
+21
+00:02:03,481 --> 00:02:08,072
+In shadow mode the score is only shown on the dashboard. The rules still decide.
+
+22
+00:02:08,372 --> 00:02:17,178
+In the lab we also trained a deep Q-network: 15 inputs, hidden layers of 64 and 32, and two outputs, wait or burst.
+
+23
+00:02:17,478 --> 00:02:25,250
+Seven copies vote. They learned by replaying lab recordings, rewarded for early detail and charged for every second of capture.
+
+24
+00:02:25,550 --> 00:02:32,428
+Both models were frozen, paired with the tuned rules and replayed on 225 faults they had never seen.
+
+25
+00:02:32,728 --> 00:02:40,721
+The network was 4.3 seconds sooner than rules alone. The single neuron was 6.9 seconds sooner, with fewer misses.
+
+26
+00:02:41,021 --> 00:02:48,886
+The rule fixed before the test: if the simple model does as well, ship it. So pmm-agent carries just 16 numbers.
+
+27
+00:02:49,186 --> 00:02:55,867
+Live in the lab: 200 transactions a second, then 60 sessions fight over the same rows for 3 minutes.
+
+28
+00:02:56,167 --> 00:03:01,524
+About 2 seconds later, pmm-agent has opened a locks incident and started a burst.
+
+29
+00:03:01,824 --> 00:03:08,737
+Service decision: each signal as a ratio to its normal. Current row-lock waits jump to 60 times normal.
+
+30
+00:03:09,037 --> 00:03:16,589
+The perceptron's shadow score goes from under 0.5 to 1, far above its 0.635 cut-off.
+
+31
+00:03:16,889 --> 00:03:21,910
+Rules and perceptron agree for the whole storm, and no guard had to step in.
+
+32
+00:03:22,210 --> 00:03:29,158
+Incident detail: type locks, cause lock contention, confidence likely, from 10:06:06 to 10:10:07.
+
+33
+00:03:29,458 --> 00:03:34,665
+The blocking statement and the waiting statements, captured by digest while the locks were held.
+
+34
+00:03:34,965 --> 00:03:43,028
+At detection: row-lock waits 60 times normal and running threads 12.6 times, against thresholds of 2 and 4.
+
+35
+00:03:43,328 --> 00:03:49,185
+Blocked sessions reach 60, and the burst series sit beside PMM's own at a finer step.
+
+36
+00:03:49,485 --> 00:03:56,851
+Then one next step: check sys.innodb_lock_waits and the blocker's transaction, and kill it only if it is safe.
+
+37
+00:03:57,151 --> 00:04:03,762
+Cost and health: the sampler's own database time peaked near 0.2% of one core during the storm.
+
+38
+00:04:04,062 --> 00:04:10,313
+Free connections for the PMM user stayed far from zero, and the one burst scraped in about 20 ms.
+
+39
+00:04:10,613 --> 00:04:20,568
+On 225 unseen lab faults, rules plus the perceptron missed 5, against 8 for tuned rules, with a median delay of 6 s instead of 13.
+
+40
+00:04:20,868 --> 00:04:26,690
+Inside PMM, the stage 2 lab passed all six scenarios, 3 out of 3 each.
+
+41
+00:04:26,990 --> 00:04:34,751
+Lock storms were caught 0.3 to 4.3 s after they began. The sampler used under half a percent of one core.
+
+42
+00:04:35,051 --> 00:04:39,143
+These are lab numbers: one laptop, five fault kinds.
+
+43
+00:04:39,443 --> 00:04:44,232
+Today it is a lab build on PMM 3.11, running in shadow.
+
+44
+00:04:44,532 --> 00:04:51,550
+Next: a blind DBA test with 12 injected faults. The DBA guide covers every panel and playbook.

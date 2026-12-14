@@ -1,0 +1,67 @@
+{
+ "budget_fire_s_per_calm_h": 90.30134116458727,
+ "challenger_band": {
+  "budget": 91.10940685733526,
+  "lo": 0.9,
+  "hi": 1.0,
+  "burst_cap": null
+ },
+ "cost_per_capture_s": 0.04,
+ "rules": {
+  "scale": 1.0,
+  "hold": 2
+ },
+ "classifier": {
+  "w": [
+   1.0756759298641003,
+   0.1315233777166755,
+   0.8470395500392598,
+   0.13497513868242278,
+   0.19354578739863573,
+   0.002661572636303576,
+   0.016033704054323923,
+   -0.05990742236923339,
+   0.0955462815272578,
+   0.0,
+   0.32074173913198867,
+   0.13873182049008984,
+   0.49571000465871673,
+   0.0,
+   0.0
+  ],
+  "b": -0.9048749375285834,
+  "cut": 0.635
+ },
+ "dqn_rolling_bias": -0.07,
+ "dqn_frozen_bias": 0.2625,
+ "rules_dqn": {
+  "scale": 1.5,
+  "hold": 3,
+  "bias": 0.0
+ },
+ "rules_classifier": {
+  "scale": 1.5,
+  "hold": 3,
+  "cut": 0.7
+ },
+ "matched": {
+  "rules": true,
+  "classifier": true,
+  "dqn_rolling": true,
+  "dqn_frozen": true,
+  "rules_dqn": true,
+  "rules_classifier": true
+ },
+ "dev_runs": [
+  "20261203T112704Z",
+  "20261203T151623Z",
+  "20261204T074105Z",
+  "20261204T115100Z",
+  "20261207T070705Z"
+ ],
+ "dev_dropped": [
+  "20261203T075253Z"
+ ],
+ "rules_trials": 63,
+ "dqn_training_runs": 7
+}

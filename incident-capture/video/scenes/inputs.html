@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"></head><body>
+<div class="frame">
+  <div class="kicker">Inputs</div>
+  <h1 style="font-size:64px">15 numbers a second, relative to this server</h1>
+  <div class="grid" style="grid-template-columns:1.25fr 1fr 1fr;margin-top:16px">
+    <div class="box hi"><h3>11 signals, as ratio to normal</h3>
+      <p>running and connected threads · current and total row-lock waits · row-lock time · questions · buffer-pool reads · rows read · full scans · aborted connects · p99 latency</p></div>
+    <div class="box"><h3>2 shares</h3><p>Part of the last 60 s and of the last 300 s with any signal above 2× normal.</p></div>
+    <div class="box"><h3>2 capture state</h3><p>Is a capture open, and how long since it opened or closed.</p></div>
+  </div>
+  <div class="box" style="margin-top:30px;background:#fff">
+    <p style="font-size:36px;color:var(--ink)">normal = trailing 10-minute median, recomputed every 10 s</p>
+    <p style="font-size:36px;color:var(--ink);margin-top:10px">ratio = (value + 1) / (normal + 1) &nbsp;&nbsp;→&nbsp;&nbsp; 1 means normal, 8 means eight times normal</p>
+    <p style="margin-top:10px">The same model fits a quiet server and a busy one without tuning. A new service gets 30 minutes to settle its normal.</p>
+  </div>
+</div></body></html>

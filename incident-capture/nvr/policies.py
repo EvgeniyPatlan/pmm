@@ -1,0 +1,98 @@
+"""Policies compared on identical inputs (design section 6). Each sees one input row per second:
+13 recording columns (nvr.features) plus 2 state columns added by replay (in a capture, time since change).
+"""
+import numpy as np
+
+from nvr.features import SIGNALS
+
+N_RATIO = len(SIGNALS)
+_IX = {name: i for i, name in enumerate(SIGNALS)}
+
+
+def prep(x: np.ndarray) -> np.ndarray:
+    """Model input: log of each ratio (clipped), shares and state as they are."""
+    z = np.array(x, dtype=np.float64)
+    z[..., :N_RATIO] = np.clip(np.log(np.clip(z[..., :N_RATIO], 1e-3, None)), -5.0, 5.0)
+    return z
+
+
+class NeverPolicy:
+    def reset(self) -> None:
+        pass
+
+    def decide(self, x: np.ndarray) -> bool:
+        return False
+
+
+# Spec 7.5 signs as ratios to the service's own normal. Disk busy and the max_connections share are not
+# per-service signals in this lab (ruling R4); aborted connections stand in for the connection sign.
+RULE_SIGNS = (("Threads_running", 4.0), ("Innodb_row_lock_current_waits", 2.0), ("p99_ms", 4.0),
+              ("Threads_connected", 2.0), ("Aborted_connects", 4.0))
+RULE_DEFAULTS = {"scale": 1.0, "hold": 3, "confirm": 10}
+
+
+class RulesPolicy:
+    """Fires when two signs have held `hold` seconds, or one sign has held `confirm` seconds."""
+
+    def __init__(self, params: dict | None = None):
+        self.params = {**RULE_DEFAULTS, **(params or {})}
+        self.runs = [0] * len(RULE_SIGNS)
+
+    def reset(self) -> None:
+        self.runs = [0] * len(RULE_SIGNS)
+
+    def decide(self, x: np.ndarray) -> bool:
+        scale, hold, confirm = self.params["scale"], self.params["hold"], self.params["confirm"]
+        for i, (name, limit) in enumerate(RULE_SIGNS):
+            self.runs[i] = self.runs[i] + 1 if x[_IX[name]] > limit * scale else 0
+        held = sum(r >= hold for r in self.runs)
+        return held >= 2 or any(r >= confirm for r in self.runs)
+
+
+class ClassifierPolicy:
+    def __init__(self, w: np.ndarray, b: float, cut: float):
+        self.w, self.b, self.cut = np.asarray(w, dtype=np.float64), float(b), float(cut)
+
+    def reset(self) -> None:
+        pass
+
+    def score(self, x: np.ndarray) -> float:
+        return float(1.0 / (1.0 + np.exp(-(prep(x) @ self.w + self.b))))
+
+    def decide(self, x: np.ndarray) -> bool:
+        return self.score(x) > self.cut
+
+
+class DQNPolicy:
+    """Bursts when the mean over the voting networks of Q(burst) - Q(wait) is above `bias`."""
+
+    def __init__(self, nets, bias: float = 0.0):
+        self.nets, self.bias = list(nets), float(bias)
+
+    def reset(self) -> None:
+        pass
+
+    def margin(self, x: np.ndarray) -> float:
+        z = prep(x)[None, :]
+        q = np.mean([n.forward(z)[0] for n in self.nets], axis=0)
+        return float(q[1] - q[0])
+
+    def decide(self, x: np.ndarray) -> bool:
+        return self.margin(x) > self.bias
+
+
+class EitherPolicy:
+    """Rules plus a model (design 15.3): capture when either fires. Both decide every second, so the rules'
+    hold counters stay correct."""
+
+    def __init__(self, first, second):
+        self.first, self.second = first, second
+
+    def reset(self) -> None:
+        self.first.reset()
+        self.second.reset()
+
+    def decide(self, x: np.ndarray) -> bool:
+        a = self.first.decide(x)
+        b = self.second.decide(x)
+        return a or b

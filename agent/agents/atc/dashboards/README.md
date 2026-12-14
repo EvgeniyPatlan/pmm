@@ -8,7 +8,7 @@ Stage-2 dashboards for the incident capture feature (`agent/agents/atc`): Incide
   thread gauges. It also rejects a time panel fed only by instant queries, a time panel reading `atc_guard_active` or
   `atc_incident_active` (exported only while on) without an `or ... vector(0)` fallback, and a table whose `Value` or
   `Value #X` column is not renamed or excluded by an `organize` transformation. Tests: `python3 -m unittest discover -s agent/agents/atc/dashboards -p 'test_*.py'`.
-- `GRAFANA_TOKEN=<token> ./import.sh <grafana url>` imports them into the "Incident Capture" folder.
+- `GRAFANA_TOKEN=<token> ./import.sh <grafana url>` (or `GRAFANA_USER` and `GRAFANA_PASSWORD` instead of the token) imports them into the "Incident Capture" folder.
 - Incident Detail has an `incident` variable; its Blocking statement, Waiting statements, Top statements and Signals at
   detection tables read `atc_incident_query_seconds` and `atc_incident_signal_value`, which the agent exports while an
   incident is open and for 10 minutes after it ends. A digest links to its Query Analytics details (PMM's perfschema

@@ -1,0 +1,39 @@
+{
+ "created": 1796659331.305373,
+ "verdict": "Round 3 (design 16). One incident per injected fault that produced a label. Detection time from the fault start: the first second at or after it at which the policy, asked from an idle capture machine, would start a capture; not capped; no fire up to the last label end is a miss; labels with no injected fault are left out. Operating points are matched on firing-seconds per calm hour. Primary comparison: 'rules + network (statistics only)' against tuned rules, on test set test3. It passes if (1) its raw miss count is no higher than the rules'; (2) the 95% bootstrap interval of the paired delay difference (it minus rules) over incidents both detected is below zero; (3) its firing-seconds per calm hour are no more than the rules' + 5%; and it must have been matched on dev. Secondary, descriptive: rules + classifier, network alone (statistics only, fixed weights), classifier alone. Recommendation: if rules + classifier passes the same criteria, rules + classifier; else if the primary passes, rules + network; else rules.",
+ "extra": {
+  "budget_fire_s_per_calm_h": 90.30134116458727,
+  "cost": 0.04
+ },
+ "hashes": {
+  "frozen/dqn-0.npz": "7143e7568cc42fabdedd1daeca0b6978255f805f312572bcb2a85445b765e59d",
+  "frozen/dqn-1.npz": "995820ea8bb0be2ff95d9abde91287e942f75b79b2ef6eacf68d8c142044fde8",
+  "frozen/dqn-2.npz": "18327351f016564839f0a6efd4f67ca322220c4f22f373fe4a948a008080df63",
+  "frozen/dqn-3.npz": "8007573709ee8f0e09bf0ddd805de8b0b108a3cef5580ef2297712154a68ef3a",
+  "frozen/dqn-4.npz": "2bbfe3ed527a20079c7dd462837241056c72a1d2223378d35bcdd5216a60e5ef",
+  "frozen/dqn-5.npz": "00c912db4dd9e1103197d17f93aa0c8344d8f6ea94fc09f37d3e4a036e742378",
+  "frozen/dqn-6.npz": "6de580293b4ea7b3ebf12b7fa4bff701bfcca3f8f765e3475795782197d33e4c",
+  "frozen/params.json": "1e1eb74d3b5923e93ad70d86eac9d1ac37017c057b51d85adb30053fd7fa2f17",
+  "frozen/tuning.json": "05805259cd741ff86039323b53428386a98ad4cd655ca78ea38cc6ae0eba0b23"
+ },
+ "code": {
+  "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "data.py": "af22ca00dac8100c3c0c8a523e139cae979983c3d56c440b43b085509bc1c79c",
+  "detect.py": "6df606f0bf7ea5bc7213a2ebdb82a9abf6ea751ded7034aeec4d9c97ed21d277",
+  "faults.py": "a03b8e6efba387a929ff476071ab0e59faf24ab961460f749900c2b117368d42",
+  "features.py": "c5f0cbb06f1590239f1b1738114f93cca93bd32e3b983c892ac725c8ac66e596",
+  "freeze.py": "e4cfcd5bf5eb5888edac79fff6bb5a6d3d4456a249516c337b668e0bc96843de",
+  "policies.py": "d581f80f6e23954bc3a17fc4a5f075d937b6d2a7423aa4955c77964fe55557d5",
+  "record.py": "f5a7c84933c7191df14ee3b51365910588f19a6d320ea96741cf5be565906320",
+  "replay.py": "65bf513a0d4569f77dcc89a186d1f30756b2a42098bfdd2ee64f777b3f47421c",
+  "run.py": "6cec6526252720cf87f7e6cd7d214e620aebf233c096a4ca3f69d3c8a39ef5d3",
+  "schedule.py": "21f2ba1e85fb55b6acf8d7965504621b469e0d90642f62fda849765cd16164bc",
+  "score.py": "48bf25ad580f104b2b900b9274e844774276dbb3564a57755a6041b7af1643ea",
+  "train.py": "f24f357f6a9167ec11cbf42d96a1c869369840360b3587c0793a3e2543c1c3e3",
+  "truth.py": "9af24de9bd7c5730dd0ffe2fed36cc4665c4f98537992b8be8113907f0178cb6",
+  "tune.py": "91808f24d71996793a80aecd42b7ec343c97b93a1b6eb1fa7a4d28f7ce85cee8",
+  "vendor/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "vendor/dqn.py": "416590e0e8428c42f07eeca8c03aec20c213504a5222b746deec5098524ed6d9",
+  "vendor/nn.py": "fa9bfeb35e2d69320a3c5c0c335e091a7b98b940e8d880da858554c0be605c64"
+ }
+}

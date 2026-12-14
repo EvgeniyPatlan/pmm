@@ -1,3 +1,8 @@
+> [!NOTE]
+> This branch (`atc-stage2`) adds Incident Capture to pmm-agent: per-second incident detection for MySQL, short
+> capture bursts and explained incidents on three dashboards. To try it on your machine, see
+> [incident-capture/README.md](incident-capture/README.md).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="documentation/api/images/pmm-logo-dark.png">

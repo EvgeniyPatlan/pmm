@@ -1,0 +1,93 @@
+"""Policy inputs from recorder rows (design 13.2, ruling R4: per-service MySQL signals only).
+
+13 columns per second: 11 signals as (value + eps) / (normal + eps), then the share of the last 60 s and
+300 s in which any signal was above 2x normal. The two state columns (current burst state, seconds since it
+changed) depend on the policy and are added during replay. Normals are plain trailing 10-min medians, recomputed
+every 10 s (a fault lasts at most 90 s, so the median ignores it; excluding values above 4x dragged the normal
+of spread-out signals such as p99_ms to the bottom of their range); frozen normals stop updating once the
+10-min warm-up is over. Missing rows read as normal (1.0) and are flagged.
+"""
+from collections import deque
+
+import numpy as np
+
+SIGNALS = ("Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
+           "Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
+           "Aborted_connects", "p99_ms")
+GAUGE = {"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
+EPS = {name: 1.0 for name in SIGNALS}
+N_BASE = len(SIGNALS) + 2
+WINDOW_S = 600
+WARMUP_S = 600
+SHARE_ABOVE = 2.0
+RECOMPUTE_S = 10
+
+
+def _value(row: dict, name: str) -> float | None:
+    if not row.get("ok"):
+        return None
+    if name == "p99_ms":
+        return row.get("p99_ms")
+    src = row.get("g") if name in GAUGE else row.get("r")
+    return (src or {}).get(name)
+
+
+class Normals:
+    def __init__(self, window_s: int = WINDOW_S, warmup_s: int = WARMUP_S, frozen: bool = False):
+        self.window_s = window_s
+        self.warmup_s = warmup_s
+        self.frozen = frozen
+        self._hist = [deque() for _ in SIGNALS]
+        self._normal = [None] * len(SIGNALS)
+        self._at = None
+        self._first = None
+
+    def ratios(self, t: float, values: list[float | None]) -> np.ndarray:
+        if self._first is None:
+            self._first = t
+        if self._at is None or t - self._at >= RECOMPUTE_S:
+            self._recompute(t)
+        warming = t - self._first < self.warmup_s
+        learning = warming or not self.frozen
+        out = np.ones(len(SIGNALS))
+        for i, (name, v) in enumerate(zip(SIGNALS, values)):
+            if v is None:
+                continue
+            n = self._normal[i]
+            if n is not None:
+                out[i] = (v + EPS[name]) / (n + EPS[name])
+            if learning:
+                self._hist[i].append((t, v))
+                if n is None:
+                    self._normal[i] = v
+        return out
+
+    def _recompute(self, t: float) -> None:
+        self._at = t
+        for i, h in enumerate(self._hist):
+            if not (self.frozen and self._first is not None and t - self._first >= self.warmup_s):
+                while h and h[0][0] < t - self.window_s:
+                    h.popleft()
+            if h:
+                self._normal[i] = float(np.median([v for _, v in h]))
+
+
+def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    n = len(rows)
+    t = np.zeros(n)
+    X = np.ones((n, N_BASE), dtype=np.float32)
+    missing = np.zeros(n, dtype=bool)
+    flags60: deque[bool] = deque(maxlen=60)
+    flags300: deque[bool] = deque(maxlen=300)
+    for k, row in enumerate(rows):
+        t[k] = row["t"]
+        values = [_value(row, name) for name in SIGNALS]
+        missing[k] = not row.get("ok")
+        r = normals.ratios(row["t"], values)
+        X[k, :len(SIGNALS)] = r
+        flag = bool(np.any(r > SHARE_ABOVE))
+        flags60.append(flag)
+        flags300.append(flag)
+        X[k, len(SIGNALS)] = sum(flags60) / 60.0
+        X[k, len(SIGNALS) + 1] = sum(flags300) / 300.0
+    return t, X, missing

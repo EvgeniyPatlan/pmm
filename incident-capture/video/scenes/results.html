@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"></head><body>
+<div class="frame">
+  <div class="kicker">Results so far</div>
+  <h1>Sooner than tuned rules, with fewer misses</h1>
+  <div class="grid" style="grid-template-columns:1.35fr 1fr;align-items:start">
+    <div>
+      <table>
+        <tr><th>225 unseen lab faults</th><th>Misses</th><th>Median delay</th></tr>
+        <tr><td>Tuned rules</td><td class="num">8</td><td class="num">13.0 s</td></tr>
+        <tr><td>Rules + DQN network</td><td class="num">7</td><td class="num">8.5 s</td></tr>
+        <tr class="hi"><td>Rules + perceptron (shipped)</td><td class="num">5</td><td class="num">6.0 s</td></tr>
+      </table>
+      <p style="font-size:28px;color:var(--muted);margin-top:14px">Same false-alarm budget for every policy, replayed offline.</p>
+    </div>
+    <div class="box"><h3>Stage 2 lab, inside PMM</h3><ul>
+      <li>6 of 6 scenarios pass, each 3 out of 3</li>
+      <li>Lock storms detected 0.3 to 4.3 s after they began</li>
+      <li>Never more than 2 bursts per hour</li>
+      <li>Sampler: under 0.5% of one core</li></ul></div>
+  </div>
+  <p class="foot">Lab numbers: one laptop, 5 fault kinds. Sources: NET-VS-RULES.md, results/stage2/REPORT.md.</p>
+</div></body></html>

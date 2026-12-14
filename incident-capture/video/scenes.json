@@ -1,0 +1,207 @@
+{
+ "_doc": "Scenes in order. kind still: a PNG with a slow push-in (zoom from, to; focus as fractions of width and height). kind video: a clip from footage/, starting at 'start' seconds. A scene lasts as long as its captions, each shown for max(2.8, chars/16 + 0.7) s unless 'hold' is given. 'pad' adds silent seconds at the end.",
+ "scenes": [
+  {
+   "id": "title",
+   "kind": "still",
+   "src": "scenes/png/title.png",
+   "zoom": [
+    1.0,
+    1.03
+   ],
+   "captions": [
+    "Incident Capture: a lab build of PMM 3.11 that watches MySQL every second and captures the detail when an incident starts."
+   ]
+  },
+  {
+   "id": "problem",
+   "kind": "still",
+   "src": "scenes/png/problem.png",
+   "zoom": [
+    1.0,
+    1.05
+   ],
+   "captions": [
+    "PMM scrapes most metrics every 5 to 60 seconds.",
+    "A lock storm or a bad plan can start and end between two scrapes, and alerts often fire after it is over.",
+    "The graphs then show averages: something was slow, but not who blocked whom."
+   ]
+  },
+  {
+   "id": "idea",
+   "kind": "still",
+   "src": "scenes/png/idea.png",
+   "zoom": [
+    1.0,
+    1.04
+   ],
+   "captions": [
+    "Incident Capture runs inside pmm-agent. Every second it compares cheap MySQL counters with this server's own normal.",
+    "When an incident starts, it opens a burst: faster scrapes of PMM's existing collectors for up to 5 minutes.",
+    "While the locks are still there, it records who blocks whom and the blocker's statements.",
+    "Then it types the incident, names the cause and the evidence, and suggests one next step. It never changes the database."
+   ]
+  },
+  {
+   "id": "arch",
+   "kind": "still",
+   "src": "scenes/png/fig-arch.png",
+   "zoom": [
+    1.0,
+    1.12
+   ],
+   "focus": [
+    0.5,
+    0.45
+   ],
+   "captions": [
+    "Everything runs inside pmm-agent, on one read-only connection. PMM server receives only metrics.",
+    "Raw samples stay in memory on the host for 60 seconds and never leave it.",
+    "Rules decide when to capture. The classifier scores the same inputs in shadow.",
+    "Fixed guards cap every burst: a 15-minute cooldown, at most 2 per hour, free connections, CPU and memory."
+   ]
+  },
+  {
+   "id": "inputs",
+   "kind": "still",
+   "src": "scenes/png/inputs.png",
+   "zoom": [
+    1.0,
+    1.04
+   ],
+   "captions": [
+    "The model sees 15 numbers every second.",
+    "11 signals as a ratio to this server's normal, a trailing 10-minute median: threads, lock waits, full scans, p99 latency.",
+    "2 say how much of the last minute and the last 5 minutes looked abnormal.",
+    "2 describe the capture itself: is one open, and for how long."
+   ]
+  },
+  {
+   "id": "perceptron",
+   "kind": "still",
+   "src": "scenes/png/fig-perceptron.png",
+   "zoom": [
+    1.0,
+    1.08
+   ],
+   "focus": [
+    0.4,
+    0.5
+   ],
+   "captions": [
+    "The model in pmm-agent is a perceptron: a single neuron.",
+    "Each input enters as the log of its ratio, times a learned weight, plus a bias.",
+    "Running threads and current row-lock waits carry the most weight.",
+    "A sigmoid turns the sum into a score from 0 to 1. Above 0.635 it would start a capture.",
+    "In shadow mode the score is only shown on the dashboard. The rules still decide."
+   ]
+  },
+  {
+   "id": "network",
+   "kind": "still",
+   "src": "scenes/png/fig-network.png",
+   "zoom": [
+    1.0,
+    1.08
+   ],
+   "focus": [
+    0.45,
+    0.5
+   ],
+   "captions": [
+    "In the lab we also trained a deep Q-network: 15 inputs, hidden layers of 64 and 32, and two outputs, wait or burst.",
+    "Seven copies vote. They learned by replaying lab recordings, rewarded for early detail and charged for every second of capture."
+   ]
+  },
+  {
+   "id": "compare",
+   "kind": "still",
+   "src": "scenes/png/compare.png",
+   "zoom": [
+    1.0,
+    1.04
+   ],
+   "captions": [
+    "Both models were frozen, paired with the tuned rules and replayed on 225 faults they had never seen.",
+    "The network was 4.3 seconds sooner than rules alone. The single neuron was 6.9 seconds sooner, with fewer misses.",
+    "The rule fixed before the test: if the simple model does as well, ship it. So pmm-agent carries just 16 numbers."
+   ]
+  },
+  {
+   "id": "demo-intro",
+   "kind": "still",
+   "src": "scenes/png/terminal.png",
+   "zoom": [
+    1.0,
+    1.03
+   ],
+   "captions": [
+    "Live in the lab: 200 transactions a second, then 60 sessions fight over the same rows for 3 minutes.",
+    "About 2 seconds later, pmm-agent has opened a locks incident and started a burst."
+   ]
+  },
+  {
+   "id": "demo-decision",
+   "kind": "video",
+   "src": "footage/service-decision.webm",
+   "start": 6.5,
+   "captions": [
+    "Service decision: each signal as a ratio to its normal. Current row-lock waits jump to 60 times normal.",
+    "The perceptron's shadow score goes from under 0.5 to 1, far above its 0.635 cut-off.",
+    "Rules and perceptron agree for the whole storm, and no guard had to step in."
+   ]
+  },
+  {
+   "id": "demo-incident",
+   "kind": "video",
+   "src": "footage/incident-detail.webm",
+   "start": 6.2,
+   "captions": [
+    "Incident detail: type locks, cause lock contention, confidence likely, from 10:06:06 to 10:10:07.",
+    "The blocking statement and the waiting statements, captured by digest while the locks were held.",
+    "At detection: row-lock waits 60 times normal and running threads 12.6 times, against thresholds of 2 and 4.",
+    "Blocked sessions reach 60, and the burst series sit beside PMM's own at a finer step.",
+    "Then one next step: check sys.innodb_lock_waits and the blocker's transaction, and kill it only if it is safe."
+   ]
+  },
+  {
+   "id": "demo-cost",
+   "kind": "video",
+   "src": "footage/cost-and-health.webm",
+   "start": 6.4,
+   "captions": [
+    "Cost and health: the sampler's own database time peaked near 0.2% of one core during the storm.",
+    "Free connections for the PMM user stayed far from zero, and the one burst scraped in about 20 ms."
+   ]
+  },
+  {
+   "id": "results",
+   "kind": "still",
+   "src": "scenes/png/results.png",
+   "zoom": [
+    1.0,
+    1.04
+   ],
+   "captions": [
+    "On 225 unseen lab faults, rules plus the perceptron missed 5, against 8 for tuned rules, with a median delay of 6 s instead of 13.",
+    "Inside PMM, the stage 2 lab passed all six scenarios, 3 out of 3 each.",
+    "Lock storms were caught 0.3 to 4.3 s after they began. The sampler used under half a percent of one core.",
+    "These are lab numbers: one laptop, five fault kinds."
+   ]
+  },
+  {
+   "id": "close",
+   "kind": "still",
+   "src": "scenes/png/close.png",
+   "zoom": [
+    1.0,
+    1.03
+   ],
+   "pad": 1.5,
+   "captions": [
+    "Today it is a lab build on PMM 3.11, running in shadow.",
+    "Next: a blind DBA test with 12 injected faults. The DBA guide covers every panel and playbook."
+   ]
+  }
+ ]
+}

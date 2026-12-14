@@ -320,6 +320,7 @@ Core components and per-area guides: see [Component Guides](#component-guides) a
 | `/version` | Version info and feature flags |
 | `/dev` | Development utilities (e.g., mongo-rs-backups) |
 | `/.devcontainer` | Devcontainer setup for local development |
+| `/incident-capture` | Incident Capture (pmm-agent `agents/atc`): Docker lab, build script, model training code, docs and demo video sources |
 
 ### External Repositories
 

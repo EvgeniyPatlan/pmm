@@ -21,5 +21,5 @@
 // one connection, keeps a short in-memory record, fires lab-tuned rules, and runs short fast bursts of
 // already-enabled exporter collectors through a second vmagent, inside fixed guards. Each capture is
 // explained with a fixed template and exported as atc_* metrics. Design:
-// docs/superpowers/specs/2026-11-30-pmm-incident-capture-design.md in the pmm-integration workspace.
+// incident-capture/docs/design.md at the root of this repository.
 package atc

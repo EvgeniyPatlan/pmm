@@ -1,0 +1,169 @@
+# PMM Incident Capture
+
+This branch (`atc-stage2`) of Percona Monitoring and Management (PMM) adds Incident Capture to pmm-agent. When a MySQL
+server has a short incident, such as a lock storm, a connection pile-up or a bad query plan, ordinary monitoring scrapes
+every 10 to 60 seconds and the evidence of who blocked whom is often gone before anyone looks. Incident Capture runs
+inside pmm-agent, next to the database:
+
+- It samples performance_schema and /proc every second over one read-only connection and compares each signal with its
+  own trailing 10-minute median.
+- Rules, confirmed for 3 seconds, open a capture: up to 5 minutes of fast metric collection, plus the last 60 seconds of
+  samples kept in memory.
+- It explains each capture on three Grafana dashboards: type, likely cause, confidence, blocking and waiting statements.
+- A single-neuron perceptron scores the same inputs every second in shadow mode. On 225 unseen lab faults, rules plus
+  this model detected faults 6.9 s sooner than tuned rules alone, with 5 misses against 8.
+- Guards bound its own cost: a 15-minute cooldown, at most 2 bursts an hour, a free-connection check, and CPU and memory
+  caps. In the lab the sampler used under 0.5% of one CPU core.
+
+It explains and suggests. It never changes the database.
+
+Demo video (4:53): see the `incident-capture-demo` release of this fork, or build it from `video/`.
+
+## What is in this folder
+
+| Path | What it is |
+|---|---|
+| `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (sampler, rules, classifier, guards, burst, explain, metrics) |
+| `../agent/agents/atc/dashboards/` | The three Grafana dashboards and their import script |
+| `build.sh` | Builds and tests pmm-agent in a Go container; no local Go needed |
+| `lab/lab.sh` | A local lab on plain Docker: PMM Server 3.11.0, Percona Server 8.4.13, pmm-client with the new pmm-agent, load and fault injection |
+| `spike/`, `tests/` | Lab tooling (Python) and its tests |
+| `nvr/`, `lab/nvr.sh` | How the models were trained and compared with rules (perceptron and a DQN network ensemble) |
+| `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass) and `NET-VS-RULES.md` (rules vs network vs classifier) |
+| `docs/` | Design (`design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
+| `video/` | Sources of the demo video (scenes, recorded footage, build scripts) |
+
+## Try it
+
+### What you need
+
+- Linux on x86_64 with Docker 24 or newer. The build targets linux/amd64.
+- git, openssl and python3 on the host.
+- About 20 GB of free disk space (the lab checks), 8 or more CPU cores and 16 GB of RAM. PMM Server gets 4 CPUs and
+  8 GB, MySQL gets 2 CPUs and 2 GB.
+- Port 18443 free on 127.0.0.1. All ports bind to 127.0.0.1 only.
+- No containers, volumes or networks of your own named `atc*` or labelled `atc-lab`. The lab creates them and
+  `lab/lab.sh down` removes everything labelled `atc-lab`.
+- About 50 minutes, most of it waiting. The agent does not trigger in a service's first 30 minutes, except on hard
+  limits, so it can learn what normal looks like.
+
+### 1. Build and start (about 15 minutes)
+
+```bash
+git clone -b atc-stage2 https://github.com/EvgeniyPatlan/pmm.git
+cd pmm/incident-capture
+
+./build.sh build                 # pmm-agent with Incident Capture -> bin/pmm-agent (5 to 10 min the first time)
+lab/lab.sh client-image          # pmm-client 3.11.0 image with that pmm-agent: atc-client:dev
+lab/lab.sh up --atc shadow       # PMM Server, MySQL and the client; capture in shadow mode
+lab/lab.sh dashboards            # imports the 3 dashboards into the "Incident Capture" folder
+lab/lab.sh status
+```
+
+`up` generates random passwords into `incident-capture/.env` (mode 0600, git-ignored). It pulls about 3 GB of images
+the first time.
+
+Capture modes, chosen with `--atc`: `off`, `record` (rolling record only, no captures), `rules` (rules start
+captures), `shadow` (rules start captures, and the perceptron scores every second next to them without acting). To
+switch later without touching PMM Server or MySQL: `lab/lab.sh client --atc rules`.
+
+### 2. Open PMM
+
+```bash
+lab/lab.sh login --show          # prints the URL, user admin and the generated password
+```
+
+Open https://127.0.0.1:18443 and accept the self-signed certificate. The dashboards are under Dashboards, folder
+Incident Capture. The MySQL service is called `lab-mysql`.
+
+### 3. Give it normal traffic, then wait 30 minutes
+
+```bash
+lab/lab.sh load 16               # sysbench at 16% of the measured maximum, about 200 tps here
+```
+
+The first run creates 10 sysbench tables and measures the maximum rate for 60 s. The load then runs in the background
+until `lab/lab.sh load stop`. Leave it for 30 minutes: on Service decision you can watch the signals settle and the
+perceptron's score stay low.
+
+### 4. Cause an incident
+
+```bash
+lab/lab.sh fault lock 60         # 60 sessions wait on one locked row (a lock storm)
+# watch the dashboards for about 3 minutes, then
+lab/lab.sh fault none
+```
+
+What to look for. These are from the run shown in the video.
+
+| Dashboard | What you should see |
+|---|---|
+| Service decision | Within a few seconds: "would start a capture" turns red for the rules and for the classifier; the perceptron score jumps towards 1; guards stay off |
+| Incident detail | Pick the incident (named like `lab-mysql-<epoch seconds>`): type locks, cause lock contention, confidence likely. Signals at detection: row-lock waits about 60 times normal and running threads about 12 times, against thresholds of 2 and 4. Blocking and waiting statements, each linked to Query Analytics |
+| Cost and health | The sampler's own database time (well under 1% of a core), burst scrape duration, guard state |
+
+Other faults: `lab/lab.sh fault conn` (a pile of idle connections) and `lab/lab.sh fault plan` (sessions looping an
+unindexed full scan). Wait at least 15 minutes between faults: the cooldown allows a burst at most every 15 minutes and
+2 an hour. The capture and its explanation still appear while a guard blocks the burst, with the guard named.
+
+### 5. Unattended demo (optional, about 70 minutes)
+
+```bash
+lab/lab.sh demo                  # light load, 5 min warm-up, then lock, plan and conn faults 20 min apart
+lab/lab.sh demo-report           # reads PMM and judges what the agent caught
+```
+
+Run it after the 30-minute warm-up, or the first fault falls inside it. The log goes to `results/demo/`.
+
+### 6. Clean up
+
+```bash
+lab/lab.sh load stop; lab/lab.sh fault none
+lab/lab.sh down                  # removes every container, volume and network labelled atc-lab
+```
+
+## Tests
+
+```bash
+lab/lab.sh unit pytest -q tests  # lab tooling and model code (about 800 tests, 4 min)
+./build.sh mysql up              # Percona Server 8.4 for the Go tests on 127.0.0.1:33306
+./build.sh vmagent               # vmagent from the pmm-client image, used by burst tests
+./build.sh test                  # go test -race on ./agent/agents/atc/...
+./build.sh mysql down
+```
+
+The lab's own end-to-end scenarios (`lab/stage2-run.sh`, about 3 hours) produced `results/stage2/REPORT.md`.
+
+## How it decides
+
+Every second, per MySQL service:
+
+1. Sample: threads running and connected, row-lock waits, query latency p99, statement counters, disk latency and
+   others, over one connection (connect timeout 2 s, read and write 1 s). It reuses the credentials of the
+   mysqld_exporter that pmm-agent already runs, and refuses non-loopback hosts and TLS settings.
+2. Normal: each signal's trailing 10-minute median, recomputed every 10 s. Ratio = (value + 1) / (normal + 1).
+3. Rules: a sign on the ratios (for example running threads above 4 times normal), held for 3 s. Hard limits on disk
+   and connections fire even during warm-up.
+4. Perceptron (shadow): 15 inputs (11 clipped log-ratios, 2 shares of recent time above 2 times normal, capture open,
+   time since last change), one sigmoid, cut-off 0.635. Weights: `../agent/agents/atc/detect/classifier_round3.json`.
+   Exported as `atc_risk`.
+5. Guards, then a burst: a second vmagent scrapes the exporters PMM already runs, faster, for up to 5 minutes.
+6. Explain: type, cause and confidence from a fixed template, exported as `atc_*` metrics that the dashboards read.
+
+Why a perceptron and not a bigger network: the lab trained an ensemble of 7 small DQN networks as well. It was faster
+than rules too, but no better than the perceptron, and the rule written down before the test said to ship the simpler
+model in that case. Details in `results/NET-VS-RULES.md` and `docs/dba-guide/README.md`.
+
+## Troubleshooting
+
+- `only N GiB free`: free disk space where Docker keeps its data, or set `MIN_FREE_GB` lower at your own risk.
+- `a network named atc exists but is not ours`: another project uses that name; remove or rename it.
+- No incident after a fault: check the client has been up for 30 minutes (`docker ps` shows its age), the load is
+  running (`docker ps --filter name=atc-load`), and 15 minutes have passed since the previous burst.
+- `lab/lab.sh up` says a container name is in use: the lab is already there. Start it with
+  `docker start atc-net atc-mysql atc-server atc-client`, or remove it with `lab/lab.sh down` and run `up` again.
+
+## License
+
+pmm-agent code is under the repository's license. Parts of `agent/agents/atc` are ports of obs-agent (MIT); see
+`../agent/agents/atc/NOTICE-atc.md`. `nvr/vendor/` is MIT, see its LICENSE.

@@ -1,0 +1,10 @@
+.env
+.build.env
+bin/
+__pycache__/
+.pytest_cache/
+.coverage
+*.pyc
+results/scratch/
+results/demo/
+results/*.json

@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Network-vs-rules lab: three MySQL services with their own sysbench, recorded by the tool container.
+# Touches only objects labelled atc-lab, and of those only atc-db*, atc-sb*, atc-nvr-* (plus a stop/start
+# of atc-server and atc-client around recordings, ruling R3).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+LABEL=atc-lab
+MYSQL_IMG=percona/percona-server:8.4.13
+SYSBENCH_IMG=perconalab/sysbench@sha256:f45deecdad67dd55c759353e685fd202b0fb133cbc74fba86402979c5ae0beaf
+SB_THREADS=16
+DBS=(1 2 3)
+SETUP_FILE=results/nvr/setup
+CTL=results/scratch/ctl
+
+die() { echo "error: $*" >&2; exit 1; }
+
+load_env() {
+  [ -f .env ] || die "no .env; run 'lab/lab.sh up' first"
+  if ! grep -q '^MYSQL_OBS_PASS=' .env; then (umask 077; echo "MYSQL_OBS_PASS=$(openssl rand -hex 12)" >> .env); fi
+  set -a; . ./.env; set +a
+}
+
+ours() { docker ps -aq --filter "label=$LABEL" --filter "name=^/$1\$"; }
+rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -f "$id" >/dev/null; }
+valid_db() { [[ "${1:-}" =~ ^[123]$ ]]; }
+
+check_space() {
+  local need=$(( ${NVR_MIN_FREE_GB:-20} * 1024 * 1024 * 1024 )) root free
+  root=$(docker info --format '{{.DockerRootDir}}')
+  free=$(df -B1 --output=avail "$root" | tail -1 | tr -dc 0-9)
+  [ "${free:-0}" -ge "$need" ] || die "less than ${NVR_MIN_FREE_GB:-20} GiB free on $root"
+  free=$(df -B1 --output=avail . | tail -1 | tr -dc 0-9)
+  [ "${free:-0}" -ge "$need" ] || die "less than ${NVR_MIN_FREE_GB:-20} GiB free here"
+}
+
+setup_of() { case "$1" in dev) echo "512M 10" ;; test) echo "256M 4" ;; test2) echo "384M 6" ;; test3) echo "320M 8" ;; *) die "setup is dev, test, test2 or test3" ;; esac; }
+
+# Design 15.8: the laptop is shared, so a recording starts only when the 5-min load is below NVR_MAX_LOAD.
+check_load() {
+  local five
+  five=$(cut -d' ' -f2 "${NVR_LOADAVG:-/proc/loadavg}")
+  awk -v l="$five" -v m="${NVR_MAX_LOAD:-80}" 'BEGIN{exit !(l < m)}' || die "5-min load $five is not below ${NVR_MAX_LOAD:-80}"
+}
+current_setup() { cat "$SETUP_FILE" 2>/dev/null || true; }
+
+root_sql() {  # db, then mysql args
+  local n=$1; shift
+  docker exec -i -e MYSQL_PWD="$MYSQL_ROOT_PASS" "atc-db$n" mysql -uroot -h127.0.0.1 "$@"
+}
+
+sb() {  # db, name ("" = foreground), sysbench args...
+  local n=$1 name=$2 tables run=(docker run --rm -i); shift 2
+  tables=$(setup_of "$(current_setup)" | cut -d' ' -f2)
+  [ -z "$name" ] || run=(docker run -d --name "$name")
+  "${run[@]}" --label "$LABEL" --network atc --cpus 1 -e MYSQL_SBTEST_PASS "$SYSBENCH_IMG" \
+    sh -c 'umask 077; printf "mysql-password=%s\n" "$MYSQL_SBTEST_PASS" > /tmp/sb.cnf; exec sysbench --config-file=/tmp/sb.cnf "$@"' -- \
+    oltp_read_write --db-driver=mysql --mysql-host="atc-db$n" --mysql-port=3306 --mysql-user=sbtest --mysql-db=sbtest \
+    --mysql-ssl=REQUIRED --tables="$tables" --table-size=100000 "$@"
+}
+
+up() {  # setup
+  local set=${1:-dev} bp n
+  check_space; load_env
+  bp=$(setup_of "$set" | cut -d' ' -f1)
+  docker network inspect atc >/dev/null 2>&1 || die "no network atc; run 'lab/lab.sh up' first"
+  mkdir -p results/nvr; echo "$set" > "$SETUP_FILE"
+  for n in "${DBS[@]}"; do
+    rm_ours "atc-sb$n"; rm_ours "atc-db$n"
+    docker volume rm "atc-db$n-data" >/dev/null 2>&1 || true
+    docker volume create --label "$LABEL" "atc-db$n-data" >/dev/null
+    docker run -d --label "$LABEL" --name "atc-db$n" --network atc --cpus 2 --memory 2g \
+      -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASS" -e MYSQL_ROOT_HOST=% -e MYSQL_DATABASE=sbtest \
+      -v "atc-db$n-data:/var/lib/mysql" "$MYSQL_IMG" --innodb-buffer-pool-size="$bp" >/dev/null
+  done
+  for n in "${DBS[@]}"; do
+    for _ in $(seq 90); do root_sql "$n" -e "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+    sleep 5
+    for _ in $(seq 30); do root_sql "$n" -e "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+    root_sql "$n" <<SQL
+CREATE USER IF NOT EXISTS 'obs'@'%' IDENTIFIED BY '$MYSQL_OBS_PASS' WITH MAX_USER_CONNECTIONS 10;
+GRANT SELECT, PROCESS, REPLICATION CLIENT, RELOAD, BACKUP_ADMIN ON *.* TO 'obs'@'%';
+CREATE USER IF NOT EXISTS 'sbtest'@'%' IDENTIFIED BY '$MYSQL_SBTEST_PASS';
+GRANT ALL ON sbtest.* TO 'sbtest'@'%';
+SQL
+    sb "$n" "" --threads=4 prepare >/dev/null
+  done
+  echo "up: $set"
+}
+
+down() {
+  local n id
+  for n in "${DBS[@]}"; do rm_ours "atc-sb$n"; rm_ours "atc-db$n"; done
+  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -f "$id" >/dev/null; done
+  for n in "${DBS[@]}"; do
+    id=$(docker volume ls -q --filter "label=$LABEL" --filter "name=^atc-db$n-data\$")
+    [ -z "$id" ] || docker volume rm "$id" >/dev/null
+  done
+  rm -f "$SETUP_FILE"
+  echo "nvr removed"
+}
+
+status() { docker ps -a --filter "label=$LABEL" --format 'table {{.Names}}\t{{.Status}}' | grep -E 'NAMES|atc-(db|sb|nvr)' || true; }
+
+max() {
+  load_env
+  local set n out tps json="{"
+  set=$(current_setup); [ -n "$set" ] || die "lab not up"
+  for n in "${DBS[@]}"; do
+    out=$(sb "$n" "" --threads="$SB_THREADS" --time=30 run 2>&1) || { echo "$out" | tail -3 >&2; die "sysbench run failed on db$n"; }
+    tps=$(echo "$out" | sed -nE 's/^ *transactions: +[0-9]+ +\(([0-9.]+) per sec.*/\1/p')
+    [ -n "$tps" ] || die "no rate for db$n"
+    json+="\"$n\": $tps, "
+  done
+  echo "${json%, }}" > "results/nvr/max_rate-$set.json"
+  cat "results/nvr/max_rate-$set.json"
+}
+
+load_start() {  # db, percent
+  local n=$1 pct=$2 tps rate set
+  valid_db "$n" && [[ "$pct" =~ ^[0-9]+$ ]] && [ "$pct" -ge 1 ] && [ "$pct" -le 100 ] || { echo "bad load request" >&2; return 1; }
+  set=$(current_setup)
+  tps=$(sed -nE "s/.*\"$n\": ([0-9.]+).*/\1/p" "results/nvr/max_rate-$set.json")
+  [ -n "$tps" ] || { echo "no max rate for db$n" >&2; return 1; }
+  rate=$(awk -v t="$tps" -v p="$pct" 'BEGIN{r=int(t*p/100+0.5); print (r<1)?1:r}')
+  save_truth "$n"; rm_ours "atc-sb$n"
+  sb "$n" "atc-sb$n" --rate="$rate" --threads="$SB_THREADS" --time=86400 --report-interval=1 --percentile=99 \
+    --mysql-ignore-errors=all run >/dev/null
+  echo "db$n load $pct percent = $rate tps"
+}
+
+# Before an atc-sbN container goes away, its per-second report is appended to the recording's truth file.
+save_truth() {  # db
+  local id; [ -n "${TRUTH_DIR:-}" ] || return 0
+  id=$(ours "atc-sb$1"); [ -z "$id" ] || docker logs --timestamps "$id" >> "$TRUTH_DIR/truth-db$1.log" 2>&1
+}
+
+cpus_set() {  # db, value
+  local n=$1 v=$2 id
+  valid_db "$n" || { echo "bad db" >&2; return 1; }
+  [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v v="$v" 'BEGIN{exit !(v>=0.01 && v<=2)}' || { echo "cpus must be 0.01..2" >&2; return 1; }
+  id=$(ours "atc-db$n"); [ -n "$id" ] || { echo "no atc-db$n" >&2; return 1; }
+  docker update --cpus "$v" "$id" >/dev/null
+  echo "db$n cpus $v"
+}
+
+clean_check() {  # db
+  local n=$1 id nano helpers
+  valid_db "$n" || return 1
+  id=$(ours "atc-db$n"); [ -n "$id" ] || { echo "no atc-db$n" >&2; return 1; }
+  nano=$(docker inspect -f '{{.HostConfig.NanoCpus}}' "$id")
+  helpers=$(docker ps -q --filter "label=$LABEL" --filter "name=^/atc-nvr-db$n-")
+  if [ "$nano" = 2000000000 ] && [ -z "$helpers" ]; then echo clean; else echo "dirty cpus=$nano helpers=$(echo $helpers | wc -w)"; fi
+}
+
+broker_handle() {
+  case "${1:-}" in
+    load) load_start "${2:-}" "${3:-}" ;;
+    load_stop) valid_db "${2:-}" && rm_ours "atc-sb$2" && echo stopped ;;
+    cpus) cpus_set "${2:-}" "${3:-}" ;;
+    cpus_reset) cpus_set "${2:-}" 2 ;;
+    clean) clean_check "${2:-}" ;;
+    *) echo "unknown request" >&2; return 1 ;;
+  esac
+}
+
+MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests:/work/tests:ro"
+        -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results")
+# Design 15.8: one tool container at a time, capped CPUs, single-threaded numpy.
+LIMITS=(--cpus "${NVR_TOOL_CPUS:-2}" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1)
+ensure_tool() { docker image inspect atc-tool:dev >/dev/null 2>&1 || docker build -q -t atc-tool:dev -f lab/tool.Dockerfile lab >/dev/null; }
+
+tool() {
+  load_env; ensure_tool; mkdir -p results; chmod 2775 results
+  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" --network atc "${MOUNTS[@]}" "${LIMITS[@]}" \
+    -e MYSQL_ROOT_PASS -e MYSQL_OBS_PASS -e MYSQL_SBTEST_PASS atc-tool:dev "$@"
+}
+
+unit() {
+  ensure_tool; mkdir -p results; chmod 2775 results
+  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" "${MOUNTS[@]}" "${LIMITS[@]}" atc-tool:dev "$@"
+}
+
+pmm() {  # stop|start (ruling R3)
+  local n id
+  for n in atc-client atc-server; do
+    id=$(ours "$n"); [ -z "$id" ] || docker "$1" "$id" >/dev/null
+  done
+}
+
+cleanup_record() {
+  local n
+  for n in "${DBS[@]}"; do save_truth "$n"; rm_ours "atc-sb$n"; cpus_set "$n" 2 >/dev/null 2>&1 || true; done
+  TRUTH_DIR=
+  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -f "$id" >/dev/null; done
+  pmm start || true
+}
+
+record() {  # dev|test, hours
+  local set=${1:-} hours=${2:-} stamp out pid f status text n
+  [[ "$set" =~ ^(dev|test|test2|test3)$ ]] && [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "usage: record dev|test|test2|test3 <hours>"
+  check_space
+  check_load
+  # design 15: the round-2 test set is recorded only after the freeze exists
+  [[ ! "$set" =~ ^test[23]$ ]] || [ -f results/nvr/freeze.json ] || die "no results/nvr/freeze.json: freeze before recording $set"
+  load_env
+  [ "$(current_setup)" = "$set" ] || die "the databases are set up for '$(current_setup)', run 'lab/nvr.sh up $set'"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ); out="results/nvr/$set/$stamp"
+  TRUTH_DIR=$out
+  mkdir -p "$out" "$CTL"; chmod -R 2775 results/nvr; rm -f "$CTL"/*.req "$CTL"/*.res "$CTL"/*.tmp
+  trap cleanup_record EXIT
+  pmm stop
+  tool python -m nvr.run record "$set" "$hours" --out "/work/$out" "${@:3}" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    for f in "$CTL"/*.req; do
+      [ -e "$f" ] || continue
+      # shellcheck disable=SC2046
+      if text=$(broker_handle $(cat "$f") 2>&1); then status=ok; else status=err; fi
+      printf '%s %s\n' "$status" "$(echo "$text" | tail -3 | tr '\n' ' ')" > "$f.tmp"
+      mv "$f.tmp" "${f%.req}.res"; rm -f "$f"
+    done
+    sleep 0.3
+  done
+  wait "$pid" || status=fail
+  cleanup_record; trap - EXIT
+  [ "${status:-}" != fail ] || die "recording failed; partial files kept in $out"
+  echo "recorded: $out"
+}
+
+case "${1:-}" in
+  up) shift; up "$@" ;;
+  down|status|max) "$1" ;;
+  tool) shift; tool "$@" ;;
+  unit) shift; unit "$@" ;;
+  record) shift; record "$@" ;;
+  score) shift; tool python -m nvr.score "$@" ;;
+  *) die "usage: lab/nvr.sh up dev|test|test2|test3|down|status|max|tool <cmd>|unit <cmd>|record dev|test|test2|test3 <hours>|score" ;;
+esac
