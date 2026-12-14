@@ -19,9 +19,13 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"flag"
+	"fmt"
+	"maps"
+	"math"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,12 +40,13 @@ import (
 )
 
 const (
-	traceFile       = "testdata/trace-mysql-16d1325.json.gz"
-	goldenFile      = "detect/testdata/golden-round3.json.gz"
-	goldenRowCount  = 3600
-	goldenDiskBusy  = 0.2
-	goldenMaxConns  = 151
-	riskTolerance   = 1e-9
+	traceFile      = "testdata/trace-mysql-16d1325.json.gz"
+	goldenFile     = "detect/testdata/golden-round3.json.gz"
+	goldenRowCount = 3600
+	goldenDiskBusy = 0.2
+	goldenMaxConns = 151
+	riskTolerance  = 1e-9
+	// The windows were chosen against the 16d1325 recording so that each hard limit starts a capture.
 	diskWindowFrom  = 2716
 	diskWindowTo    = 2733
 	diskWindowBusy  = 0.95
@@ -56,7 +61,18 @@ const (
 
 var update = flag.Bool("update", false, "rewrite the recorded decision trace")
 
-var engineLabel = regexp.MustCompile(`,?engine="[^"]*"`)
+var (
+	engineOnly   = regexp.MustCompile(`\{engine="[^"]*"\}`)
+	engineFirst  = regexp.MustCompile(`\{engine="[^"]*",`)
+	engineInside = regexp.MustCompile(`,engine="[^"]*"`)
+)
+
+// normalizeEngine drops the engine label from one exposition line, whatever its position among the labels.
+func normalizeEngine(line string) string {
+	line = engineOnly.ReplaceAllString(line, "")
+	line = engineFirst.ReplaceAllString(line, "{")
+	return engineInside.ReplaceAllString(line, "")
+}
 
 type goldenRow struct {
 	T       float64    `json:"t"`
@@ -69,11 +85,14 @@ type goldenFixture struct {
 	Rows    []goldenRow `json:"rows"`
 }
 
+// traceSecond is what the service decided in one second of the replay.
 type traceSecond struct {
-	T       float64         `json:"t"`
-	Fire    bool            `json:"fire"`
+	T    float64 `json:"t"`
+	Fire bool    `json:"fire"`
+	// Hard is derived from start reasons only, because step keeps the hard result local; Fire already includes hard limits.
 	Hard    string          `json:"hard"`
 	Event   string          `json:"event"`
+	ID      string          `json:"id"`
 	Type    string          `json:"type"`
 	Reason  string          `json:"reason"`
 	Risk    float64         `json:"risk"`
@@ -128,10 +147,14 @@ func goldenSamples(t *testing.T) []sampler.Sample {
 		out = append(out, smp)
 	}
 	for i := diskWindowFrom; i <= diskWindowTo; i++ {
-		out[i].Host = &sampler.Host{DiskBusy: new(diskWindowBusy)}
+		if out[i].Status != nil {
+			out[i].Host = &sampler.Host{DiskBusy: new(diskWindowBusy)}
+		}
 	}
 	for i := connWindowFrom; i <= connWindowTo; i++ {
-		out[i].MaxConnections = connWindowMax
+		if out[i].Status != nil {
+			out[i].MaxConnections = connWindowMax
+		}
 	}
 	return out
 }
@@ -152,24 +175,43 @@ func traceExposition(t *testing.T, c prometheus.Collector) string {
 		if !strings.HasPrefix(line, "atc_") {
 			continue
 		}
-		lines = append(lines, engineLabel.ReplaceAllString(line, ""))
+		lines = append(lines, normalizeEngine(line))
 	}
 	slices.Sort(lines)
 	return strings.Join(lines, "\n")
 }
 
-func traceEvent(prev, cur *detect.Event) (string, string, string) {
+// traceEvent names what happened to the open capture between two steps: its kind, the incident type and reason it carries and its id.
+func traceEvent(prev, cur *detect.Event) (string, string, string, string) {
 	switch {
 	case prev == nil && cur != nil, prev != nil && cur != nil && prev.ID != cur.ID:
-		return eventStart, string(cur.Type), cur.Reason
+		return eventStart, string(cur.Type), cur.Reason, cur.ID
 	case prev != nil && cur == nil:
-		return eventEnd, "", ""
+		return eventEnd, string(prev.Type), "", prev.ID
 	case prev != nil && cur != nil && prev.Type != cur.Type:
-		return eventRetype, string(cur.Type), ""
+		reason := ""
+		if prev.Reason != cur.Reason {
+			reason = cur.Reason
+		}
+		return eventRetype, string(cur.Type), reason, cur.ID
 	}
-	return "", "", ""
+	return "", "", "", ""
 }
 
+// normalizeID turns a capture id "<service>-<unix>" into the seconds since the first sample.
+func normalizeID(id string, first int64) string {
+	if id == "" {
+		return ""
+	}
+	n := strings.LastIndex(id, "-")
+	unix, err := strconv.ParseInt(id[n+1:], 10, 64)
+	if err != nil {
+		return id
+	}
+	return fmt.Sprintf("+%ds", unix-first)
+}
+
+// hardOf returns the hard limit named by a start reason, or "" for any other reason.
 func hardOf(reason string) string {
 	hard, ok := strings.CutPrefix(reason, hardLimitPrefix)
 	if !ok {
@@ -178,6 +220,7 @@ func hardOf(reason string) string {
 	return hard
 }
 
+// recordMySQLTrace replays samples through one shadow-mode service and records each second.
 func recordMySQLTrace(t *testing.T, samples []sampler.Sample) trace {
 	t.Helper()
 	idx := 0
@@ -191,13 +234,10 @@ func recordMySQLTrace(t *testing.T, samples []sampler.Sample) trace {
 			prev = &c
 		}
 		st.at(t, i)
-		event, typ, reason := traceEvent(prev, st.s.capture)
-		actions := make(map[string]bool, len(st.s.view.Actions))
-		for k, v := range st.s.view.Actions {
-			actions[k] = v
-		}
+		event, typ, reason, id := traceEvent(prev, st.s.capture)
+		actions := maps.Clone(st.s.view.Actions)
 		tr.Seconds = append(tr.Seconds, traceSecond{
-			T: samples[i].Time, Fire: actions["rules"], Hard: hardOf(reason), Event: event, Type: typ, Reason: reason,
+			T: samples[i].Time, Fire: actions["rules"], Hard: hardOf(reason), Event: event, ID: normalizeID(id, st.t0.Unix()), Type: typ, Reason: reason,
 			Risk: st.s.view.Risk, Actions: actions,
 		})
 	}
@@ -259,15 +299,38 @@ func TestMySQLTrace(t *testing.T) {
 	}
 	want := readTrace(t)
 	require.Len(t, got.Seconds, len(want.Seconds))
+	diffs, first := 0, -1
 	for i, w := range want.Seconds {
-		g := got.Seconds[i]
-		assert.Equal(t, w.Fire, g.Fire, "second %d fire", i)
-		assert.Equal(t, w.Hard, g.Hard, "second %d hard", i)
-		assert.Equal(t, w.Event, g.Event, "second %d event", i)
-		assert.Equal(t, w.Type, g.Type, "second %d type", i)
-		assert.Equal(t, w.Reason, g.Reason, "second %d reason", i)
-		assert.Equal(t, w.Actions, g.Actions, "second %d actions", i)
-		assert.InDelta(t, w.Risk, g.Risk, riskTolerance, "second %d risk", i)
+		if !sameSecond(w, got.Seconds[i]) {
+			if first < 0 {
+				first = i
+			}
+			diffs++
+		}
+	}
+	if diffs > 0 {
+		require.Failf(t, "decision trace differs", "%d seconds differ; first is second %d\nwant %+v\ngot  %+v",
+			diffs, first, want.Seconds[first], got.Seconds[first])
 	}
 	assert.Equal(t, want.Exposition, got.Exposition)
+}
+
+// sameSecond compares two recorded seconds, the risk within its tolerance.
+func sameSecond(w, g traceSecond) bool {
+	return w.T == g.T && w.Fire == g.Fire && w.Hard == g.Hard && w.Event == g.Event && w.ID == g.ID &&
+		w.Type == g.Type && w.Reason == g.Reason && maps.Equal(w.Actions, g.Actions) &&
+		math.Abs(w.Risk-g.Risk) <= riskTolerance
+}
+
+func TestNormalizeEngine(t *testing.T) {
+	for in, want := range map[string]string{
+		`atc_x{engine="mysql"} 1`:                `atc_x 1`,
+		`atc_x{engine="mysql",type="x"} 1`:       `atc_x{type="x"} 1`,
+		`atc_x{a="1",engine="mysql",type="x"} 1`: `atc_x{a="1",type="x"} 1`,
+		`atc_x{a="1",type="x",engine="mysql"} 1`: `atc_x{a="1",type="x"} 1`,
+		`atc_x{a="1",type="x"} 1`:                `atc_x{a="1",type="x"} 1`,
+		`atc_x{engine="mysql",id="db1-1"} 2`:     `atc_x{id="db1-1"} 2`,
+	} {
+		assert.Equal(t, want, normalizeEngine(in), in)
+	}
 }
