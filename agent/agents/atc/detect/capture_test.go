@@ -32,8 +32,8 @@ func status(running, connected float64) map[string]float64 {
 // none is a second whose values were not read; no floor applies.
 var none [len(Signals)]*float64
 
-func calm() [15]float64 {
-	var x [15]float64
+func calm() []float64 {
+	x := make([]float64, len(Signals)+4)
 	for i := range len(Signals) {
 		x[i] = 1
 	}
@@ -178,7 +178,7 @@ func TestCaptureEnds(t *testing.T) {
 }
 
 func TestThresholds(t *testing.T) {
-	th := Thresholds(RuleParams{Scale: 1.5, Hold: 3, Confirm: 10})
+	th := Thresholds(ruleSigns, RuleParams{Scale: 1.5, Hold: 3, Confirm: 10}, len(Signals))
 	assert.InDelta(t, 6.0, th[0], 1e-12)
 	assert.InDelta(t, 3.0, th[2], 1e-12)
 	assert.Zero(t, th[5])

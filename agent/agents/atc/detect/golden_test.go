@@ -61,7 +61,7 @@ func loadGolden(t *testing.T) golden {
 }
 
 type goldenOut struct {
-	x     [15]float64
+	x     []float64
 	rules bool
 	score float64
 	rc    bool
@@ -69,18 +69,16 @@ type goldenOut struct {
 
 func replayGolden(t *testing.T, g golden) []goldenOut {
 	t.Helper()
-	normals, feats := NewNormals(), NewFeatures()
-	rules := NewRules(Round3Rules)
-	rcRules := NewRules(RuleParams{Scale: g.Params.RulesClassifier.Scale, Hold: g.Params.RulesClassifier.Hold, Confirm: 10})
+	normals, feats := NewNormals(len(Signals)), NewFeatures(len(Signals))
+	rules := NewRatioRules(ruleSigns, Round3Rules)
+	rcRules := NewRatioRules(ruleSigns, RuleParams{Scale: g.Params.RulesClassifier.Scale, Hold: g.Params.RulesClassifier.Hold, Confirm: 10})
 	clf := Round3Classifier()
 	out := make([]goldenOut, 0, len(g.Rows))
 	for _, row := range g.Rows {
-		var values [len(Signals)]*float64
-		copy(values[:], row.Values)
-		x := feats.Row(row.T, normals.Ratios(row.T, values), false, captureStateCapS)
+		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, captureStateCapS)
 		score := clf.Score(x)
-		rc := rcRules.Ratio(x)
-		out = append(out, goldenOut{x: x, rules: rules.Ratio(x), score: score, rc: rc || score > g.Params.RulesClassifier.Cut})
+		rc := rcRules.Fire(x)
+		out = append(out, goldenOut{x: x, rules: rules.Fire(x), score: score, rc: rc || score > g.Params.RulesClassifier.Cut})
 	}
 	return out
 }

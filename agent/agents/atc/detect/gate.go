@@ -18,7 +18,7 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
-// Gates added after the 2026-12-11 lab demo, outside the golden-checked ratio decision (Rules.Ratio). Untuned.
+// Gates added after the 2026-12-11 lab demo, outside the golden-checked ratio decision (RatioRules.Fire). Untuned.
 const (
 	// p99CarryS is how long the last p99 stands in for the seconds between the sampler's 5 s reports,
 	// as the lab recorder did; the histogram window is 15 s.

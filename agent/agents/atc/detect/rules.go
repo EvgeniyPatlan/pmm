@@ -15,6 +15,8 @@
 package detect
 
 import (
+	"slices"
+
 	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
@@ -36,14 +38,15 @@ const (
 // for the disk hard limit to fire.
 var diskSigns = []string{"Threads_running", "p99_ms", "Innodb_row_lock_current_waits"}
 
-type sign struct {
-	signal string
-	limit  float64
+// Sign is a ratio limit on the signal at Index.
+type Sign struct {
+	Index int
+	Limit float64
 }
 
-var ruleSigns = []sign{
-	{"Threads_running", 4}, {"Innodb_row_lock_current_waits", 2}, {"p99_ms", 4},
-	{"Threads_connected", 2}, {"Aborted_connects", 4},
+var ruleSigns = []Sign{
+	{signalIndex("Threads_running"), 4}, {signalIndex("Innodb_row_lock_current_waits"), 2}, {signalIndex("p99_ms"), 4},
+	{signalIndex("Threads_connected"), 2}, {signalIndex("Aborted_connects"), 4},
 }
 
 // RuleParams scale the sign limits; two signs held Hold seconds, or one held Confirm seconds, fire.
@@ -55,26 +58,23 @@ type RuleParams struct {
 // Round3Rules are the round-3 tuned values.
 var Round3Rules = RuleParams{Scale: 1.0, Hold: 2, Confirm: 10}
 
-// Rules is the rules trigger for one service.
-type Rules struct {
-	p       RuleParams
-	runs    []int
-	plan    int
-	running []point
-	disk    *point
-	diskRun int
+// RatioRules applies ratio signs to one input row per second.
+type RatioRules struct {
+	signs []Sign
+	p     RuleParams
+	runs  []int
 }
 
-// NewRules returns rules with no history.
-func NewRules(p RuleParams) *Rules {
-	return &Rules{p: p, runs: make([]int, len(ruleSigns))}
+// NewRatioRules returns ratio rules with no history.
+func NewRatioRules(signs []Sign, p RuleParams) *RatioRules {
+	return &RatioRules{signs: signs, p: p, runs: make([]int, len(signs))}
 }
 
-// Ratio applies the ratio signs to one input row; it must be called once per second.
-func (r *Rules) Ratio(x [15]float64) bool {
+// Fire applies the ratio signs to one input row; it must be called once per second.
+func (r *RatioRules) Fire(x []float64) bool {
 	held, confirmed := 0, false
-	for i, s := range ruleSigns {
-		if x[signalIndex(s.signal)] > s.limit*r.p.Scale {
+	for i, s := range r.signs {
+		if x[s.Index] > s.Limit*r.p.Scale {
 			r.runs[i]++
 		} else {
 			r.runs[i] = 0
@@ -87,17 +87,32 @@ func (r *Rules) Ratio(x [15]float64) bool {
 	return held >= 2 || confirmed
 }
 
+// Rules is the MySQL rules trigger for one service.
+type Rules struct {
+	p       RuleParams
+	ratio   *RatioRules
+	plan    int
+	running []point
+	disk    *point
+	diskRun int
+}
+
+// NewRules returns rules with no history.
+func NewRules(p RuleParams) *Rules {
+	return &Rules{p: p, ratio: NewRatioRules(ruleSigns, p)}
+}
+
 // Decide applies the ratio signs, gated by the floors, the plan sign and the hard limits to one second;
 // v are that second's values (p99 carried). hard names the hard limit that fired, if any.
-func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sample.Sample) (bool, string) {
+func (r *Rules) Decide(x []float64, v [len(Signals)]*float64, s sample.Sample) (bool, string) {
 	var ratios [len(Signals)]float64
 	copy(ratios[:], x[:len(Signals)])
 	floored := Floor(ratios, v)
-	gated := x
+	gated := slices.Clone(x)
 	for i := range Signals {
 		gated[i] = min(x[i], f32(floored[i]))
 	}
-	fire := r.Ratio(gated)
+	fire := r.ratio.Fire(gated)
 	r.plan++
 	if !planSign(floored, v) {
 		r.plan = 0
@@ -154,10 +169,15 @@ func signalIndex(name string) int {
 }
 
 // Thresholds are the ratio limits per signal; 0 for a signal with no rule.
-func Thresholds(p RuleParams) [len(Signals)]float64 {
-	var out [len(Signals)]float64
-	for _, s := range ruleSigns {
-		out[signalIndex(s.signal)] = s.limit * p.Scale
+func Thresholds(signs []Sign, p RuleParams, n int) []float64 {
+	out := make([]float64, n)
+	for _, s := range signs {
+		out[s.Index] = s.Limit * p.Scale
 	}
 	return out
+}
+
+// Round3Thresholds are the round-3 ratio limits per MySQL signal.
+func Round3Thresholds() [len(Signals)]float64 {
+	return [len(Signals)]float64(Thresholds(ruleSigns, Round3Rules, len(Signals)))
 }

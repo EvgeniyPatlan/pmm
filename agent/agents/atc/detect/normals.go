@@ -80,15 +80,15 @@ type point struct{ t, v float64 }
 
 // Normals keeps each signal's trailing 10-minute median, recomputed every 10 s.
 type Normals struct {
-	hist   [len(Signals)][]point
-	normal [len(Signals)]*float64
+	hist   [][]point
+	normal []*float64
 	at     *float64
 	first  *float64
 }
 
-// NewNormals returns empty normals.
-func NewNormals() *Normals {
-	return &Normals{}
+// NewNormals returns empty normals for n signals.
+func NewNormals(n int) *Normals {
+	return &Normals{hist: make([][]point, n), normal: make([]*float64, n)}
 }
 
 // Warm reports whether the normals have seen 10 minutes since the first value.
@@ -97,13 +97,13 @@ func (n *Normals) Warm(t float64) bool {
 }
 
 // Ratios returns (value + 1) / (normal + 1) per signal; 1 when the value or the normal is missing.
-func (n *Normals) Ratios(t float64, values [len(Signals)]*float64) [len(Signals)]float64 {
+func (n *Normals) Ratios(t float64, values []*float64) []float64 {
 	return n.RatiosShown(t, values, values)
 }
 
 // RatiosShown is Ratios for the shown values, while only values enter the normals:
 // a value shown again in later seconds (a carried p99) counts once in its normal.
-func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [len(Signals)]float64 {
+func (n *Normals) RatiosShown(t float64, values, shown []*float64) []float64 {
 	if n.first == nil {
 		n.first = new(t)
 	}
@@ -119,7 +119,7 @@ func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [
 			n.normal[i] = new(*v)
 		}
 	}
-	var out [len(Signals)]float64
+	out := make([]float64, len(shown))
 	for i, v := range shown {
 		out[i] = 1
 		if v != nil && n.normal[i] != nil {

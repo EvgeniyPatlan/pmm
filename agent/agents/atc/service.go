@@ -73,8 +73,8 @@ func (m *manager) newService(t scrape.Target, src source) *service {
 		m: m, name: t.ServiceName, target: t, src: src,
 		rec:        record.New(recordWindowS, recordMaxBytes),
 		carry:      &detect.Carry{},
-		normals:    detect.NewNormals(),
-		feats:      detect.NewFeatures(),
+		normals:    detect.NewNormals(len(detect.Signals)),
+		feats:      detect.NewFeatures(len(detect.Signals)),
 		rules:      detect.NewRules(detect.Round3Rules),
 		clf:        detect.Round3Classifier(),
 		tracker:    detect.NewTracker(t.ServiceName),
@@ -124,20 +124,21 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		return
 	}
 	values := s.carry.Values(smp)
-	ratios := s.normals.RatiosShown(smp.Time, detect.Values(smp), values)
+	signals := detect.Values(smp)
+	ratios := [len(detect.Signals)]float64(s.normals.RatiosShown(smp.Time, signals[:], values[:]))
 	s.diskNow = s.disk.Observe(smp)
 	open, changed := s.tracker.Open()
 	since := captureStateCap
 	if !changed.IsZero() {
 		since = now.Sub(changed).Seconds()
 	}
-	x := s.feats.Row(smp.Time, ratios, open, since)
+	x := s.feats.Row(smp.Time, ratios[:], open, since)
 	fire, hard := s.rules.Decide(x, values, smp)
 	if s.warming(now) {
 		fire = hard != ""
 	}
 	v := metrics.ServiceView{
-		Mode: mode, Ratios: ratios, Thresholds: detect.Thresholds(detect.Round3Rules), DiskWrite: s.diskNow.Ratio(),
+		Mode: mode, Ratios: ratios, Thresholds: detect.Round3Thresholds(), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
 	if mode == config.ATCModeShadow {

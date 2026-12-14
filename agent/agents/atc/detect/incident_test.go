@@ -75,7 +75,7 @@ type pipeline struct {
 }
 
 func newPipeline() *pipeline {
-	return &pipeline{carry: &Carry{}, normals: NewNormals(), feats: NewFeatures(), rules: NewRules(Round3Rules), t: 1_800_000_000}
+	return &pipeline{carry: &Carry{}, normals: NewNormals(len(Signals)), feats: NewFeatures(len(Signals)), rules: NewRules(Round3Rules), t: 1_800_000_000}
 }
 
 type outcome struct {
@@ -94,8 +94,8 @@ func (p *pipeline) feed(n int, l load, running ...float64) outcome {
 		}
 		s := l.sample(p.t)
 		values := p.carry.Values(s)
-		ratios := p.normals.Ratios(s.Time, values)
-		x := p.feats.Row(s.Time, ratios, false, captureStateCapS)
+		ratios := [len(Signals)]float64(p.normals.Ratios(s.Time, values[:]))
+		x := p.feats.Row(s.Time, ratios[:], false, captureStateCapS)
 		fire, _ := p.rules.Decide(x, values, s)
 		out.ratios = ratios
 		if fire && !out.fired {
@@ -174,12 +174,12 @@ func TestWarmIncidentsStillFire(t *testing.T) {
 // round-3 rules fired on still fires, at most 10 s later.
 func TestFloorsKeepLabIncidents(t *testing.T) {
 	g := loadGolden(t)
-	normals, feats, rules := NewNormals(), NewFeatures(), NewRules(Round3Rules)
+	normals, feats, rules := NewNormals(len(Signals)), NewFeatures(len(Signals)), NewRules(Round3Rules)
 	gated := make([]bool, len(g.Rows))
 	for k, row := range g.Rows {
 		var values [len(Signals)]*float64
 		copy(values[:], row.Values)
-		x := feats.Row(row.T, normals.Ratios(row.T, values), false, captureStateCapS)
+		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, captureStateCapS)
 		gated[k], _ = rules.Decide(x, values, sample.Sample{})
 	}
 	episodes := 0

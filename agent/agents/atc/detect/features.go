@@ -16,12 +16,13 @@ package detect
 
 // Features adds the 60 s and 300 s share of seconds with any signal above 2x normal, and the capture state.
 type Features struct {
+	n     int
 	flags []bool
 }
 
-// NewFeatures returns features with empty history.
-func NewFeatures() *Features {
-	return &Features{}
+// NewFeatures returns features with empty history for n signals.
+func NewFeatures(n int) *Features {
+	return &Features{n: n}
 }
 
 // f32 rounds like the lab, which stored features as float32.
@@ -29,9 +30,9 @@ func f32(v float64) float64 {
 	return float64(float32(v))
 }
 
-// Row builds the 15-column policy input: 11 ratios, two shares, capture open, and time since the capture state changed.
-func (f *Features) Row(_ float64, ratios [len(Signals)]float64, captureOpen bool, sinceChangeS float64) [15]float64 {
-	var x [15]float64
+// Row builds the policy input of n+4 columns: n ratios, two shares, capture open, and time since the capture state changed.
+func (f *Features) Row(_ float64, ratios []float64, captureOpen bool, sinceChangeS float64) []float64 {
+	x := make([]float64, f.n+4)
 	flag := false
 	for i, r := range ratios {
 		x[i] = f32(r)
@@ -41,12 +42,12 @@ func (f *Features) Row(_ float64, ratios [len(Signals)]float64, captureOpen bool
 	if len(f.flags) > 300 {
 		f.flags = f.flags[len(f.flags)-300:]
 	}
-	x[len(Signals)] = f32(float64(count(f.flags, 60)) / 60)
-	x[len(Signals)+1] = f32(float64(count(f.flags, 300)) / 300)
+	x[f.n] = f32(float64(count(f.flags, 60)) / 60)
+	x[f.n+1] = f32(float64(count(f.flags, 300)) / 300)
 	if captureOpen {
-		x[len(Signals)+2] = 1
+		x[f.n+2] = 1
 	}
-	x[len(Signals)+3] = min(sinceChangeS, captureStateCapS) / captureStateCapS
+	x[f.n+3] = min(sinceChangeS, captureStateCapS) / captureStateCapS
 	return x
 }
 
