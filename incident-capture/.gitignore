@@ -8,3 +8,4 @@ __pycache__/
 results/scratch/
 results/demo/
 results/*.json
+dist/

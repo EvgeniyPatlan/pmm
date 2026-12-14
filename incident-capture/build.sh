@@ -3,6 +3,8 @@
 #   build.sh test [pkg...] [-- go test flags]   go test -race -p 1 (default ./agent/agents/atc/...)
 #   build.sh build                               bin/pmm-agent (linux/amd64)
 #   build.sh mysql up|down                       Percona Server 8.4 for tests on 127.0.0.1:33306
+#   build.sh download                            the prebuilt bin/pmm-agent from the fork's release, checked by sha256
+#   build.sh package                             dist/ tarball of bin/pmm-agent, dashboards and INSTALL.md for a release
 #   build.sh vmagent                             bin/vmagent from the pmm-client 3.11.0 image (ATC_TEST_VMAGENT)
 # Every container is labelled atc-lab; the docker socket is never mounted.
 set -euo pipefail
@@ -80,6 +82,30 @@ case "$cmd" in
     id=$(docker create percona/pmm-client:3.11.0)
     docker cp "$id:/usr/local/percona/pmm/exporters/vmagent" "$here/bin/vmagent"; docker rm "$id" >/dev/null
     "$here/bin/vmagent" -version ;;
+  download)
+    rel=${ATC_RELEASE_URL:-https://github.com/EvgeniyPatlan/pmm/releases/download/incident-capture-demo}
+    tgz=pmm-incident-capture-3.11.0-linux-amd64.tar.gz
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL -o "$tmp/$tgz" "$rel/$tgz"
+    curl -fsSL -o "$tmp/$tgz.sha256" "$rel/$tgz.sha256"
+    (cd "$tmp" && sha256sum -c "$tgz.sha256")
+    mkdir -p "$here/bin"
+    tar -xzf "$tmp/$tgz" -C "$tmp"
+    install -m 0755 "$tmp/pmm-incident-capture/pmm-agent" "$here/bin/pmm-agent"
+    echo "downloaded $here/bin/pmm-agent" ;;
+  package)
+    [ -x "$here/bin/pmm-agent" ] || { echo "no bin/pmm-agent; run build.sh build first" >&2; exit 1; }
+    tgz=pmm-incident-capture-3.11.0-linux-amd64.tar.gz
+    stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT
+    d=$stage/pmm-incident-capture
+    mkdir -p "$d/dashboards" "$here/dist"
+    install -m 0755 "$here/bin/pmm-agent" "$d/pmm-agent"
+    dash=$repo/agent/agents/atc/dashboards
+    cp "$dash"/{incident-detail,service-decision,cost-and-health}.json "$dash/import.sh" "$dash/check.py" "$d/dashboards/"
+    cp "$here/INSTALL.md" "$d/"
+    git -C "$repo" rev-parse HEAD > "$d/COMMIT"
+    tar -czf "$here/dist/$tgz" -C "$stage" pmm-incident-capture
+    (cd "$here/dist" && sha256sum "$tgz" > "$tgz.sha256" && cat "$tgz.sha256") ;;
   shell) fix_volumes; gorun "$@" ;;
-  *) echo "usage: build.sh test [pkg...] [-- flags] | build | mysql up|down | vmagent | shell <cmd>" >&2; exit 2 ;;
+  *) echo "usage: build.sh test [pkg...] [-- flags] | build | download | package | mysql up|down | vmagent | shell <cmd>" >&2; exit 2 ;;
 esac

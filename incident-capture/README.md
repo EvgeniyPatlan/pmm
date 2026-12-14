@@ -25,7 +25,8 @@ Demo video (4:53): see the `incident-capture-demo` release of this fork, or buil
 |---|---|
 | `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (sampler, rules, classifier, guards, burst, explain, metrics) |
 | `../agent/agents/atc/dashboards/` | The three Grafana dashboards and their import script |
-| `build.sh` | Builds and tests pmm-agent in a Go container; no local Go needed |
+| `build.sh` | Builds and tests pmm-agent in a Go container (no local Go needed), downloads the prebuilt one, packages a release |
+| `INSTALL.md` | Installing on your own PMM 3.11 client host or pmm-client container |
 | `lab/lab.sh` | A local lab on plain Docker: PMM Server 3.11.0, Percona Server 8.4.13, pmm-client with the new pmm-agent, load and fault injection |
 | `spike/`, `tests/` | Lab tooling (Python) and its tests |
 | `nvr/`, `lab/nvr.sh` | How the models were trained and compared with rules (perceptron and a DQN network ensemble) |
@@ -33,7 +34,15 @@ Demo video (4:53): see the `incident-capture-demo` release of this fork, or buil
 | `docs/` | Design (`design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
 | `video/` | Sources of the demo video (scenes, recorded footage, build scripts) |
 
-## Try it
+## Two ways to try it
+
+- In a self-contained lab on one machine (below): PMM Server, MySQL, load and faults, all in Docker, nothing else
+  needed.
+- On your own PMM 3.11 setup: replace pmm-agent on a client host, turn capture on, import the dashboards. See
+  [INSTALL.md](INSTALL.md). Prebuilt binary and dashboards:
+  [pmm-incident-capture-3.11.0-linux-amd64.tar.gz](https://github.com/EvgeniyPatlan/pmm/releases/tag/incident-capture-demo).
+
+## Try it in the lab
 
 ### What you need
 
@@ -54,6 +63,7 @@ git clone -b atc-stage2 https://github.com/EvgeniyPatlan/pmm.git
 cd pmm/incident-capture
 
 ./build.sh build                 # pmm-agent with Incident Capture -> bin/pmm-agent (5 to 10 min the first time)
+                                 # or: ./build.sh download   (the prebuilt binary from the release, sha256-checked)
 lab/lab.sh client-image          # pmm-client 3.11.0 image with that pmm-agent: atc-client:dev
 lab/lab.sh up --atc shadow       # PMM Server, MySQL and the client; capture in shadow mode
 lab/lab.sh dashboards            # imports the 3 dashboards into the "Incident Capture" folder
