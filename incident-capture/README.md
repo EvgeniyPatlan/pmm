@@ -164,6 +164,30 @@ Why a perceptron and not a bigger network: the lab trained an ensemble of 7 smal
 than rules too, but no better than the perceptron, and the rule written down before the test said to ship the simpler
 model in that case. Details in `results/NET-VS-RULES.md` and `docs/dba-guide/README.md`.
 
+## How it differs from server-side anomaly detection
+
+The common approach finds anomalies afterwards, in metrics already stored on the server: PromQL rules with z-scores and
+seasonal baselines ([an example guide](https://www.ajayk.sh/blog/prometheus-anomaly-detection-alerts-guide/)), or
+VictoriaMetrics [vmanomaly](https://docs.victoriametrics.com/anomaly-detection/), a separate service that queries
+stored metrics and writes back an anomaly score. Incident Capture works at the edge, while the incident is happening.
+
+| | PromQL anomaly rules | vmanomaly | Incident Capture |
+|---|---|---|---|
+| Where it runs | Recording and alert rules on the server | Separate service that reads from and writes to VictoriaMetrics | Inside pmm-agent, next to MySQL |
+| Data it sees | Stored series, typically a 5 min rate against a 1-week baseline | Stored series at the query step, typically 1 min | Live samples every 1 s from performance_schema and /proc |
+| Baseline | 1-week mean and deviation, week-over-week seasonality, median and MAD | Online z-score and MAD, rolling quantile, seasonal envelope, Prophet and more | Trailing 10-minute median per signal |
+| Time to fire | Typically 15 to 20 min (rate window plus `for: 10m` or `15m`) | Next inference, typically within 1 min, plus the alert's own delay | 3 s of confirmation; lab lock storms were caught 0.3 to 4.3 s after they began |
+| Output | An alert | An anomaly score (above 1 is anomalous), alerted on by vmalert | A capture: up to 5 min of fast scrapes, the previous 60 s of samples, blocking and waiting statements, type, cause and confidence |
+| Warm-up | About a day for adaptive bands; 3 weeks of history for week-over-week rules | 16 samples for most online models | 30 minutes |
+| License | Open source | VictoriaMetrics Enterprise (license key) | Open source, inside pmm-agent |
+
+The trade-off: the short baseline ignores daily and weekly cycles. Incident Capture is built for short, sharp incidents
+such as lock storms, connection pile-ups and plan flips, not for slow drift like "traffic is lower than last
+Tuesday", where seasonal models do better. The two fit together: a seasonal model on the server for trends, Incident
+Capture on the host for incidents that last seconds and leave little trace.
+
+The comparison figures for the other two tools come from the pages linked above, as read in December 2026.
+
 ## Troubleshooting
 
 - `only N GiB free`: free disk space where Docker keeps its data, or set `MIN_FREE_GB` lower at your own risk.
