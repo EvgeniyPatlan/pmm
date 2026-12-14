@@ -34,6 +34,7 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/guard"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
 	"github.com/percona/pmm/agent/agents/atc/mycnf"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/agents/supervisor"
@@ -65,7 +66,7 @@ type Inputs interface {
 }
 
 type source interface {
-	Sample(ctx context.Context, now float64) (sampler.Sample, bool)
+	Sample(ctx context.Context, now float64) (sample.Sample, bool)
 	FreeConnections(ctx context.Context) int
 	OwnDBSeconds() float64
 	Close()

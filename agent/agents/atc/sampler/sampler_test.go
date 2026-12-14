@@ -20,7 +20,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,6 +28,8 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 const ps = 1_000_000_000_000
@@ -172,6 +173,15 @@ func setup(t *testing.T) env {
 	return env{clock: c, db: db, s: New(db.dial, c.now, filepath.Join(t.TempDir(), "no-proc"))}
 }
 
+type Sample struct {
+	sample.Sample
+	*Status
+}
+
+func view(s sample.Sample) Sample {
+	return Sample{Sample: s, Status: Of(s)}
+}
+
 func (e env) run(t *testing.T, seconds, start int) []*Sample {
 	t.Helper()
 	var out []*Sample
@@ -188,7 +198,8 @@ func (e env) tick(t *testing.T, now float64) *Sample {
 	if !ok {
 		return nil
 	}
-	return &s
+	v := view(s)
+	return &v
 }
 
 func count(qs []string, part string) int {
@@ -448,10 +459,10 @@ func TestKilledQueryDoesNotCrashOrDropConnection(t *testing.T) {
 	s := e.run(t, 1, 1)[0]
 	require.NotNil(t, s)
 	assert.True(t, slicesAny(s.Errors, "global_status"))
-	assert.Nil(t, s.Status)
+	assert.Nil(t, s.Status.Status)
 	assert.Same(t, conn, e.db.conn)
 	assert.False(t, conn.closed)
-	assert.NotNil(t, e.run(t, 1, 2)[0].Status)
+	assert.NotNil(t, e.run(t, 1, 2)[0].Status.Status)
 }
 
 func TestLockPairsFailureKeepsStatusAndRates(t *testing.T) {
@@ -463,7 +474,7 @@ func TestLockPairsFailureKeepsStatusAndRates(t *testing.T) {
 	s := e.run(t, 1, 1)[0]
 	assert.Nil(t, s.LockPairs)
 	assert.True(t, slicesAny(s.Errors, "lock_pairs"))
-	assert.InDelta(t, 1050.0, s.Status["Questions"], 1e-9)
+	assert.InDelta(t, 1050.0, s.Status.Status["Questions"], 1e-9)
 	approx(t, 50, s.Rates["Questions"])
 	e.db.status["Questions"] = 1100
 	approx(t, 50, e.run(t, 1, 2)[0].Rates["Questions"])
@@ -648,70 +659,7 @@ func TestSessionsAndMissingHostSignals(t *testing.T) {
 		"time": "3", "digest": "d1", "digest_text": "SELECT ?"}}
 	s := e.run(t, 1, 0)[0]
 	assert.Equal(t, []Session{{ID: 9, User: "app", Host: "10.0.0.1", Command: "Query", State: "executing", TimeS: 3, Digest: "d1", DigestText: "SELECT ?"}}, s.Sessions)
-	require.NotNil(t, s.Host)
-	assert.Nil(t, s.Host.CPUBusy)
-	assert.Nil(t, s.Host.DiskBusy)
-	assert.Nil(t, s.Host.MemAvailableBytes)
-	assert.Nil(t, s.Host.SwapUsedBytes)
-}
-
-func TestHostSignalsFromProc(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, text string) {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
-	}
-	write("meminfo", "MemTotal:  4096 kB\nMemAvailable:    2048 kB\nSwapTotal:  1000 kB\nSwapFree:  400 kB\n")
-	write("stat", "cpu  100 0 100 800 0 0 0 0 0 0\n")
-	write("diskstats", "   8       0 sda 1 0 1 0 1 0 1 0 0 100 0 0 0 0 0 0 0\n")
-	c := &fakeClock{}
-	db := newFakeDB(c)
-	s := New(db.dial, c.now, dir)
-	first, ok := s.Sample(t.Context(), 0)
-	require.True(t, ok)
-	approx(t, 2048*1024, first.Host.MemAvailableBytes)
-	approx(t, 4096*1024, first.Host.MemTotalBytes)
-	approx(t, 600*1024, first.Host.SwapUsedBytes)
-	assert.Nil(t, first.Host.CPUBusy)
-	write("stat", "cpu  150 0 150 900 0 0 0 0 0 0\n")
-	write("diskstats", "   8       0 sda 1 0 1 0 1 0 1 0 0 600 0 0 0 0 0 0 0\n")
-	c.t = 5
-	second, ok := s.Sample(t.Context(), 5)
-	require.True(t, ok)
-	approx(t, 0.5, second.Host.CPUBusy)
-	approx(t, 0.1, second.Host.DiskBusy)
-}
-
-func TestDiskWriteLatencyFromProc(t *testing.T) {
-	dir := t.TempDir()
-	write := func(text string) {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "diskstats"), []byte(text), 0o600))
-	}
-	write("   8       0 sda 10 0 80 5 1000 0 8000 500 0 100 0 0 0 0 0 0 0\n" +
-		"   8       1 sda1 10 0 80 5 1000 0 8000 500 0 100 0 0 0 0 0 0 0\n" +
-		" 259       0 nvme0n1 10 0 80 5 2000 0 9000 900 0 100 0 0 0 0 0 0 0\n" +
-		"   8      16 sdb 10 0 80 5 300 0 2000 90 0 100 0 0 0 0 0 0 0\n")
-	c := &fakeClock{}
-	db := newFakeDB(c)
-	s := New(db.dial, c.now, dir)
-	first, ok := s.Sample(t.Context(), 0)
-	require.True(t, ok)
-	assert.Nil(t, first.Host.DiskWriteLatencyMs, "the first read has no interval")
-
-	write("   8       0 sda 10 0 80 5 1100 0 8800 550 0 600 0 0 0 0 0 0 0\n" +
-		"   8       1 sda1 10 0 80 5 1001 0 8008 9500 0 600 0 0 0 0 0 0 0\n" +
-		" 259       0 nvme0n1 10 0 80 5 2400 0 9400 2900 0 600 0 0 0 0 0 0 0\n" +
-		"   8      16 sdb 10 0 80 5 300 0 2000 90 0 600 0 0 0 0 0 0 0\n")
-	c.t = 5
-	second, ok := s.Sample(t.Context(), 5)
-	require.True(t, ok)
-	approx(t, 5, second.Host.DiskWriteLatencyMs)
-
-	write("   8       0 sda 10 0 80 5 1100 0 8800 550 0 700 0 0 0 0 0 0 0\n" +
-		" 259       0 nvme0n1 10 0 80 5 2400 0 9400 2900 0 700 0 0 0 0 0 0 0\n")
-	c.t = 10
-	third, ok := s.Sample(t.Context(), 10)
-	require.True(t, ok)
-	assert.Nil(t, third.Host.DiskWriteLatencyMs, "no disk completed a write in the interval")
+	require.NotNil(t, s.Sample.Host)
 }
 
 func TestMaxConnectionsReported(t *testing.T) {

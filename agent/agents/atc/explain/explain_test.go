@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
@@ -29,17 +30,28 @@ import (
 func f(v float64) *float64 { return &v }
 func n(v int64) *int64     { return &v }
 
-func base(t float64) sampler.Sample {
-	return sampler.Sample{
+func my(s *sample.Sample) *sampler.Status {
+	st := sampler.Of(*s)
+	if st == nil {
+		st = &sampler.Status{}
+		s.DB = st
+	}
+	return st
+}
+
+func base(t float64) sample.Sample {
+	return sample.Sample{
 		Time:           t,
-		Status:         map[string]float64{"Threads_running": 3, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
-		Rates:          map[string]*float64{"Questions": f(500), "Innodb_rows_read": f(1000), "Aborted_connects": f(0)},
 		MaxConnections: 151,
+		DB: &sampler.Status{
+			Status: map[string]float64{"Threads_running": 3, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
+			Rates:  map[string]*float64{"Questions": f(500), "Innodb_rows_read": f(1000), "Aborted_connects": f(0)},
+		},
 	}
 }
 
-func window(seconds int, edit func(i int, s *sampler.Sample)) []sampler.Sample {
-	out := make([]sampler.Sample, 0, seconds)
+func window(seconds int, edit func(i int, s *sample.Sample)) []sample.Sample {
+	out := make([]sample.Sample, 0, seconds)
 	for i := range seconds {
 		s := base(float64(i))
 		edit(i, &s)
@@ -48,14 +60,14 @@ func window(seconds int, edit func(i int, s *sampler.Sample)) []sampler.Sample {
 	return out
 }
 
-func locked(i int, s *sampler.Sample) {
-	s.Status["Innodb_row_lock_current_waits"] = 40
-	s.Sessions = []sampler.Session{
+func locked(i int, s *sample.Sample) {
+	my(s).Status["Innodb_row_lock_current_waits"] = 40
+	my(s).Sessions = []sampler.Session{
 		{ID: 77, ThreadID: 1077, User: "app_secret_user", Host: "10.9.9.9", Command: "Query", State: "updating",
 			TimeS: int64(i), Digest: "d-upd", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"},
 	}
 	for w := range 40 {
-		s.LockPairs = append(s.LockPairs, sampler.LockPair{Waiting: int64(2000 + w), Blocking: 1077})
+		my(s).LockPairs = append(my(s).LockPairs, sampler.LockPair{Waiting: int64(2000 + w), Blocking: 1077})
 	}
 }
 
@@ -71,9 +83,9 @@ func TestExplainLocks(t *testing.T) {
 }
 
 func TestExplainLocksIdleBlocker(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sample.Sample) {
 		locked(i, s)
-		s.Sessions = nil
+		my(s).Sessions = nil
 	}), Baseline{})
 	assert.Equal(t, LockContention, e.Cause)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "idle")
@@ -82,7 +94,7 @@ func TestExplainLocksIdleBlocker(t *testing.T) {
 
 func TestUnclearHasNoSuggestion(t *testing.T) {
 	for _, k := range []scrape.Kind{scrape.Locks, scrape.Connections, scrape.Disk, scrape.QueryPlan, scrape.Replication, scrape.Memory, scrape.Unknown} {
-		e := Explain(k, window(3, func(int, *sampler.Sample) {}), Baseline{})
+		e := Explain(k, window(3, func(int, *sample.Sample) {}), Baseline{})
 		assert.Equal(t, Unclear, e.Confidence, k)
 		assert.Empty(t, e.Suggestion, k)
 		assert.NotEmpty(t, e.Evidence, k)
@@ -92,9 +104,9 @@ func TestUnclearHasNoSuggestion(t *testing.T) {
 }
 
 func TestDigestsCapped(t *testing.T) {
-	e := Explain(scrape.Unknown, window(5, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Unknown, window(5, func(i int, s *sample.Sample) {
 		for d := range 30 {
-			s.Digests = append(s.Digests, sampler.Digest{Schema: "db", Digest: fmt.Sprintf("d%02d", d),
+			my(s).Digests = append(my(s).Digests, sampler.Digest{Schema: "db", Digest: fmt.Sprintf("d%02d", d),
 				Text: "SELECT ?", CountDelta: n(1), SecondsDelta: f(float64(d))})
 		}
 	}), Baseline{})
@@ -115,20 +127,20 @@ func TestNoLiteralsInExplanation(t *testing.T) {
 }
 
 func TestExplainConnections(t *testing.T) {
-	e := Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Status["Threads_connected"] = 140 }), Baseline{})
+	e := Explain(scrape.Connections, window(20, func(i int, s *sample.Sample) { my(s).Status["Threads_connected"] = 140 }), Baseline{})
 	assert.Equal(t, ConnectionStorm, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 	assert.Equal(t, suggestions[ConnectionStorm], e.Suggestion)
 	assert.Contains(t, strings.Join(e.Evidence, "\n"), "140 of 151")
 
-	e = Explain(scrape.Connections, window(20, func(i int, s *sampler.Sample) { s.Rates["Aborted_connects"] = f(30) }), Baseline{})
+	e = Explain(scrape.Connections, window(20, func(i int, s *sample.Sample) { my(s).Rates["Aborted_connects"] = f(30) }), Baseline{})
 	assert.Equal(t, Likely, e.Confidence)
 }
 
 func TestExplainDisk(t *testing.T) {
-	e := Explain(scrape.Disk, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Disk, window(20, func(i int, s *sample.Sample) {
 		if i%5 == 0 {
-			s.Host = &sampler.Host{DiskBusy: f(0.97)}
+			s.Host = &sample.Host{DiskBusy: f(0.97)}
 		}
 	}), Baseline{})
 	assert.Equal(t, DiskSaturation, e.Cause)
@@ -137,12 +149,12 @@ func TestExplainDisk(t *testing.T) {
 }
 
 func TestExplainSlowDiskWrites(t *testing.T) {
-	slowFrom := func(from int) []sampler.Sample {
-		return window(20, func(i int, s *sampler.Sample) {
+	slowFrom := func(from int) []sample.Sample {
+		return window(20, func(i int, s *sample.Sample) {
 			if i%5 != 0 {
 				return
 			}
-			s.Host = &sampler.Host{DiskBusy: f(0.85), DiskWriteLatencyMs: f(0.5)}
+			s.Host = &sample.Host{DiskBusy: f(0.85), DiskWriteLatencyMs: f(0.5)}
 			if i >= from {
 				s.Host.DiskWriteLatencyMs = f(5.2)
 			}
@@ -170,9 +182,9 @@ func TestExplainSlowDiskWrites(t *testing.T) {
 }
 
 func TestExplainPlanRegression(t *testing.T) {
-	e := Explain(scrape.QueryPlan, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.QueryPlan, window(20, func(i int, s *sample.Sample) {
 		if i%5 == 0 {
-			s.Digests = []sampler.Digest{
+			my(s).Digests = []sampler.Digest{
 				{Digest: "slow", Text: "SELECT * FROM `t` WHERE `v` = ?", CountDelta: n(10), SecondsDelta: f(4)},
 				{Digest: "fast", Text: "SELECT ?", CountDelta: n(100), SecondsDelta: f(0.5)},
 			}
@@ -185,26 +197,26 @@ func TestExplainPlanRegression(t *testing.T) {
 }
 
 func TestExplainReplication(t *testing.T) {
-	e := Explain(scrape.Replication, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Replication, window(20, func(i int, s *sample.Sample) {
 		if i%10 == 0 {
-			s.Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "No"}
+			my(s).Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "No"}
 		}
 	}), Baseline{})
 	assert.Equal(t, ReplicationLag, e.Cause)
 	assert.Equal(t, Clear, e.Confidence)
 
-	e = Explain(scrape.Replication, window(20, func(i int, s *sampler.Sample) {
+	e = Explain(scrape.Replication, window(20, func(i int, s *sample.Sample) {
 		if i%10 == 0 {
-			s.Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "Yes", LagSeconds: f(float64(10 + 3*i))}
+			my(s).Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "Yes", LagSeconds: f(float64(10 + 3*i))}
 		}
 	}), Baseline{})
 	assert.Equal(t, Likely, e.Confidence)
 }
 
 func TestExplainMemory(t *testing.T) {
-	e := Explain(scrape.Memory, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Memory, window(20, func(i int, s *sample.Sample) {
 		if i%5 == 0 {
-			s.Host = &sampler.Host{MemAvailableBytes: f(30 << 20), MemTotalBytes: f(1 << 30), SwapUsedBytes: f(200 << 20)}
+			s.Host = &sample.Host{MemAvailableBytes: f(30 << 20), MemTotalBytes: f(1 << 30), SwapUsedBytes: f(200 << 20)}
 		}
 	}), Baseline{})
 	assert.Equal(t, MemoryPressure, e.Cause)
@@ -213,9 +225,9 @@ func TestExplainMemory(t *testing.T) {
 }
 
 // lockedWithWaiters adds sessions for two of the waiters: two runs of one INSERT digest and one DELETE.
-func lockedWithWaiters(i int, s *sampler.Sample) {
+func lockedWithWaiters(i int, s *sample.Sample) {
 	locked(i, s)
-	s.Sessions = append(s.Sessions,
+	my(s).Sessions = append(my(s).Sessions,
 		sampler.Session{ID: 90, ThreadID: 2000, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
 			TimeS: int64(i / 2), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)"},
 		sampler.Session{ID: 91, ThreadID: 2001, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
@@ -225,7 +237,7 @@ func lockedWithWaiters(i int, s *sampler.Sample) {
 		sampler.Session{ID: 93, ThreadID: 5000, User: "other", Host: "10.9.9.9", Command: "Query",
 			TimeS: 50, Digest: "d-other", DigestText: "SELECT ?"},
 	)
-	s.Digests = []sampler.Digest{
+	my(s).Digests = []sampler.Digest{
 		{Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", CountDelta: n(1), SecondsDelta: f(2)},
 		{Digest: "d-sel", Text: "SELECT * FROM `t`", CountDelta: n(5), SecondsDelta: f(1)},
 	}
@@ -258,9 +270,9 @@ func TestQueriesOfLockIncident(t *testing.T) {
 func i64(v int64) *int64 { return &v }
 
 func TestQueriesIdleBlockerWithNothingKnownIsIdleInTransaction(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sample.Sample) {
 		lockedWithWaiters(i, s)
-		s.Sessions = s.Sessions[1:]
+		my(s).Sessions = my(s).Sessions[1:]
 	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 19}}, roles(e.Queries, Blocker),
 		"no digest; the value is how long the lock waits were seen")
@@ -268,11 +280,11 @@ func TestQueriesIdleBlockerWithNothingKnownIsIdleInTransaction(t *testing.T) {
 }
 
 func TestQueriesIdleBlockerNamesItsLastStatement(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sample.Sample) {
 		lockedWithWaiters(i, s)
-		s.Sessions = s.Sessions[1:]
+		my(s).Sessions = my(s).Sessions[1:]
 		if i%5 == 0 {
-			s.Blockers = []sampler.Blocker{
+			my(s).Blockers = []sampler.Blocker{
 				{ThreadID: 1077, Digest: "d-upd", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?", TrxAgeS: i64(int64(30 + i))},
 				{ThreadID: 4242, Digest: "d-x", DigestText: "DELETE FROM `x`", TrxAgeS: i64(999)},
 			}
@@ -284,32 +296,32 @@ func TestQueriesIdleBlockerNamesItsLastStatement(t *testing.T) {
 }
 
 func TestQueriesIdleBlockerWithOnlyItsAge(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sample.Sample) {
 		locked(i, s)
-		s.Sessions = nil
-		s.Blockers = []sampler.Blocker{{ThreadID: 1077, TrxAgeS: i64(int64(100 + i))}}
+		my(s).Sessions = nil
+		my(s).Blockers = []sampler.Blocker{{ThreadID: 1077, TrxAgeS: i64(int64(100 + i))}}
 	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Text: IdleInTransaction, Seconds: 119}}, roles(e.Queries, Blocker))
 }
 
 func TestQueriesRunningBlockerTakesTheLongerOfRunAndTransaction(t *testing.T) {
-	e := Explain(scrape.Locks, window(20, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(20, func(i int, s *sample.Sample) {
 		lockedWithWaiters(i, s)
-		s.Blockers = []sampler.Blocker{{ThreadID: 1077, Digest: "d-old", DigestText: "INSERT INTO `t` VALUES (?)", TrxAgeS: i64(60)}}
+		my(s).Blockers = []sampler.Blocker{{ThreadID: 1077, Digest: "d-old", DigestText: "INSERT INTO `t` VALUES (?)", TrxAgeS: i64(60)}}
 	}), Baseline{})
 	assert.Equal(t, []Query{{Role: Blocker, Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", Seconds: 60}},
 		roles(e.Queries, Blocker), "a running statement is named before the read one")
 }
 
 func TestQueriesCapped(t *testing.T) {
-	e := Explain(scrape.Locks, window(5, func(i int, s *sampler.Sample) {
+	e := Explain(scrape.Locks, window(5, func(i int, s *sample.Sample) {
 		locked(i, s)
 		for w := range 8 {
-			s.Sessions = append(s.Sessions, sampler.Session{ThreadID: int64(2000 + w), TimeS: int64(w),
+			my(s).Sessions = append(my(s).Sessions, sampler.Session{ThreadID: int64(2000 + w), TimeS: int64(w),
 				Digest: fmt.Sprintf("w%d", w), DigestText: "SELECT ?"})
 		}
 		for d := range 30 {
-			s.Digests = append(s.Digests, sampler.Digest{Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
+			my(s).Digests = append(my(s).Digests, sampler.Digest{Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
 				CountDelta: n(1), SecondsDelta: f(float64(d))})
 		}
 	}), Baseline{})

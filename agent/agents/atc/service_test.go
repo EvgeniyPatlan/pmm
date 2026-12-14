@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/config"
 )
@@ -84,10 +85,10 @@ func TestRulesModeBursts(t *testing.T) {
 }
 
 func TestBurstStopsAtFiveMinutes(t *testing.T) {
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		return s
 	})
@@ -107,11 +108,11 @@ func TestBurstStopsAtFiveMinutes(t *testing.T) {
 }
 
 func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
-	st := newStepper(t, config.ATCModeShadow, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeShadow, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_300 {
-			s.Status["Threads_running"] = 10.5
-			s.Status["Innodb_row_lock_current_waits"] = 0.9
+			my(&s).Status["Threads_running"] = 10.5
+			my(&s).Status["Innodb_row_lock_current_waits"] = 0.9
 		}
 		return s
 	})
@@ -194,10 +195,10 @@ const blockerDigest = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2
 
 func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 	pile := locks(1_800_000_100, 1e12)
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := pile(t)
-		if len(s.LockPairs) > 0 {
-			s.Sessions = []sampler.Session{{ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+		if len(my(&s).LockPairs) > 0 {
+			my(&s).Sessions = []sampler.Session{{ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
 				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"}}
 		}
 		return s

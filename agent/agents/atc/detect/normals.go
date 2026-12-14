@@ -20,6 +20,7 @@ package detect
 import (
 	"slices"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 )
 
@@ -42,27 +43,37 @@ const (
 var gauges = []string{"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
 
 // Values reads the signals from a sample; all are nil when the global status was not read.
-func Values(s sampler.Sample) [len(Signals)]*float64 {
+func Values(s sample.Sample) [len(Signals)]*float64 {
 	var out [len(Signals)]*float64
-	if s.Status == nil {
+	st := sampler.Of(s)
+	if st == nil || st.Status == nil {
 		return out
 	}
 	for i, name := range Signals {
 		switch {
 		case name == "p99_ms":
-			if s.P99 != nil {
-				out[i] = new(*s.P99 * 1000)
+			if st.P99 != nil {
+				out[i] = new(*st.P99 * 1000)
 			}
 		case slices.Contains(gauges, name):
-			v, ok := s.Status[name]
+			v, ok := st.Status[name]
 			if ok {
 				out[i] = new(v)
 			}
 		default:
-			out[i] = s.Rates[name]
+			out[i] = st.Rates[name]
 		}
 	}
 	return out
+}
+
+// readings returns the MySQL readings of s, empty when it has none.
+func readings(s sample.Sample) *sampler.Status {
+	st := sampler.Of(s)
+	if st == nil {
+		return &sampler.Status{}
+	}
+	return st
 }
 
 type point struct{ t, v float64 }

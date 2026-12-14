@@ -15,7 +15,7 @@
 package detect
 
 import (
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 // Hard limits that fire alone, also during warm-up. The disk limit must hold for the rules' confirm time
@@ -89,7 +89,7 @@ func (r *Rules) Ratio(x [15]float64) bool {
 
 // Decide applies the ratio signs, gated by the floors, the plan sign and the hard limits to one second;
 // v are that second's values (p99 carried). hard names the hard limit that fired, if any.
-func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sampler.Sample) (bool, string) {
+func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sample.Sample) (bool, string) {
 	var ratios [len(Signals)]float64
 	copy(ratios[:], x[:len(Signals)])
 	floored := Floor(ratios, v)
@@ -106,11 +106,12 @@ func (r *Rules) Decide(x [15]float64, v [len(Signals)]*float64, s sampler.Sample
 	return fire || r.plan >= planHoldS || hard != "", hard
 }
 
-func (r *Rules) hard(s sampler.Sample, floored [len(Signals)]float64) string {
-	if s.Status == nil {
+func (r *Rules) hard(s sample.Sample, floored [len(Signals)]float64) string {
+	st := readings(s)
+	if st.Status == nil {
 		return ""
 	}
-	connected, running := s.Status["Threads_connected"], s.Status["Threads_running"]
+	connected, running := st.Status["Threads_connected"], st.Status["Threads_running"]
 	if s.MaxConnections > 0 && connected > connectionsShare*float64(s.MaxConnections) {
 		return HardConnections
 	}

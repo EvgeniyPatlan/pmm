@@ -21,6 +21,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
@@ -119,7 +120,7 @@ type Baseline struct {
 }
 
 // Explain explains an incident of the given type from the samples of its window and the service's normals.
-func Explain(kind scrape.Kind, samples []sampler.Sample, base Baseline) Explanation {
+func Explain(kind scrape.Kind, samples []sample.Sample, base Baseline) Explanation {
 	cause, ok := causes[kind]
 	if !ok {
 		cause = Unknown
@@ -160,10 +161,14 @@ type digestTotal struct {
 	count        int64
 }
 
-func topDigests(samples []sampler.Sample) []digestTotal {
+func topDigests(samples []sample.Sample) []digestTotal {
 	byDigest := make(map[string]*digestTotal)
 	for _, s := range samples {
-		for _, d := range s.Digests {
+		st := sampler.Of(s)
+		if st == nil {
+			continue
+		}
+		for _, d := range st.Digests {
 			if d.SecondsDelta == nil || d.CountDelta == nil {
 				continue
 			}
@@ -200,9 +205,13 @@ type blocker struct {
 }
 
 // findBlocker returns the thread that kept the most sessions waiting the longest, and what was seen of it.
-func findBlocker(samples []sampler.Sample) (int64, *blocker) {
+func findBlocker(samples []sample.Sample) (int64, *blocker) {
 	blockers := make(map[int64]*blocker)
 	for _, s := range samples {
+		st := sampler.Of(s)
+		if st == nil {
+			continue
+		}
 		for thread, w := range waitersOf(s) {
 			b, ok := blockers[thread]
 			if !ok {
@@ -211,8 +220,8 @@ func findBlocker(samples []sampler.Sample) (int64, *blocker) {
 			}
 			b.seen++
 			b.last = s.Time
-			for i := range s.Blockers {
-				x := &s.Blockers[i]
+			for i := range st.Blockers {
+				x := &st.Blockers[i]
 				if x.ThreadID != thread {
 					continue
 				}
@@ -224,10 +233,10 @@ func findBlocker(samples []sampler.Sample) (int64, *blocker) {
 				}
 			}
 			b.maxWaiters = max(b.maxWaiters, len(w))
-			for i := range s.Sessions {
-				if s.Sessions[i].ThreadID == thread {
-					b.session = &s.Sessions[i]
-					b.maxTimeS = max(b.maxTimeS, s.Sessions[i].TimeS)
+			for i := range st.Sessions {
+				if st.Sessions[i].ThreadID == thread {
+					b.session = &st.Sessions[i]
+					b.maxTimeS = max(b.maxTimeS, st.Sessions[i].TimeS)
 				}
 			}
 		}
@@ -243,9 +252,13 @@ func findBlocker(samples []sampler.Sample) (int64, *blocker) {
 }
 
 // waitersOf maps each blocking thread of a sample to the set of threads waiting for it.
-func waitersOf(s sampler.Sample) map[int64]map[int64]bool {
+func waitersOf(s sample.Sample) map[int64]map[int64]bool {
 	waiters := make(map[int64]map[int64]bool)
-	for _, p := range s.LockPairs {
+	st := sampler.Of(s)
+	if st == nil {
+		return waiters
+	}
+	for _, p := range st.LockPairs {
 		if waiters[p.Blocking] == nil {
 			waiters[p.Blocking] = make(map[int64]bool)
 		}
@@ -255,11 +268,15 @@ func waitersOf(s sampler.Sample) map[int64]map[int64]bool {
 }
 
 // waiterQueries returns the digests of the sessions that waited for thread, one per digest, longest wait first.
-func waiterQueries(samples []sampler.Sample, thread int64) []Query {
+func waiterQueries(samples []sample.Sample, thread int64) []Query {
 	byDigest := make(map[string]*Query)
 	for _, s := range samples {
+		st := sampler.Of(s)
+		if st == nil {
+			continue
+		}
 		waiting := waitersOf(s)[thread]
-		for _, x := range s.Sessions {
+		for _, x := range st.Sessions {
 			if !waiting[x.ThreadID] || x.Digest == "" {
 				continue
 			}
@@ -284,7 +301,7 @@ func waiterQueries(samples []sampler.Sample, thread int64) []Query {
 	return out[:min(len(out), maxWaiterQueries)]
 }
 
-func explainLocks(e *Explanation, samples []sampler.Sample) {
+func explainLocks(e *Explanation, samples []sample.Sample) {
 	thread, top := findBlocker(samples)
 	if top == nil {
 		e.Evidence = append(e.Evidence, "no row-lock waits were seen in the record")
@@ -331,10 +348,14 @@ func blockerQuery(top *blocker) (Query, bool) {
 	}
 }
 
-func explainConnections(e *Explanation, samples []sampler.Sample) {
+func explainConnections(e *Explanation, samples []sample.Sample) {
 	peak, limit, first, aborted := 0.0, 0, math.NaN(), 0.0
 	for _, s := range samples {
-		c, ok := s.Status["Threads_connected"]
+		st := sampler.Of(s)
+		c, ok := 0.0, false
+		if st != nil {
+			c, ok = st.Status["Threads_connected"]
+		}
 		if ok {
 			peak = max(peak, c)
 			if math.IsNaN(first) {
@@ -342,7 +363,10 @@ func explainConnections(e *Explanation, samples []sampler.Sample) {
 			}
 		}
 		limit = max(limit, s.MaxConnections)
-		r := s.Rates["Aborted_connects"]
+		if st == nil {
+			continue
+		}
+		r := st.Rates["Aborted_connects"]
 		if r != nil {
 			aborted = max(aborted, *r)
 		}
@@ -358,7 +382,7 @@ func explainConnections(e *Explanation, samples []sampler.Sample) {
 }
 
 // explainDisk prefers slow writes, against their normal, to busy time: a busy disk is often only a loaded one.
-func explainDisk(e *Explanation, samples []sampler.Sample, base Baseline) {
+func explainDisk(e *Explanation, samples []sample.Sample, base Baseline) {
 	peak, slow, slowPeak := -1.0, 0, 0.0
 	for _, s := range samples {
 		if s.Host == nil {
@@ -431,13 +455,14 @@ func explainPlan(e *Explanation, digests []digestTotal) {
 	}
 }
 
-func explainReplication(e *Explanation, samples []sampler.Sample) {
+func explainReplication(e *Explanation, samples []sample.Sample) {
 	stopped, firstLag, lastLag := false, math.NaN(), math.NaN()
 	for _, s := range samples {
-		r := s.Replication
-		if r == nil {
+		st := sampler.Of(s)
+		if st == nil || st.Replication == nil {
 			continue
 		}
+		r := st.Replication
 		stopped = stopped || r.IORunning != "Yes" || r.SQLRunning != "Yes"
 		if r.LagSeconds != nil {
 			if math.IsNaN(firstLag) {
@@ -462,7 +487,7 @@ func explainReplication(e *Explanation, samples []sampler.Sample) {
 	}
 }
 
-func explainMemory(e *Explanation, samples []sampler.Sample) {
+func explainMemory(e *Explanation, samples []sample.Sample) {
 	low, swap := math.Inf(1), 0.0
 	for _, s := range samples {
 		h := s.Host
@@ -492,10 +517,13 @@ func explainMemory(e *Explanation, samples []sampler.Sample) {
 	}
 }
 
-func explainUnknown(e *Explanation, samples []sampler.Sample, digests []digestTotal) {
+func explainUnknown(e *Explanation, samples []sample.Sample, digests []digestTotal) {
 	peak := 0.0
 	for _, s := range samples {
-		peak = max(peak, s.Status["Threads_running"])
+		st := sampler.Of(s)
+		if st != nil {
+			peak = max(peak, st.Status["Threads_running"])
+		}
 	}
 	e.Evidence = append(e.Evidence, fmt.Sprintf("running threads peaked at %.0f", peak))
 	if len(digests) > 0 {

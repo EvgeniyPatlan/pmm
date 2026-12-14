@@ -35,6 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/config"
 )
@@ -104,7 +105,7 @@ type trace struct {
 	Exposition string        `json:"exposition"`
 }
 
-func goldenSamples(t *testing.T) []sampler.Sample {
+func goldenSamples(t *testing.T) []sample.Sample {
 	t.Helper()
 	f, err := os.Open(goldenFile)
 	require.NoError(t, err)
@@ -116,43 +117,43 @@ func goldenSamples(t *testing.T) []sampler.Sample {
 	require.Len(t, g.Rows, goldenRowCount)
 
 	gauges := []string{"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
-	out := make([]sampler.Sample, 0, len(g.Rows))
+	out := make([]sample.Sample, 0, len(g.Rows))
 	for _, row := range g.Rows {
-		smp := sampler.Sample{Time: row.T}
+		smp := sample.Sample{Time: row.T}
 		if row.Missing {
 			out = append(out, smp)
 			continue
 		}
 		smp.Mode = sampler.ModeNormal
-		smp.Status = make(map[string]float64)
-		smp.Rates = make(map[string]*float64)
-		smp.Host = &sampler.Host{DiskBusy: new(goldenDiskBusy)}
+		db := &sampler.Status{Status: make(map[string]float64), Rates: make(map[string]*float64)}
+		smp.DB = db
+		smp.Host = &sample.Host{DiskBusy: new(goldenDiskBusy)}
 		smp.MaxConnections = goldenMaxConns
 		for i, name := range g.Signals {
 			v := row.Values[i]
 			switch {
 			case name == "p99_ms":
 				if v != nil {
-					smp.P99 = new(*v / 1000)
+					db.P99 = new(*v / 1000)
 				}
 			case slices.Contains(gauges, name):
 				if v != nil {
-					smp.Status[name] = *v
+					db.Status[name] = *v
 				}
 			default:
-				smp.Status[name] = 0
-				smp.Rates[name] = v
+				db.Status[name] = 0
+				db.Rates[name] = v
 			}
 		}
 		out = append(out, smp)
 	}
 	for i := diskWindowFrom; i <= diskWindowTo; i++ {
-		if out[i].Status != nil {
-			out[i].Host = &sampler.Host{DiskBusy: new(diskWindowBusy)}
+		if sampler.Of(out[i]) != nil {
+			out[i].Host = &sample.Host{DiskBusy: new(diskWindowBusy)}
 		}
 	}
 	for i := connWindowFrom; i <= connWindowTo; i++ {
-		if out[i].Status != nil {
+		if sampler.Of(out[i]) != nil {
 			out[i].MaxConnections = connWindowMax
 		}
 	}
@@ -221,10 +222,10 @@ func hardOf(reason string) string {
 }
 
 // recordMySQLTrace replays samples through one shadow-mode service and records each second.
-func recordMySQLTrace(t *testing.T, samples []sampler.Sample) trace {
+func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 	t.Helper()
 	idx := 0
-	st := newStepper(t, config.ATCModeShadow, func(float64) sampler.Sample { return samples[idx] })
+	st := newStepper(t, config.ATCModeShadow, func(float64) sample.Sample { return samples[idx] })
 	var tr trace
 	for i := range samples {
 		idx = i

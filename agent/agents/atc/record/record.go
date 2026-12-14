@@ -18,7 +18,7 @@ package record
 import (
 	"sync"
 
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 // Record is a rolling in-memory record; it is safe for concurrent use.
@@ -27,7 +27,7 @@ type Record struct {
 	maxBytes int
 
 	mu      sync.Mutex
-	samples []sampler.Sample
+	samples []sample.Sample
 	sizes   []int
 	bytes   int
 }
@@ -38,7 +38,7 @@ func New(windowS float64, maxBytes int) *Record {
 }
 
 // Add appends a sample and drops what is too old or over the size limit.
-func (r *Record) Add(s sampler.Sample) {
+func (r *Record) Add(s sample.Sample) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	size := sizeOf(s)
@@ -52,10 +52,10 @@ func (r *Record) Add(s sampler.Sample) {
 }
 
 // Window returns the samples with from <= Time <= to, oldest first.
-func (r *Record) Window(from, to float64) []sampler.Sample {
+func (r *Record) Window(from, to float64) []sample.Sample {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var out []sampler.Sample
+	var out []sample.Sample
 	for _, s := range r.samples {
 		if s.Time >= from && s.Time <= to {
 			out = append(out, s)
@@ -71,19 +71,13 @@ func (r *Record) Bytes() int {
 	return r.bytes
 }
 
-func sizeOf(s sampler.Sample) int {
-	n := 512 + 48*(len(s.Status)+len(s.Rates)) + 32*len(s.LockPairs)
+func sizeOf(s sample.Sample) int {
+	n := 512
 	for _, e := range s.Errors {
 		n += len(e) + 16
 	}
-	for _, x := range s.Sessions {
-		n += 96 + len(x.User) + len(x.Host) + len(x.Command) + len(x.State) + len(x.Digest) + len(x.DigestText)
-	}
-	for _, b := range s.Blockers {
-		n += 48 + len(b.Digest) + len(b.DigestText)
-	}
-	for _, d := range s.Digests {
-		n += 64 + len(d.Schema) + len(d.Digest) + len(d.Text)
+	if s.DB != nil {
+		n += s.DB.Size()
 	}
 	return n
 }

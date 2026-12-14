@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
@@ -33,25 +34,27 @@ type load struct {
 	maxConns                                   int
 }
 
-func (l load) sample(t float64) sampler.Sample {
+func (l load) sample(t float64) sample.Sample {
 	rate := func(v float64) *float64 { return &v }
-	s := sampler.Sample{
+	s := sample.Sample{
 		Time: t, Mode: sampler.ModeNormal, MaxConnections: l.maxConns,
-		Status: map[string]float64{
-			"Threads_running": l.running, "Threads_connected": l.connected, "Innodb_row_lock_current_waits": l.waits,
-		},
-		Rates: map[string]*float64{
-			"Questions": rate(l.questions), "Innodb_rows_read": rate(l.rowsRead), "Select_scan": rate(l.selectScan),
-			"Innodb_buffer_pool_reads": rate(l.poolReads), "Innodb_row_lock_waits": rate(0), "Innodb_row_lock_time": rate(0),
-			"Aborted_connects": rate(0),
+		DB: &sampler.Status{
+			Status: map[string]float64{
+				"Threads_running": l.running, "Threads_connected": l.connected, "Innodb_row_lock_current_waits": l.waits,
+			},
+			Rates: map[string]*float64{
+				"Questions": rate(l.questions), "Innodb_rows_read": rate(l.rowsRead), "Select_scan": rate(l.selectScan),
+				"Innodb_buffer_pool_reads": rate(l.poolReads), "Innodb_row_lock_waits": rate(0), "Innodb_row_lock_time": rate(0),
+				"Aborted_connects": rate(0),
+			},
 		},
 	}
 	switch {
 	case int(t)%5 != 0:
 	case l.p99Alt > 0 && int(t)%10 == 5:
-		s.P99 = &l.p99Alt
+		my(&s).P99 = &l.p99Alt
 	default:
-		s.P99 = &l.p99
+		my(&s).P99 = &l.p99
 	}
 	return s
 }
@@ -177,7 +180,7 @@ func TestFloorsKeepLabIncidents(t *testing.T) {
 		var values [len(Signals)]*float64
 		copy(values[:], row.Values)
 		x := feats.Row(row.T, normals.Ratios(row.T, values), false, captureStateCapS)
-		gated[k], _ = rules.Decide(x, values, sampler.Sample{})
+		gated[k], _ = rules.Decide(x, values, sample.Sample{})
 	}
 	episodes := 0
 	for k := 0; k < len(g.Rows); k++ {

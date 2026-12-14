@@ -15,7 +15,7 @@
 package detect
 
 import (
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 // Gates added after the 2026-12-11 lab demo, outside the golden-checked ratio decision (Rules.Ratio). Untuned.
@@ -48,13 +48,13 @@ type Carry struct {
 }
 
 // Values reads the signals like Values, with p99 carried.
-func (c *Carry) Values(s sampler.Sample) [len(Signals)]*float64 {
+func (c *Carry) Values(s sample.Sample) [len(Signals)]*float64 {
 	v := Values(s)
 	i := signalIndex("p99_ms")
 	switch {
 	case v[i] != nil:
 		c.p99, c.at = v[i], s.Time
-	case s.Status != nil && c.p99 != nil && s.Time-c.at <= p99CarryS:
+	case readings(s).Status != nil && c.p99 != nil && s.Time-c.at <= p99CarryS:
 		v[i] = new(*c.p99)
 	}
 	return v

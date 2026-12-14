@@ -15,7 +15,7 @@
 package detect
 
 import (
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 // DiskWriteSignal names the disk write latency in the metrics; it types incidents and is never a classifier input.
@@ -59,7 +59,7 @@ func NewDiskWrites() *DiskWrites {
 }
 
 // Observe takes one sample and returns the latest reading, while at most 10 s old, with the normal.
-func (d *DiskWrites) Observe(s sampler.Sample) DiskWrite {
+func (d *DiskWrites) Observe(s sample.Sample) DiskWrite {
 	if d.at == nil || s.Time-*d.at >= recomputeS {
 		d.at = new(s.Time)
 		d.hist = trailing(d.hist, s.Time)

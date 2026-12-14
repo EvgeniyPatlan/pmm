@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 )
 
@@ -42,10 +43,10 @@ func calm() [15]float64 {
 func TestHardLimitDuringWarmup(t *testing.T) {
 	r := NewRules(Round3Rules)
 	for i := range 9 {
-		fire, _ := r.Decide(calm(), none, sampler.Sample{Time: float64(i), Status: status(2, 100), MaxConnections: 151})
+		fire, _ := r.Decide(calm(), none, sample.Sample{Time: float64(i), DB: &sampler.Status{Status: status(2, 100)}, MaxConnections: 151})
 		assert.False(t, fire)
 	}
-	fire, hard := r.Decide(calm(), none, sampler.Sample{Time: 10, Status: status(2, 129), MaxConnections: 151})
+	fire, hard := r.Decide(calm(), none, sample.Sample{Time: 10, DB: &sampler.Status{Status: status(2, 129)}, MaxConnections: 151})
 	assert.True(t, fire)
 	assert.Equal(t, HardConnections, hard)
 
@@ -67,8 +68,8 @@ func TestHardLimitDuringWarmup(t *testing.T) {
 }
 
 // diskSecond is one second with the given running threads and disk busy.
-func diskSecond(t, running, busy float64) sampler.Sample {
-	return sampler.Sample{Time: t, Status: status(running, 10), MaxConnections: 151, Host: &sampler.Host{DiskBusy: &busy}}
+func diskSecond(t, running, busy float64) sample.Sample {
+	return sample.Sample{Time: t, DB: &sampler.Status{Status: status(running, 10)}, MaxConnections: 151, Host: &sample.Host{DiskBusy: &busy}}
 }
 
 func TestHardDiskHoldsForTheConfirmTime(t *testing.T) {
@@ -117,18 +118,18 @@ func TestRulesNeedTwoSignsOrConfirm(t *testing.T) {
 	x := calm()
 	x[0] = 5
 	for range 9 {
-		fire, _ := r.Decide(x, none, sampler.Sample{})
+		fire, _ := r.Decide(x, none, sample.Sample{})
 		assert.False(t, fire)
 	}
-	fire, hard := r.Decide(x, none, sampler.Sample{})
+	fire, hard := r.Decide(x, none, sample.Sample{})
 	assert.True(t, fire, "one sign for 10 s")
 	assert.Empty(t, hard)
 
 	r = NewRules(Round3Rules)
 	x[2] = 3
-	fire, _ = r.Decide(x, none, sampler.Sample{})
+	fire, _ = r.Decide(x, none, sample.Sample{})
 	assert.False(t, fire)
-	fire, _ = r.Decide(x, none, sampler.Sample{})
+	fire, _ = r.Decide(x, none, sample.Sample{})
 	assert.True(t, fire, "two signs for 2 s")
 }
 

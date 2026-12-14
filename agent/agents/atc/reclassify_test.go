@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
@@ -29,15 +30,15 @@ import (
 
 // stormThenLocks is a connection storm from 100 s on, with a lock storm (59 blocked sessions) between from and to.
 func stormThenLocks(from, to float64) pattern {
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		if t >= from && t < to {
-			s.Status["Threads_running"] = 60
-			s.Status["Innodb_row_lock_current_waits"] = 59
-			s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+			my(&s).Status["Threads_running"] = 60
+			my(&s).Status["Innodb_row_lock_current_waits"] = 59
+			my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 		}
 		return s
 	}
@@ -143,14 +144,14 @@ func TestBriefLockBlipKeepsIncident(t *testing.T) {
 }
 
 // rampThenLocks is many threads running from 100 s on, which has no type, with a lock pile-up from 130 s on.
-func rampThenLocks(t float64) sampler.Sample {
+func rampThenLocks(t float64) sample.Sample {
 	s := calm(t)
 	if t >= 1_800_000_100 {
-		s.Status["Threads_running"] = 60
+		my(&s).Status["Threads_running"] = 60
 	}
 	if t >= 1_800_000_130 {
-		s.Status["Innodb_row_lock_current_waits"] = 59
-		s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+		my(&s).Status["Innodb_row_lock_current_waits"] = 59
+		my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 	}
 	return s
 }
@@ -208,16 +209,16 @@ func TestCaptureEndResetsRetyper(t *testing.T) {
 }
 
 // sparseP99 reports p99 every second for 40 s, then 100 ms only every 5 s until 90 s, then 10 ms at 100 s.
-func sparseP99(t float64) sampler.Sample {
+func sparseP99(t float64) sample.Sample {
 	s := calm(t)
 	sec := int(t - 1_800_000_000)
 	switch {
 	case sec < 40:
-		s.P99 = new(0.010)
+		my(&s).P99 = new(0.010)
 	case sec < 90 && sec%5 == 0:
-		s.P99 = new(0.100)
+		my(&s).P99 = new(0.100)
 	case sec == 100:
-		s.P99 = new(0.010)
+		my(&s).P99 = new(0.010)
 	}
 	return s
 }

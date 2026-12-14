@@ -32,6 +32,7 @@ import (
 
 	"github.com/percona/pmm/agent/agents/atc/burst"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/agents/supervisor"
@@ -73,15 +74,26 @@ func (f *fakeInputs) reservedCount() int {
 	return len(f.reserved)
 }
 
-// pattern returns the sample a fake service sees at unix second t.
-type pattern func(t float64) sampler.Sample
+func my(s *sample.Sample) *sampler.Status {
+	st := sampler.Of(*s)
+	if st == nil {
+		st = &sampler.Status{}
+		s.DB = st
+	}
+	return st
+}
 
-func calm(t float64) sampler.Sample {
-	return sampler.Sample{
-		Time:            t,
-		Mode:            sampler.ModeNormal,
-		Status:          map[string]float64{"Threads_running": 2, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
-		Rates:           map[string]*float64{"Questions": new(500.0)},
+// pattern returns the sample a fake service sees at unix second t.
+type pattern func(t float64) sample.Sample
+
+func calm(t float64) sample.Sample {
+	return sample.Sample{
+		Time: t,
+		Mode: sampler.ModeNormal,
+		DB: &sampler.Status{
+			Status: map[string]float64{"Threads_running": 2, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
+			Rates:  map[string]*float64{"Questions": new(500.0)},
+		},
 		MaxConnections:  151,
 		FreeConnections: new(10),
 	}
@@ -89,12 +101,12 @@ func calm(t float64) sampler.Sample {
 
 // locks is calm before from and after to, and a lock pile-up between.
 func locks(from, to float64) pattern {
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= from && t < to {
-			s.Status["Threads_running"] = 30
-			s.Status["Innodb_row_lock_current_waits"] = 40
-			s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+			my(&s).Status["Threads_running"] = 30
+			my(&s).Status["Innodb_row_lock_current_waits"] = 40
+			my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 		}
 		return s
 	}
@@ -116,13 +128,13 @@ func newSource(p pattern) *fakeSource {
 	return s
 }
 
-func (s *fakeSource) Sample(_ context.Context, now float64) (sampler.Sample, bool) {
+func (s *fakeSource) Sample(_ context.Context, now float64) (sample.Sample, bool) {
 	s.calls.Add(1)
 	if s.panics.Load() {
 		panic("injected")
 	}
 	if s.missing.Load() || s.down.Load() {
-		return sampler.Sample{}, false
+		return sample.Sample{}, false
 	}
 	return (*s.p.Load())(now), true
 }

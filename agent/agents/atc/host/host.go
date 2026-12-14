@@ -12,16 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package sampler
+// Package host reads CPU, disk, memory and swap signals of the local host from /proc.
+package host
 
 import (
 	"bufio"
-	"context"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 var diskName = regexp.MustCompile(`^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$`)
@@ -37,12 +39,23 @@ type diskReading struct {
 	writes, writeMs, busyMs float64
 }
 
-// readHost reads CPU, disk busy and write times, memory and swap from /proc; anything unreadable stays nil.
-func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
-	h := &Host{}
+// Reader reads host signals under one /proc root and keeps the previous reading for deltas.
+type Reader struct {
+	procRoot string
+	prev     *hostReading
+}
+
+// NewReader returns a reader of the /proc tree at procRoot.
+func NewReader(procRoot string) *Reader {
+	return &Reader{procRoot: procRoot}
+}
+
+// Read reads CPU, disk busy and write times, memory and swap at now (seconds); anything unreadable stays nil.
+func (r *Reader) Read(now float64) (*sample.Host, error) {
+	h := &sample.Host{}
 	cur := &hostReading{t: now, disks: make(map[string]diskReading)}
 
-	line, err := firstLine(filepath.Join(s.procRoot, "stat"))
+	line, err := firstLine(filepath.Join(r.procRoot, "stat"))
 	if err == nil {
 		f := strings.Fields(line)
 		if len(f) > 5 && f[0] == "cpu" {
@@ -58,7 +71,7 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 		}
 	}
 
-	forLines(filepath.Join(s.procRoot, "diskstats"), func(line string) {
+	forLines(filepath.Join(r.procRoot, "diskstats"), func(line string) {
 		f := strings.Fields(line)
 		if len(f) > 12 && diskName.MatchString(f[2]) {
 			writes, err1 := strconv.ParseFloat(f[7], 64)
@@ -71,7 +84,7 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 	})
 
 	mem := make(map[string]float64)
-	forLines(filepath.Join(s.procRoot, "meminfo"), func(line string) {
+	forLines(filepath.Join(r.procRoot, "meminfo"), func(line string) {
 		k, v, ok := strings.Cut(line, ":")
 		if !ok {
 			return
@@ -93,8 +106,8 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 		h.SwapUsedBytes = &used
 	}
 
-	prev := s.hostPrev
-	s.hostPrev = cur
+	prev := r.prev
+	r.prev = cur
 	if prev != nil && now > prev.t {
 		if cur.cpu != nil && prev.cpu != nil && *cur.cpu > *prev.cpu {
 			busy := 1 - (*cur.idle-*prev.idle)/(*cur.cpu-*prev.cpu)
@@ -102,8 +115,7 @@ func (s *Sampler) readHost(_ context.Context, now float64, out *Sample) error {
 		}
 		h.DiskBusy, h.DiskWriteLatencyMs = diskDeltas(prev.disks, cur.disks, now-prev.t)
 	}
-	out.Host = h
-	return nil
+	return h, nil
 }
 
 // diskDeltas returns the busiest disk's busy share and the worst disk's ms per completed write over dt seconds;

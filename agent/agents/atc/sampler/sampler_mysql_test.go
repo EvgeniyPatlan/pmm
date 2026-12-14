@@ -25,6 +25,8 @@ import (
 	"github.com/go-sql-driver/mysql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 func realDialer(t *testing.T) Dialer {
@@ -57,13 +59,13 @@ func TestRealMySQL(t *testing.T) {
 		}
 		smp, ok := s.Sample(t.Context(), clock())
 		if ok {
-			got = append(got, smp)
+			got = append(got, view(smp))
 		}
 	}
 	require.GreaterOrEqual(t, len(got), 29)
 	okCount, p99Set := 0, false
 	for _, smp := range got {
-		if smp.Status != nil && len(smp.Errors) == 0 {
+		if smp.Status != nil && smp.Status.Status != nil && len(smp.Errors) == 0 {
 			okCount++
 		}
 		p99Set = p99Set || smp.P99 != nil
@@ -73,7 +75,7 @@ func TestRealMySQL(t *testing.T) {
 	assert.True(t, p99Set, "p99 is set after 5 s")
 	assert.Positive(t, s.OwnDBSeconds())
 	assert.Positive(t, got[0].MaxConnections)
-	var host *Host
+	var host *sample.Host
 	for _, smp := range got {
 		if smp.Host != nil {
 			host = smp.Host
@@ -128,8 +130,9 @@ func TestRealMySQLTopDigestsLeaveOutMonitoring(t *testing.T) {
 	}
 	s := New(dial, func() float64 { return 0 }, "/proc")
 	t.Cleanup(s.Close)
-	smp, ok := s.Sample(t.Context(), 0)
+	got, ok := s.Sample(t.Context(), 0)
 	require.True(t, ok)
+	smp := view(got)
 	require.NotEmpty(t, smp.Digests)
 	marker := false
 	for _, d := range smp.Digests {
@@ -182,7 +185,7 @@ func TestRealMySQLIdleBlocker(t *testing.T) {
 		time.Sleep(time.Second)
 		smp, ok := s.Sample(t.Context(), time.Since(start).Seconds())
 		require.True(t, ok)
-		for _, b := range smp.Blockers {
+		for _, b := range Of(smp).Blockers {
 			if b.ThreadID == thread {
 				got = &b
 			}
