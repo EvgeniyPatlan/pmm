@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
@@ -74,6 +75,10 @@ const otherEnginesConfig = `scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:42004"]
         labels: {agent_id: c, agent_type: valkey_exporter, service_name: vk1}
+  - job_name: mongodb_exporter_d_hr
+    static_configs:
+      - targets: []
+        labels: {agent_type: mongodb_exporter}
 `
 
 func TestTargetsIgnoreOtherEngines(t *testing.T) {
@@ -102,4 +107,34 @@ func TestEngineIdentity(t *testing.T) {
 	assert.Equal(t, "mysql", e.Name())
 	assert.Equal(t, "round3-cba454d", e.ModelVersion())
 	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector().Thresholds())
+}
+
+func TestDigestSecondsSumsSchemas(t *testing.T) {
+	s := sample.Sample{DB: &sampler.Status{Digests: []sampler.Digest{
+		{Schema: "a", Digest: "d1", SecondsDelta: new(1.5)},
+		{Schema: "b", Digest: "d1", SecondsDelta: new(2.0)},
+		{Schema: "a", Digest: "d2", SecondsDelta: new(0.25)},
+		{Schema: "a", Digest: "d3"},
+	}}}
+	assert.Equal(t, map[string]float64{"d1": 3.5, "d2": 0.25}, New().NewDetector().DigestSeconds(s))
+}
+
+func TestDetectorsDoNotShareState(t *testing.T) {
+	e := New()
+	a, b := e.NewDetector(), e.NewDetector()
+	withP99 := sample.Sample{Time: 1, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
+	noP99 := sample.Sample{Time: 2, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}}}
+	_, shown := a.Values(withP99)
+	require.NotNil(t, shown[signalIndex("p99_ms")])
+	_, _ = a.Latency(withP99)
+
+	_, shownA := a.Values(noP99)
+	_, shownB := b.Values(noP99)
+	require.NotNil(t, shownA[signalIndex("p99_ms")])
+	assert.InDelta(t, 20.0, *shownA[signalIndex("p99_ms")], 1e-9)
+	assert.Nil(t, shownB[signalIndex("p99_ms")])
+	_, p99A := a.Latency(noP99)
+	_, p99B := b.Latency(noP99)
+	assert.NotNil(t, p99A)
+	assert.Nil(t, p99B)
 }

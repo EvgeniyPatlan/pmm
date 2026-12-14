@@ -140,7 +140,7 @@ func (d *detector) DigestSeconds(s sample.Sample) map[string]float64 {
 	out := make(map[string]float64)
 	for _, x := range readings(s).Digests {
 		if x.SecondsDelta != nil {
-			out[x.Digest] = *x.SecondsDelta
+			out[x.Digest] += *x.SecondsDelta
 		}
 	}
 	return out
