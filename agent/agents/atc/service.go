@@ -21,12 +21,12 @@ import (
 	"time"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/explain"
 	"github.com/percona/pmm/agent/agents/atc/guard"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
 	"github.com/percona/pmm/agent/agents/atc/record"
 	"github.com/percona/pmm/agent/agents/atc/sample"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )

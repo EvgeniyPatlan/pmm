@@ -20,8 +20,8 @@ package detect
 import (
 	"slices"
 
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
 )
 
 // Signals are the per-service inputs, in the order the classifier weights use.

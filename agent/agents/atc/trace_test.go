@@ -35,8 +35,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
 	"github.com/percona/pmm/agent/config"
 )
 
