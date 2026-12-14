@@ -169,30 +169,3 @@ func TestWarmIncidentsStillFire(t *testing.T) {
 		})
 	}
 }
-
-// TestFloorsKeepLabIncidents replays the golden lab hour through the gated decision: every episode the
-// round-3 rules fired on still fires, at most 10 s later.
-func TestFloorsKeepLabIncidents(t *testing.T) {
-	g := loadGolden(t)
-	normals, feats, rules := NewNormals(len(Signals)), NewFeatures(len(Signals)), NewRules(Round3Rules)
-	gated := make([]bool, len(g.Rows))
-	for k, row := range g.Rows {
-		var values [len(Signals)]*float64
-		copy(values[:], row.Values)
-		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, captureStateCapS)
-		gated[k], _ = rules.Decide(x, values, sample.Sample{})
-	}
-	episodes := 0
-	for k := 0; k < len(g.Rows); k++ {
-		if !g.Rows[k].Rules || (k > 0 && g.Rows[k-1].Rules) {
-			continue
-		}
-		episodes++
-		hit := false
-		for j := max(0, k-15); j <= min(k+10, len(g.Rows)-1); j++ {
-			hit = hit || gated[j]
-		}
-		assert.True(t, hit, "lab episode starting at row %d lost", k)
-	}
-	assert.Equal(t, 23, episodes)
-}

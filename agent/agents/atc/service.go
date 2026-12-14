@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/explain"
 	"github.com/percona/pmm/agent/agents/atc/guard"
@@ -244,7 +245,7 @@ func (s *service) mayBurst(ev *detect.Event, x explain.Explanation) bool {
 
 // openIncident explains a new incident and adds its series; the caller has set its type and reason.
 func (s *service) openIncident(ev *detect.Event, smp sample.Sample, ratios [len(detect.Signals)]float64) explain.Explanation {
-	x := explain.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
+	x := mysql.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests, s.capRatios = ev, x.Digests, ratios
 	s.retype.Reset(ev.At, ev.Type)
 	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios, s.diskNow.Ratio())
@@ -283,7 +284,7 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 func (s *service) relabel(kind scrape.Kind, smp sample.Sample) explain.Explanation {
 	ev := *s.capture
 	ev.Type = kind
-	x := explain.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
+	x := mysql.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests = &ev, x.Digests
 	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s typed: %s, cause %s (%s).", ev.ID, kind, x.Cause, x.Confidence)

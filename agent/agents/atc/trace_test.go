@@ -42,7 +42,7 @@ import (
 
 const (
 	traceFile      = "testdata/trace-mysql-16d1325.json.gz"
-	goldenFile     = "detect/testdata/golden-round3.json.gz"
+	goldenFile     = "engine/mysql/testdata/golden-round3.json.gz"
 	goldenRowCount = 3600
 	goldenDiskBusy = 0.2
 	goldenMaxConns = 151
