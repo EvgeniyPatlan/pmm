@@ -72,8 +72,12 @@ func (adapter) NewSource(cred string) (engine.Source, error) {
 	return sampler.New(sampler.MySQLDialer(c), unixNow, procRoot), nil
 }
 
-func (adapter) NewDetector() engine.Detector {
-	return &detector{rules: newRules(round3Rules)}
+func (adapter) NewDetector(p detect.RuleParams) engine.Detector {
+	return &detector{p: p, rules: newRules(p)}
+}
+
+func (adapter) Rules() detect.RuleParams {
+	return round3Rules
 }
 
 func (adapter) Model() (detect.Model, error) {
@@ -98,6 +102,7 @@ func unixNow() float64 {
 
 // detector is the MySQL decision state of one service.
 type detector struct {
+	p     detect.RuleParams
 	carry carry
 	rules *rules
 	lat   latCarry
@@ -116,7 +121,7 @@ func (d *detector) TypeOf(s sample.Sample, ratios []float64, disk detect.DiskWri
 }
 
 func (d *detector) Thresholds() []float64 {
-	return detect.Thresholds(ruleSigns, round3Rules, len(signals))
+	return detect.Thresholds(ruleSigns, d.p, len(signals))
 }
 
 func (d *detector) Latency(s sample.Sample) (*float64, *float64) {

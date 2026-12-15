@@ -104,7 +104,11 @@ type traceSecond struct {
 type trace struct {
 	Seconds    []traceSecond `json:"seconds"`
 	Exposition string        `json:"exposition"`
+	// Starts are the atc_policy_starts_total lines the exposition leaves out; they are not recorded.
+	Starts []string `json:"-"`
 }
+
+const startsMetric = "atc_policy_starts_total"
 
 func goldenSamples(t *testing.T) []sample.Sample {
 	t.Helper()
@@ -161,7 +165,8 @@ func goldenSamples(t *testing.T) []sample.Sample {
 	return out
 }
 
-func traceExposition(t *testing.T, c prometheus.Collector) string {
+// traceExposition returns the normalized atc_* lines of c, and apart from them the lines of startsMetric.
+func traceExposition(t *testing.T, c prometheus.Collector) (string, []string) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	require.NoError(t, reg.Register(c))
@@ -172,15 +177,18 @@ func traceExposition(t *testing.T, c prometheus.Collector) string {
 	for _, mf := range mfs {
 		require.NoError(t, enc.Encode(mf))
 	}
-	var lines []string
+	var lines, starts []string
 	for line := range strings.SplitSeq(buf.String(), "\n") {
-		if !strings.HasPrefix(line, "atc_") {
-			continue
+		switch {
+		case strings.HasPrefix(line, startsMetric):
+			starts = append(starts, normalizeEngine(line))
+		case strings.Contains(line, `policy="assist"`):
+		case strings.HasPrefix(line, "atc_"):
+			lines = append(lines, normalizeEngine(line))
 		}
-		lines = append(lines, normalizeEngine(line))
 	}
 	slices.Sort(lines)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), starts
 }
 
 // traceEvent names what happened to the open capture between two steps: its kind, the incident type and reason it carries and its id.
@@ -238,12 +246,14 @@ func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 		st.at(t, i)
 		event, typ, reason, id := traceEvent(prev, st.s.capture)
 		actions := maps.Clone(st.s.view.Actions)
+		// The recorded trace predates the assist policy.
+		delete(actions, "assist")
 		tr.Seconds = append(tr.Seconds, traceSecond{
 			T: samples[i].Time, Fire: actions["rules"], Hard: hardOf(reason), Event: event, ID: normalizeID(id, st.t0.Unix()), Type: typ, Reason: reason,
 			Risk: st.s.view.Risk, Actions: actions,
 		})
 	}
-	tr.Exposition = traceExposition(t, st.m.metrics)
+	tr.Exposition, tr.Starts = traceExposition(t, st.m.metrics)
 	return tr
 }
 
@@ -322,6 +332,28 @@ func sameSecond(w, g traceSecond) bool {
 	return w.T == g.T && w.Fire == g.Fire && w.Hard == g.Hard && w.Event == g.Event && w.ID == g.ID &&
 		w.Type == g.Type && w.Reason == g.Reason && maps.Equal(w.Actions, g.Actions) &&
 		math.Abs(w.Risk-g.Risk) <= riskTolerance
+}
+
+// TestTraceStartsCounter checks the rules counter against the 0 to 1 edges of the rules action in the trace; captures
+// merge fire runs, so it is not the number of start events.
+func TestTraceStartsCounter(t *testing.T) {
+	got := recordMySQLTrace(t, goldenSamples(t))
+	edges, prev := 0, false
+	for _, s := range got.Seconds {
+		if s.Fire && !prev {
+			edges++
+		}
+		prev = s.Fire
+	}
+	require.Positive(t, edges)
+	var rules string
+	for _, line := range got.Starts {
+		if strings.Contains(line, `policy="rules"`) {
+			rules = line
+		}
+	}
+	require.NotEmpty(t, rules, "no rules series in %v", got.Starts)
+	assert.True(t, strings.HasSuffix(rules, " "+strconv.Itoa(edges)), "want %d edges in %s", edges, rules)
 }
 
 func TestNormalizeEngine(t *testing.T) {

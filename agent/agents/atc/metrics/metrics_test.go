@@ -196,6 +196,22 @@ func TestPolicyActionShadow(t *testing.T) {
 	assert.Equal(t, map[string]float64{"rules": 0, "classifier": 1}, actions)
 }
 
+func TestPolicyStartsCountEdges(t *testing.T) {
+	m := New(map[string]string{"mysql": "round3-cba454d"})
+	require.NoError(t, m.SetService("db1", "mysql", testSignals, map[string]string{"service_name": "db1"}))
+	for _, on := range []bool{false, true, true, false, true} {
+		v := view()
+		v.Actions = map[string]bool{"rules": on, "classifier": false}
+		m.Observe("db1", v)
+	}
+	starts := make(map[string]float64)
+	for _, metric := range gather(t, m)["atc_policy_starts_total"].GetMetric() {
+		starts[labels(metric)["policy"]] = metric.GetCounter().GetValue()
+		assert.Equal(t, "db1", labels(metric)["service_name"])
+	}
+	assert.Equal(t, map[string]float64{"rules": 2, "classifier": 0}, starts)
+}
+
 func TestBurstsCountedOnRisingEdge(t *testing.T) {
 	m, _ := setup(t)
 	v := view()

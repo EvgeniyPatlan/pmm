@@ -46,6 +46,7 @@ type service struct {
 	target   scrape.Target
 	eng      engine.Engine
 	det      engine.Detector
+	assist   engine.Detector
 	src      engine.Source
 	allowed  []string
 	rec      *record.Record
@@ -73,13 +74,17 @@ type service struct {
 
 func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) (*service, error) {
 	n := len(eng.Signals())
-	det := eng.NewDetector()
+	det := eng.NewDetector(eng.Rules())
 	model, modelErr := eng.Model()
+	var assist engine.Detector
+	if modelErr == nil && (m.cfg.ATC.Mode == config.ATCModeShadow || m.cfg.ATC.Mode == config.ATCModeAssist) {
+		assist = eng.NewDetector(detect.RuleParams{Scale: model.Assist.Scale, Hold: model.Assist.Hold, Confirm: eng.Rules().Confirm})
+	}
 	if got := len(det.Thresholds()); got != n {
 		return nil, fmt.Errorf("engine %s has %d thresholds for %d signals", eng.Name(), got, n)
 	}
 	return &service{
-		m: m, name: t.ServiceName, target: t, eng: eng, det: det, src: src,
+		m: m, name: t.ServiceName, target: t, eng: eng, det: det, assist: assist, src: src,
 		allowed:    allowedCollectors(eng),
 		rec:        record.New(recordWindowS, recordMaxBytes),
 		normals:    detect.NewNormals(n),
@@ -149,9 +154,13 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		Mode: mode, Ratios: ratios, Thresholds: s.det.Thresholds(), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
-	if mode == config.ATCModeShadow && s.modelErr == nil {
+	if s.assist != nil {
+		assistFire, _ := s.assist.Decide(x, values, smp)
 		v.Risk = s.model.Classifier.Score(x)
-		v.Actions["classifier"] = v.Risk > s.model.Classifier.Cut
+		v.Actions["assist"] = assistFire || v.Risk > s.model.Assist.Cut
+		if mode == config.ATCModeShadow {
+			v.Actions["classifier"] = v.Risk > s.model.Classifier.Cut
+		}
 	}
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)

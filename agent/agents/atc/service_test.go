@@ -16,6 +16,7 @@ package atc
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,51 @@ func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
 	}
 	assert.True(t, classifier, "the classifier fired in shadow")
 	assert.Positive(t, st.s.view.Risk)
+}
+
+// stubDetector decides what *fire says, whatever the row.
+type stubDetector struct {
+	engine.Detector
+	fire *bool
+}
+
+func (d stubDetector) Decide([]float64, []*float64, sample.Sample) (bool, string) {
+	return *d.fire, ""
+}
+
+func TestShadowExportsAssistAction(t *testing.T) {
+	st := newStepper(t, config.ATCModeShadow, func(t float64) sample.Sample { return calm(t) })
+	require.NotNil(t, st.s.assist, "shadow with a valid model holds an assist detector")
+	rules, assist := false, false
+	st.s.det = stubDetector{Detector: st.s.det, fire: &rules}
+	st.s.assist = stubDetector{Detector: st.s.assist, fire: &assist}
+	// A constant score: zero weights and a bias of logit(score).
+	st.s.model.Classifier.W = make([]float64, len(st.s.model.Classifier.W))
+	st.s.model.Classifier.Cut = 0.6
+	st.s.model.Assist.Cut = 0.7
+	logit := func(p float64) float64 { return math.Log(p / (1 - p)) }
+
+	for name, c := range map[string]struct {
+		rules, assist bool
+		score         float64
+		want          map[string]bool
+	}{
+		"only the assist rules fire": {false, true, 0.1, map[string]bool{"rules": false, "assist": true, "classifier": false}},
+		"score above the assist cut": {false, false, 0.8, map[string]bool{"rules": false, "assist": true, "classifier": true}},
+		"score between the cuts":     {false, false, 0.65, map[string]bool{"rules": false, "assist": false, "classifier": true}},
+	} {
+		rules, assist = c.rules, c.assist
+		st.s.model.Classifier.B = logit(c.score)
+		st.at(t, 0)
+		assert.Equal(t, c.want, st.s.view.Actions, name)
+	}
+}
+
+func TestShadowWithoutModelHasNoAssist(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample { return calm(t) })
+	assert.Nil(t, st.s.assist)
+	st.at(t, 0)
+	assert.NotContains(t, st.s.view.Actions, "assist")
 }
 
 func TestRecordModeOnlyRecords(t *testing.T) {

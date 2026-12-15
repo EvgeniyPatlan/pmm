@@ -36,7 +36,7 @@ func ones(n int) []float64 {
 
 func TestDetectorEmptySample(t *testing.T) {
 	e := New()
-	d := e.NewDetector()
+	d := e.NewDetector(e.Rules())
 	n := len(e.Signals())
 	require.Equal(t, 11, n)
 	require.NotPanics(t, func() {
@@ -108,7 +108,7 @@ func TestEngineIdentity(t *testing.T) {
 	m, err := e.Model()
 	require.NoError(t, err)
 	assert.Equal(t, "round3-cba454d", m.Version)
-	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector().Thresholds())
+	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector(e.Rules()).Thresholds())
 }
 
 func TestDigestSecondsSumsSchemas(t *testing.T) {
@@ -118,12 +118,12 @@ func TestDigestSecondsSumsSchemas(t *testing.T) {
 		{Schema: "a", Digest: "d2", SecondsDelta: new(0.25)},
 		{Schema: "a", Digest: "d3"},
 	}}}
-	assert.Equal(t, map[string]float64{"d1": 3.5, "d2": 0.25}, New().NewDetector().DigestSeconds(s))
+	assert.Equal(t, map[string]float64{"d1": 3.5, "d2": 0.25}, New().NewDetector(New().Rules()).DigestSeconds(s))
 }
 
 func TestDetectorsDoNotShareState(t *testing.T) {
 	e := New()
-	a, b := e.NewDetector(), e.NewDetector()
+	a, b := e.NewDetector(e.Rules()), e.NewDetector(e.Rules())
 	withP99 := sample.Sample{Time: 1, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
 	noP99 := sample.Sample{Time: 2, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}}}
 	_, shown := a.Values(withP99)
@@ -143,7 +143,7 @@ func TestDetectorsDoNotShareState(t *testing.T) {
 }
 
 func TestP99CarryBoundary(t *testing.T) {
-	d := New().NewDetector()
+	d := New().NewDetector(New().Rules())
 	report := sample.Sample{Time: 100, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
 	_, p99 := d.Latency(report)
 	require.NotNil(t, p99)

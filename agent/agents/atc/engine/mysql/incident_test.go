@@ -29,7 +29,7 @@ func TestFloorsKeepLabIncidents(t *testing.T) {
 	g := loadGolden(t)
 	e := New()
 	n := len(e.Signals())
-	normals, feats, d := detect.NewNormals(n), detect.NewFeatures(n), e.NewDetector()
+	normals, feats, d := detect.NewNormals(n), detect.NewFeatures(n), e.NewDetector(e.Rules())
 	gated := make([]bool, len(g.Rows))
 	for k, row := range g.Rows {
 		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, goldenSinceChangeS)
