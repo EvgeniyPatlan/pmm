@@ -248,9 +248,8 @@ func (m *manager) apply(ctx context.Context) {
 		return
 	}
 	m.offReason = ""
-	wanted, err := m.wanted(in)
-	if err != nil {
-		m.l.Errorf("Incident capture cannot read the targets: %s.", err)
+	wanted, failed := m.wanted(in)
+	if len(failed) == len(m.d.engines) {
 		return
 	}
 	names := slices.Sorted(maps.Keys(wanted))
@@ -260,22 +259,26 @@ func (m *manager) apply(ctx context.Context) {
 	}
 	m.tooMany = len(admitted) < len(names)
 	if len(admitted) > 0 {
-		err = m.ensureHost(ctx)
+		err := m.ensureHost(ctx)
 		if err != nil && !errors.Is(err, errBackoff) {
 			m.l.Errorf("Incident capture cannot start its vmagent, bursts are off: %s.", err)
 		}
 	}
-	m.reconcile(ctx, admitted, wanted)
+	m.reconcile(ctx, admitted, wanted, failed)
 }
 
 // wanted returns the services of all engines that have a credential, keyed by service name; the first engine
-// to name a service keeps it, and within an engine the last target of that name wins.
-func (m *manager) wanted(in supervisor.ATCInputs) (map[string]want, error) {
+// to name a service keeps it, and within an engine the last target of that name wins; engines whose targets
+// cannot be read are logged and returned by name so their running services stay as they are.
+func (m *manager) wanted(in supervisor.ATCInputs) (map[string]want, map[string]bool) {
 	out := make(map[string]want)
+	failed := make(map[string]bool)
 	for _, e := range m.d.engines {
 		targets, err := e.Targets(in.ScrapeConfig)
 		if err != nil {
-			return nil, fmt.Errorf("engine %s: %w", e.Name(), err)
+			m.l.WithField("engine", e.Name()).Warnf("Incident capture cannot read the targets: %s.", err)
+			failed[e.Name()] = true
+			continue
 		}
 		for _, t := range targets {
 			cred, ok := e.Credential(in, t.AgentID)
@@ -290,11 +293,14 @@ func (m *manager) wanted(in supervisor.ATCInputs) (map[string]want, error) {
 			out[t.ServiceName] = want{target: t, eng: e, cred: cred}
 		}
 	}
-	return out, nil
+	return out, failed
 }
 
-func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]want) {
+func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]want, failed map[string]bool) {
 	for name, h := range m.services {
+		if failed[h.engine] {
+			continue
+		}
 		w, ok := wanted[name]
 		kept := ok && slices.Contains(admitted, name)
 		if !kept || !sameTarget(w.target, h.target) || w.eng.Name() != h.engine || w.cred != h.cred {
@@ -322,10 +328,16 @@ func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[s
 			src.Close()
 			continue
 		}
+		s, err := m.newService(w.target, w.eng, src)
+		if err != nil {
+			l.Errorf("Incident capture skips the service: %s.", err)
+			m.metrics.RemoveService(name)
+			src.Close()
+			continue
+		}
 		sctx, cancel := context.WithCancel(ctx)
 		h := &handle{target: w.target, engine: w.eng.Name(), cred: w.cred, cancel: cancel, done: make(chan struct{})}
 		m.services[name] = h
-		s := m.newService(w.target, w.eng, src)
 		go s.run(sctx, h.done)
 	}
 }
