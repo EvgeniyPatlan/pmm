@@ -41,21 +41,22 @@ const (
 
 // service watches one database service through its engine; only its own goroutine calls step.
 type service struct {
-	m       *manager
-	name    string
-	target  scrape.Target
-	eng     engine.Engine
-	det     engine.Detector
-	src     engine.Source
-	allowed []string
-	rec     *record.Record
-	normals *detect.Normals
-	feats   *detect.Features
-	clf     detect.Classifier
-	tracker *detect.Tracker
-	retype  *detect.Retyper
-	disk    *detect.DiskWrites
-	diskNow detect.DiskWrite
+	m        *manager
+	name     string
+	target   scrape.Target
+	eng      engine.Engine
+	det      engine.Detector
+	src      engine.Source
+	allowed  []string
+	rec      *record.Record
+	normals  *detect.Normals
+	feats    *detect.Features
+	model    detect.Model
+	modelErr error
+	tracker  *detect.Tracker
+	retype   *detect.Retyper
+	disk     *detect.DiskWrites
+	diskNow  detect.DiskWrite
 
 	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
@@ -73,12 +74,9 @@ type service struct {
 func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) (*service, error) {
 	n := len(eng.Signals())
 	det := eng.NewDetector()
-	clf := eng.Classifier()
+	model, modelErr := eng.Model()
 	if got := len(det.Thresholds()); got != n {
 		return nil, fmt.Errorf("engine %s has %d thresholds for %d signals", eng.Name(), got, n)
-	}
-	if got := len(clf.W); got != n+4 {
-		return nil, fmt.Errorf("engine %s has %d classifier weights, want %d for %d signals", eng.Name(), got, n+4, n)
 	}
 	return &service{
 		m: m, name: t.ServiceName, target: t, eng: eng, det: det, src: src,
@@ -86,7 +84,8 @@ func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Sour
 		rec:        record.New(recordWindowS, recordMaxBytes),
 		normals:    detect.NewNormals(n),
 		feats:      detect.NewFeatures(n),
-		clf:        clf,
+		model:      model,
+		modelErr:   modelErr,
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
 		disk:       detect.NewDiskWrites(),
@@ -150,9 +149,9 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		Mode: mode, Ratios: ratios, Thresholds: s.det.Thresholds(), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
-	if mode == config.ATCModeShadow {
-		v.Risk = s.clf.Score(x)
-		v.Actions["classifier"] = v.Risk > s.clf.Cut
+	if mode == config.ATCModeShadow && s.modelErr == nil {
+		v.Risk = s.model.Classifier.Score(x)
+		v.Actions["classifier"] = v.Risk > s.model.Classifier.Cut
 	}
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)

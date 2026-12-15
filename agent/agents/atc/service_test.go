@@ -15,6 +15,7 @@
 package atc
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -234,21 +235,33 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 	}
 }
 
-// shortEngine is an engine whose signal list disagrees with its detector and classifier.
+// shortEngine is an engine whose signal list disagrees with its detector.
 type shortEngine struct {
 	engine.Engine
 	signals []string
-	weights int
 }
 
 func (e shortEngine) Signals() []string {
 	return e.signals
 }
 
-func (e shortEngine) Classifier() detect.Classifier {
-	c := e.Engine.Classifier()
-	c.W = c.W[:e.weights]
-	return c
+// badModelEngine is an engine whose model file is invalid.
+type badModelEngine struct {
+	engine.Engine
+}
+
+func (badModelEngine) Model() (detect.Model, error) {
+	return detect.Model{}, errors.New("invalid model")
+}
+
+func TestNewServiceSurvivesInvalidModel(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	m := newManager(h.cfg, h.in, h.l, h.d)
+	s, err := m.newService(scrape.Target{ServiceName: "db1"}, badModelEngine{mysql.New()}, newSource(calm))
+	require.NoError(t, err)
+	assert.Error(t, s.modelErr)
+	assert.Equal(t, "none", modelLabel(badModelEngine{mysql.New()}))
+	assert.Equal(t, "round3-cba454d", modelLabel(mysql.New()))
 }
 
 func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
@@ -257,15 +270,10 @@ func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
 	base := mysql.New()
 	target := scrape.Target{ServiceName: "db1"}
 	n := len(base.Signals())
-	full := len(base.Classifier().W)
 
-	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1], weights: full}, newSource(calm))
+	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1]}, newSource(calm))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "thresholds")
-
-	_, err = m.newService(target, shortEngine{Engine: base, signals: base.Signals(), weights: full - 1}, newSource(calm))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "classifier weights")
 
 	_, err = m.newService(target, base, newSource(calm))
 	require.NoError(t, err)

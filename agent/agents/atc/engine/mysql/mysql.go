@@ -33,13 +33,12 @@ import (
 )
 
 const (
-	name         = "mysql"
-	modelVersion = "round3-cba454d"
-	procRoot     = "/proc"
+	name     = "mysql"
+	procRoot = "/proc"
 )
 
-//go:embed classifier_round3.json
-var classifierRound3 []byte
+//go:embed classifier_mysql_round3.json
+var modelRound3 []byte
 
 type adapter struct{}
 
@@ -77,16 +76,8 @@ func (adapter) NewDetector() engine.Detector {
 	return &detector{rules: newRules(round3Rules)}
 }
 
-func (adapter) Classifier() detect.Classifier {
-	c, err := detect.LoadClassifier(classifierRound3, len(signals))
-	if err != nil {
-		panic("embedded classifier: " + err.Error())
-	}
-	return c
-}
-
-func (adapter) ModelVersion() string {
-	return modelVersion
+func (adapter) Model() (detect.Model, error) {
+	return detect.LoadModel(modelRound3, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {

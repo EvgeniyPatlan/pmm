@@ -52,8 +52,7 @@ type Engine interface {
 	Credential(in supervisor.ATCInputs, agentID string) (string, bool)
 	NewSource(cred string) (Source, error)
 	NewDetector() Detector
-	Classifier() detect.Classifier
-	ModelVersion() string
+	Model() (detect.Model, error)
 	Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation
 	Burst(kind scrape.Kind) ([]string, int, bool)
 }

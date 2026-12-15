@@ -105,7 +105,9 @@ func TestBurstUnknownKind(t *testing.T) {
 func TestEngineIdentity(t *testing.T) {
 	e := New()
 	assert.Equal(t, "mysql", e.Name())
-	assert.Equal(t, "round3-cba454d", e.ModelVersion())
+	m, err := e.Model()
+	require.NoError(t, err)
+	assert.Equal(t, "round3-cba454d", m.Version)
 	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector().Thresholds())
 }
 
