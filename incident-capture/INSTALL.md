@@ -59,7 +59,7 @@ atc:
 
 Modes: `off` (default), `record` (in-memory record only, no captures), `rules` (rules start captures), `shadow`
 (rules start captures and the perceptron scores every second without acting).
-`assist` (rules or the model start captures; needs an approved model, else runs shadow).
+`assist`: rules or the model start captures; needs an approved model, else runs shadow (rules if the weights are invalid).
 
 ## Install in a pmm-client container
 

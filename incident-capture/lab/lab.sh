@@ -62,8 +62,8 @@ add_mysql() {
 
 # Replaces only the client, in another capture mode; PMM Server, MySQL and every other container and volume stay.
 client() {
-  [ "${1:-}" = --atc ] || die "usage: lab/lab.sh client --atc off|record|rules|shadow"
-  case "${2:-}" in off|record|rules|shadow) ;; *) die "usage: lab/lab.sh client --atc off|record|rules|shadow" ;; esac
+  [ "${1:-}" = --atc ] || die "usage: lab/lab.sh client --atc off|record|rules|shadow|assist"
+  case "${2:-}" in off|record|rules|shadow|assist) ;; *) die "usage: lab/lab.sh client --atc off|record|rules|shadow|assist" ;; esac
   docker image inspect atc-client:dev >/dev/null 2>&1 || die "no atc-client:dev; run lab/lab.sh client-image"
   load_env
   docker container inspect atc-client >/dev/null 2>&1 && {
@@ -82,7 +82,7 @@ client() {
 up() {
   local root free need=$((MIN_FREE_GB * 1024 * 1024 * 1024)) client_img=$CLIENT_IMG atc_env=()
   if [ "${1:-}" = --atc ]; then
-    case "${2:-}" in off|record|rules|shadow) ;; *) die "usage: lab/lab.sh up [--atc off|record|rules|shadow]" ;; esac
+    case "${2:-}" in off|record|rules|shadow|assist) ;; *) die "usage: lab/lab.sh up [--atc off|record|rules|shadow|assist]" ;; esac
     docker image inspect atc-client:dev >/dev/null 2>&1 || die "no atc-client:dev; run lab/lab.sh client-image"
     client_img=atc-client:dev atc_env=(-e PMM_AGENT_ATC_MODE="$2")
   fi

@@ -75,7 +75,7 @@ the first time.
 
 Capture modes, chosen with `--atc`: `off`, `record` (rolling record only, no captures), `rules` (rules start
 captures), `shadow` (rules start captures, and the perceptron scores every second next to them without acting), `assist`
-(rules or the model start captures; needs an approved model, else runs shadow). To
+(rules or the model start captures; needs an approved model, else runs shadow (rules if the weights are invalid)). To
 switch later without touching PMM Server or MySQL: `lab/lab.sh client --atc rules`.
 
 ### 2. Open PMM
