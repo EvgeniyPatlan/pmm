@@ -16,6 +16,7 @@ package atc
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -69,20 +70,28 @@ type service struct {
 	view        metrics.ServiceView
 }
 
-func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) *service {
+func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) (*service, error) {
 	n := len(eng.Signals())
+	det := eng.NewDetector()
+	clf := eng.Classifier()
+	if got := len(det.Thresholds()); got != n {
+		return nil, fmt.Errorf("engine %s has %d thresholds for %d signals", eng.Name(), got, n)
+	}
+	if got := len(clf.W); got != n+4 {
+		return nil, fmt.Errorf("engine %s has %d classifier weights, want %d for %d signals", eng.Name(), got, n+4, n)
+	}
 	return &service{
-		m: m, name: t.ServiceName, target: t, eng: eng, det: eng.NewDetector(), src: src,
+		m: m, name: t.ServiceName, target: t, eng: eng, det: det, src: src,
 		allowed:    allowedCollectors(eng),
 		rec:        record.New(recordWindowS, recordMaxBytes),
 		normals:    detect.NewNormals(n),
 		feats:      detect.NewFeatures(n),
-		clf:        eng.Classifier(),
+		clf:        clf,
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
 		disk:       detect.NewDiskWrites(),
 		digestSecs: make(map[string]float64),
-	}
+	}, nil
 }
 
 func (s *service) run(ctx context.Context, done chan struct{}) {

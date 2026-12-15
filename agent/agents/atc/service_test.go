@@ -22,8 +22,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -49,7 +53,8 @@ func newStepper(t *testing.T, mode string, p pattern) *stepper {
 	targets, err := h.d.engines[0].Targets("db1")
 	require.NoError(t, err)
 	st.m, st.src = m, newSource(p)
-	st.s = m.newService(targets[0], h.d.engines[0], st.src)
+	st.s, err = m.newService(targets[0], h.d.engines[0], st.src)
+	require.NoError(t, err)
 	st.setService(t)
 	return st
 }
@@ -227,4 +232,41 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 			assert.NotContains(t, l.GetValue(), "10.9.9.9")
 		}
 	}
+}
+
+// shortEngine is an engine whose signal list disagrees with its detector and classifier.
+type shortEngine struct {
+	engine.Engine
+	signals []string
+	weights int
+}
+
+func (e shortEngine) Signals() []string {
+	return e.signals
+}
+
+func (e shortEngine) Classifier() detect.Classifier {
+	c := e.Engine.Classifier()
+	c.W = c.W[:e.weights]
+	return c
+}
+
+func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	m := newManager(h.cfg, h.in, h.l, h.d)
+	base := mysql.New()
+	target := scrape.Target{ServiceName: "db1"}
+	n := len(base.Signals())
+	full := len(base.Classifier().W)
+
+	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1], weights: full}, newSource(calm))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "thresholds")
+
+	_, err = m.newService(target, shortEngine{Engine: base, signals: base.Signals(), weights: full - 1}, newSource(calm))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "classifier weights")
+
+	_, err = m.newService(target, base, newSource(calm))
+	require.NoError(t, err)
 }

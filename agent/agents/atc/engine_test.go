@@ -62,7 +62,8 @@ func TestBurstSkippedWithoutCollectors(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
 	targets, err := st.h.d.engines[0].Targets("db1")
 	require.NoError(t, err)
-	st.s = st.m.newService(targets[0], noBurstEngine{st.h.d.engines[0]}, st.src)
+	st.s, err = st.m.newService(targets[0], noBurstEngine{st.h.d.engines[0]}, st.src)
+	require.NoError(t, err)
 	applied := st.h.vm.applied()
 	sec := 0
 	for ; st.s.capture == nil && sec < 115; sec++ {
