@@ -1,6 +1,6 @@
 # PMM Incident Capture for every PMM database: design
 
-Date: 2026-12-14. Status: draft for the user's approval.
+Date: 2026-12-14. Status: approved by the user on 2026-12-14.
 Builds on: `incident-capture/docs/design.md` (the MySQL design, called "the base design" below) and
 `incident-capture/docs/net-vs-rules-design.md` (the model comparison, rounds 1 to 3).
 Code today: branch `atc-stage2` of the fork EvgeniyPatlan/pmm, package `agent/agents/atc`, lab in `incident-capture/`.
