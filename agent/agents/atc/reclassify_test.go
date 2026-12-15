@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
@@ -75,7 +76,7 @@ func activeTypes(t *testing.T, st *stepper) map[string]float64 {
 
 func TestLockStormDuringConnectionIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
@@ -107,7 +108,7 @@ func TestLockStormDuringConnectionIncident(t *testing.T) {
 
 func TestLockStormAfterBurstIsSpent(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_450, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 500)
 	types, _ := st.incidents(t)
 	assert.Len(t, types, 2)
@@ -123,7 +124,7 @@ func TestSameTypeKeepsOneIncident(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := newStepper(t, config.ATCModeRules, p)
-			st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+			st.setService(t)
 			st.run(t, 0, 600)
 			types, _ := st.incidents(t)
 			assert.Len(t, types, 1)
@@ -133,7 +134,7 @@ func TestSameTypeKeepsOneIncident(t *testing.T) {
 
 func TestBriefLockBlipKeepsIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1_800_000_285))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 400)
 	types, ended := st.incidents(t)
 	require.Len(t, types, 1)
@@ -158,7 +159,7 @@ func rampThenLocks(t float64) sample.Sample {
 
 func TestUnknownIncidentTakesItsType(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, rampThenLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 130)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
@@ -183,14 +184,14 @@ func TestUnknownIncidentTakesItsType(t *testing.T) {
 
 func TestHandoverKeepsAnotherServicesBurst(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280+detect.RetypeConfirm-1)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
 	require.True(t, st.s.burstOn)
-	db2, err := st.h.d.targets("db2")
+	db2, err := st.h.d.engines[0].Targets("db2")
 	require.NoError(t, err)
-	require.NoError(t, st.m.setBurst("db2", &scrape.Job{Target: db2[0], Kind: scrape.Disk}))
+	require.NoError(t, st.m.setBurst("db2", burstJobFor(t, st.h.d.engines[0], db2[0], scrape.Disk)))
 	st.at(t, 280+detect.RetypeConfirm-1)
 	types, _ = st.incidents(t)
 	require.Len(t, types, 2, "the type changed this second")
@@ -224,7 +225,7 @@ func sparseP99(t float64) sample.Sample {
 }
 
 func TestCarriedP99StaysOutOfNormals(t *testing.T) {
-	p99 := slices.Index(detect.Signals[:], "p99_ms")
+	p99 := slices.Index(mysql.New().Signals(), "p99_ms")
 	st := newStepper(t, config.ATCModeRules, sparseP99)
 	st.run(t, 0, 43)
 	assert.Greater(t, st.s.view.Ratios[p99], 4.0, "the carried report still counts for the rules")

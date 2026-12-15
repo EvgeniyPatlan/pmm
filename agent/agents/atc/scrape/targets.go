@@ -12,15 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package scrape reads PMM's vmagent scrape config and renders the burst vmagent's own config.
+// Package scrape holds the exporter targets and incident types and renders the burst vmagent's own config.
 package scrape
 
 import (
 	"errors"
 	"fmt"
 	"slices"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Kind is an incident type; it chooses the burst collectors and interval (spec 7.6).
@@ -37,23 +35,12 @@ const (
 	Unknown     Kind = "unknown"
 )
 
-// Collectors are the mysqld_exporter collectors a burst reads per incident type; global_status is always first.
-var Collectors = map[Kind][]string{
-	Locks:       {"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits"},
-	Connections: {"global_status", "info_schema.processlist"},
-	Disk:        {"global_status", "perf_schema.file_events", "perf_schema.eventswaits", "engine_innodb_status"},
-	QueryPlan:   {"global_status", "perf_schema.eventsstatements"},
-	Replication: {"global_status", "slave_status"},
-	Memory:      {"global_status", "perf_schema.memory_events"},
-	Unknown:     {"global_status", "info_schema.processlist", "engine_innodb_status"},
-}
-
-// IntervalS is the burst scrape interval per incident type, in seconds.
-var IntervalS = map[Kind]int{Locks: 2, Connections: 2, Disk: 2, QueryPlan: 10, Replication: 2, Memory: 10, Unknown: 5}
+// Kinds are all incident types.
+var Kinds = []Kind{Locks, Connections, Disk, QueryPlan, Replication, Memory, Unknown}
 
 const minIntervalS = 2
 
-// Target is one MySQL exporter as PMM's vmagent scrapes it.
+// Target is one exporter as PMM's vmagent scrapes it.
 type Target struct {
 	AgentID     string
 	ServiceName string
@@ -75,76 +62,19 @@ type staticConfig struct {
 	Labels  map[string]string `yaml:"labels,omitempty"`
 }
 
-type sourceJob struct {
-	JobName       string         `yaml:"job_name"`
-	Scheme        string         `yaml:"scheme"`
-	MetricsPath   string         `yaml:"metrics_path"`
-	BasicAuth     *basicAuth     `yaml:"basic_auth"`
-	StaticConfigs []staticConfig `yaml:"static_configs"`
-}
-
-// MySQLTargets returns one Target per mysqld_exporter Agent in PMM's scrape config; its hr, mr and lr jobs collapse.
-func MySQLTargets(scrapeCfg string) ([]Target, error) {
-	var cfg struct {
-		ScrapeConfigs []sourceJob `yaml:"scrape_configs"`
-	}
-	err := yaml.Unmarshal([]byte(scrapeCfg), &cfg)
-	if err != nil {
-		return nil, fmt.Errorf("cannot parse the vmagent scrape config: %w", err)
-	}
-	var out []Target
-	seen := make(map[string]bool)
-	for _, job := range cfg.ScrapeConfigs {
-		for _, sc := range job.StaticConfigs {
-			if sc.Labels["agent_type"] != "mysqld_exporter" || len(sc.Targets) == 0 {
-				continue
-			}
-			if job.BasicAuth == nil || job.BasicAuth.Password == "" || sc.Labels["service_name"] == "" || sc.Labels["agent_id"] == "" {
-				return nil, fmt.Errorf("malformed mysqld_exporter job %s: needs a basic_auth password, service_name and agent_id", job.JobName)
-			}
-			id := sc.Labels["agent_id"]
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			out = append(out, Target{
-				AgentID:     id,
-				ServiceName: sc.Labels["service_name"],
-				Address:     sc.Targets[0],
-				Scheme:      orDefault(job.Scheme, "http"),
-				MetricsPath: orDefault(job.MetricsPath, "/metrics"),
-				Username:    job.BasicAuth.Username,
-				Password:    job.BasicAuth.Password,
-				Labels:      sc.Labels,
-			})
-		}
-	}
-	return out, nil
-}
-
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
-}
-
-func check(collectors []string, intervalS int) error {
+// check accepts collectors that start with allowed[0], are all in allowed, and an interval of at least minIntervalS.
+func check(collectors []string, intervalS int, allowed []string) error {
 	if intervalS < minIntervalS {
 		return fmt.Errorf("interval %ds is below the %ds minimum", intervalS, minIntervalS)
 	}
-	if len(collectors) == 0 || collectors[0] != "global_status" {
-		return errors.New("global_status must be the first collector")
+	if len(allowed) == 0 {
+		return errors.New("the engine allows no burst collectors")
+	}
+	if len(collectors) == 0 || collectors[0] != allowed[0] {
+		return fmt.Errorf("%s must be the first collector", allowed[0])
 	}
 	for _, c := range collectors {
-		allowed := false
-		for _, cs := range Collectors {
-			if slices.Contains(cs, c) {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
+		if !slices.Contains(allowed, c) {
 			return fmt.Errorf("collector %s is not allowed in a burst", c)
 		}
 	}

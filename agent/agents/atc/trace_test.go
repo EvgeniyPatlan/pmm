@@ -35,6 +35,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/config"
@@ -281,10 +282,10 @@ func TestMySQLTrace(t *testing.T) {
 		if s.Event == eventStart {
 			starts++
 		}
-		if s.Event == eventStart && s.Reason == hardLimitPrefix+detect.HardDisk {
+		if s.Event == eventStart && s.Reason == hardLimitPrefix+mysql.HardDisk {
 			hardDisk++
 		}
-		if s.Event == eventStart && s.Reason == hardLimitPrefix+detect.HardConnections {
+		if s.Event == eventStart && s.Reason == hardLimitPrefix+mysql.HardConnections {
 			hardConns++
 		}
 	}

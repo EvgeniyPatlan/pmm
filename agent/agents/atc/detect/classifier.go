@@ -15,16 +15,12 @@
 package detect
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"math"
 )
 
-//go:embed classifier_round3.json
-var classifierRound3 []byte
-
-// Classifier is the round-3 logistic classifier; it runs in shadow and never starts a capture.
+// Classifier is a logistic classifier over ratio and feature columns; it runs in shadow and never starts a capture.
 type Classifier struct {
 	W      []float64 `json:"w"`
 	B      float64   `json:"b"`
@@ -43,15 +39,6 @@ func LoadClassifier(data []byte, n int) (Classifier, error) {
 		return Classifier{}, fmt.Errorf("classifier has %d weights, want %d for %d signals", len(c.W), n+4, n)
 	}
 	return c, nil
-}
-
-// Round3Classifier returns the frozen round-3 weights.
-func Round3Classifier() Classifier {
-	c, err := LoadClassifier(classifierRound3, len(Signals))
-	if err != nil {
-		panic("embedded classifier: " + err.Error())
-	}
-	return c
 }
 
 // Score is the classifier's probability that a capture should start.

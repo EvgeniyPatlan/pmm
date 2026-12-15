@@ -32,10 +32,14 @@ const RelabelConfig = `- source_labels: [job, __name__]
   replacement: 'atc_agent_$1'
 `
 
-// Job is the one burst running on this host.
+// Job is the one burst running on this host: the engine's collectors and interval for the incident type, and
+// Allowed, the engine's burst collectors of all types with the one every burst starts with first.
 type Job struct {
-	Target Target
-	Kind   Kind
+	Target     Target
+	Kind       Kind
+	Collectors []string
+	IntervalS  int
+	Allowed    []string
 }
 
 // SelfJob is incident capture's own loopback metrics endpoint.
@@ -81,14 +85,10 @@ func RenderConfig(burst *Job, self SelfJob) (string, error) {
 		StaticConfigs:   []staticConfig{{Targets: []string{self.Address}}},
 	}}
 	if burst != nil {
-		collectors, ok := Collectors[burst.Kind]
-		if !ok {
-			return "", fmt.Errorf("unknown incident type %s", burst.Kind)
-		}
-		interval := IntervalS[burst.Kind]
-		err := check(collectors, interval)
+		collectors, interval := burst.Collectors, burst.IntervalS
+		err := check(collectors, interval, burst.Allowed)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("burst for incident type %s: %w", burst.Kind, err)
 		}
 		t := burst.Target
 		j := outJob{

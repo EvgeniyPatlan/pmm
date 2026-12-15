@@ -46,11 +46,18 @@ func newStepper(t *testing.T, mode string, p pattern) *stepper {
 	m := newManager(h.cfg, h.in, h.l, h.d)
 	require.NoError(t, m.ensureHost(t.Context()))
 	t.Cleanup(m.shutdown)
-	targets, err := h.d.targets("db1")
+	targets, err := h.d.engines[0].Targets("db1")
 	require.NoError(t, err)
 	st.m, st.src = m, newSource(p)
-	st.s = m.newService(targets[0], st.src)
+	st.s = m.newService(targets[0], h.d.engines[0], st.src)
+	st.setService(t)
 	return st
+}
+
+// setService gives db1's series their engine, signals and identity, as the manager does when it starts a service.
+func (st *stepper) setService(t *testing.T) {
+	t.Helper()
+	require.NoError(t, st.m.metrics.SetService("db1", st.s.eng.Name(), st.s.eng.Signals(), map[string]string{"service_name": "db1"}))
 }
 
 func (st *stepper) at(t *testing.T, sec int) {
@@ -180,7 +187,7 @@ func TestBurstStopsWhenVmagentMemoryIsUnreadable(t *testing.T) {
 
 func TestExitEndsOpenCapture(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	sec := st.startBurst(t)
 	st.at(t, sec)
 	st.s.exit()
@@ -203,7 +210,7 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 		}
 		return s
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.startBurst(t)
 	queries := gathered(t, st.m.metrics, "atc_incident_query_seconds")
 	require.NotEmpty(t, queries)

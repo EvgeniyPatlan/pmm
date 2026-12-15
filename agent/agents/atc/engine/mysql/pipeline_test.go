@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package detect
+package mysql
 
 import (
 	"testing"
@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
@@ -67,22 +68,25 @@ var (
 
 // pipeline wires detection the way service.step does.
 type pipeline struct {
-	carry   *Carry
-	normals *Normals
-	feats   *Features
-	rules   *Rules
+	carry   *carry
+	normals *detect.Normals
+	feats   *detect.Features
+	rules   *rules
 	t       float64
 }
 
 func newPipeline() *pipeline {
-	return &pipeline{carry: &Carry{}, normals: NewNormals(len(Signals)), feats: NewFeatures(len(Signals)), rules: NewRules(Round3Rules), t: 1_800_000_000}
+	return &pipeline{
+		carry: &carry{}, normals: detect.NewNormals(len(signals)), feats: detect.NewFeatures(len(signals)),
+		rules: newRules(round3Rules), t: 1_800_000_000,
+	}
 }
 
 type outcome struct {
 	fired  bool
 	at     float64
 	kind   scrape.Kind
-	ratios [len(Signals)]float64
+	ratios []float64
 }
 
 // feed runs n seconds of load; running cycles through the given Threads_running values when set.
@@ -93,13 +97,13 @@ func (p *pipeline) feed(n int, l load, running ...float64) outcome {
 			l.running = running[i%len(running)]
 		}
 		s := l.sample(p.t)
-		values := p.carry.Values(s)
-		ratios := [len(Signals)]float64(p.normals.Ratios(s.Time, values[:]))
-		x := p.feats.Row(s.Time, ratios[:], false, captureStateCapS)
-		fire, _ := p.rules.Decide(x, values, s)
+		vals := p.carry.values(s)
+		ratios := p.normals.Ratios(s.Time, vals)
+		x := p.feats.Row(s.Time, ratios, false, goldenSinceChangeS)
+		fire, _ := p.rules.decide(x, vals, s)
 		out.ratios = ratios
 		if fire && !out.fired {
-			out.fired, out.at, out.kind = true, float64(i), TypeOf(s, ratios, DiskWrite{})
+			out.fired, out.at, out.kind = true, float64(i), typeOf(s, ratios, detect.DiskWrite{})
 		}
 		p.t++
 	}
@@ -110,9 +114,9 @@ func TestLoadFromIdleIsNotAnIncident(t *testing.T) {
 	p := newPipeline()
 	require.False(t, p.feed(900, idle).fired)
 	got := p.feed(300, bench, 3, 5, 8, 4, 6, 9, 2, 7)
-	assert.InDelta(t, 11.7, got.ratios[ix("Threads_connected")], 0.5, "shaped like the demo")
-	assert.InDelta(t, 474, got.ratios[ix("Questions")], 30, "shaped like the demo")
-	assert.Greater(t, got.ratios[ix("Innodb_rows_read")], 10000.0, "shaped like the demo")
+	assert.InDelta(t, 11.7, got.ratios[signalIndex("Threads_connected")], 0.5, "shaped like the demo")
+	assert.InDelta(t, 474, got.ratios[signalIndex("Questions")], 30, "shaped like the demo")
+	assert.Greater(t, got.ratios[signalIndex("Innodb_rows_read")], 10000.0, "shaped like the demo")
 	assert.False(t, got.fired, "an ordinary load ramp from idle fired at +%.0f s as %s", got.at, got.kind)
 }
 
@@ -125,8 +129,8 @@ func TestFullScanStormIsAPlanIncident(t *testing.T) {
 	// Threads_running peaks at 7x but never holds above 4x for 2 s; p99 swings between 11.9x and 2.6x per report.
 	storm.p99, storm.p99Alt = 0.19, 0.04
 	got := p.feed(180, storm, 20, 9, 14, 8, 17, 10, 12, 7)
-	assert.InDelta(t, 42, got.ratios[ix("Innodb_rows_read")], 3, "shaped like the demo")
-	assert.InDelta(t, 1, got.ratios[ix("Questions")], 0.1, "shaped like the demo")
+	assert.InDelta(t, 42, got.ratios[signalIndex("Innodb_rows_read")], 3, "shaped like the demo")
+	assert.InDelta(t, 1, got.ratios[signalIndex("Questions")], 0.1, "shaped like the demo")
 	require.True(t, got.fired, "no rule fired during a 3-minute full-scan storm")
 	assert.Equal(t, scrape.QueryPlan, got.kind)
 }

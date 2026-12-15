@@ -16,6 +16,7 @@
 package metrics
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -32,9 +33,6 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
 
-// ModelVersion names the classifier exported in atc_model_info.
-const ModelVersion = "round3-cba454d"
-
 const (
 	keepIncident  = 24 * time.Hour
 	maxDigestKeys = 10
@@ -47,23 +45,28 @@ const (
 	maxEndedEvidence           = 16
 	// maxServices is how many services the guard admits per host.
 	maxServices = 8
+	// maxSignals is the most signals an engine may export per service.
+	maxSignals = 11
 	// maxEvidenceSeries is the worst case of atc_incident_query_seconds plus atc_incident_signal_value series:
 	// (8 open + 16 ended incidents) x (11 signals + disk write latency + 10 statements) = 528.
-	maxEvidenceSeries = (maxServices + maxEndedEvidence) * (len(detect.Signals) + 1 + maxDigestKeys)
+	maxEvidenceSeries = (maxServices + maxEndedEvidence) * (maxSignals + 1 + maxDigestKeys)
 	maxTextRunes      = 200
 )
 
 // identity are the target labels every series carries; the exporter's own labels are left out.
 var identity = []string{"service_name", "node_name", "environment", "cluster", "replication_set"}
 
+// labelNames are the labels every service series starts with: the identity, then the service's engine.
+var labelNames = append(slices.Clone(identity), "engine")
+
 var digestRE = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{64})$`)
 
-// ServiceView is what the manager observed for one service in the last tick; DiskWrite is the disk write latency
-// as a ratio to its normal.
+// ServiceView is what the manager observed for one service in the last tick; Ratios and Thresholds follow the
+// service's signals and DiskWrite is the disk write latency as a ratio to its normal.
 type ServiceView struct {
 	Mode               string
 	Risk               float64
-	Ratios, Thresholds [len(detect.Signals)]float64
+	Ratios, Thresholds []float64
 	DiskWrite          float64
 	Actions            map[string]bool
 	BurstActive        bool
@@ -90,42 +93,51 @@ type incident struct {
 // evidence is what an incident exports while open and for holdEvidence after its end.
 type evidence struct {
 	queries   []explain.Query
-	ratios    [len(detect.Signals)]float64
+	ratios    []float64
 	diskWrite float64
 }
 
 type service struct {
-	labels []string
-	view   *ServiceView
-	bursts float64
+	labels  []string
+	signals []string
+	view    *ServiceView
+	bursts  float64
 }
 
 // Metrics is a prometheus.Collector of the atc_* metrics; it is safe for concurrent use.
 type Metrics struct {
-	clock func() time.Time
+	clock  func() time.Time
+	models map[string]string
 
 	mu        sync.Mutex
 	services  map[string]*service
 	incidents map[string]*incident
 }
 
-// New returns empty metrics.
-func New() *Metrics {
-	return &Metrics{clock: time.Now, services: make(map[string]*service), incidents: make(map[string]*incident)}
+// New returns empty metrics that export one atc_model_info series per engine in models, keyed by engine name.
+func New(models map[string]string) *Metrics {
+	return &Metrics{
+		clock: time.Now, models: maps.Clone(models),
+		services: make(map[string]*service), incidents: make(map[string]*incident),
+	}
 }
 
 func (m *Metrics) get(name string) *service {
 	s, ok := m.services[name]
 	if !ok {
-		s = &service{labels: make([]string, len(identity))}
+		s = &service{labels: make([]string, len(labelNames))}
 		s.labels[0] = name
 		m.services[name] = s
 	}
 	return s
 }
 
-// SetService sets the identity labels of a service from its scrape target labels.
-func (m *Metrics) SetService(name string, labels map[string]string) {
+// SetService sets a service's engine, signals and identity labels, the latter from its scrape target labels;
+// it refuses an engine with more than maxSignals signals.
+func (m *Metrics) SetService(name, engine string, signals []string, labels map[string]string) error {
+	if len(signals) > maxSignals {
+		return fmt.Errorf("engine %s has %d signals, at most %d are exported", engine, len(signals), maxSignals)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.get(name)
@@ -135,6 +147,9 @@ func (m *Metrics) SetService(name string, labels map[string]string) {
 	if s.labels[0] == "" {
 		s.labels[0] = name
 	}
+	s.labels[len(identity)] = engine
+	s.signals = slices.Clone(signals)
+	return nil
 }
 
 // RemoveService drops a service, its incidents and their series.
@@ -158,7 +173,7 @@ func (m *Metrics) Observe(name string, v ServiceView) {
 
 // IncidentStarted adds the series of a new incident, with its queries and the signal ratios at detection, diskWrite
 // among them. A service has one capture at a time, so an incident of the service still open here is stale: it ends now.
-func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios [len(detect.Signals)]float64, diskWrite float64) {
+func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explanation, ratios []float64, diskWrite float64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, inc := range m.incidents {
@@ -168,7 +183,7 @@ func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explana
 	}
 	m.incidents[e.ID] = &incident{
 		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At,
-		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: ratios, diskWrite: diskWrite},
+		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: slices.Clone(ratios), diskWrite: diskWrite},
 	}
 	m.capEvidence()
 }
@@ -214,7 +229,7 @@ func (m *Metrics) IncidentEnded(_ string, e detect.Event) {
 }
 
 func desc(name, help string, extra ...string) *prometheus.Desc {
-	return prometheus.NewDesc(name, help, append(slices.Clone(identity), extra...), nil)
+	return prometheus.NewDesc(name, help, append(slices.Clone(labelNames), extra...), nil)
 }
 
 const queryHelp = "Statements of an incident, with normalized digest text: the blocker (how long its transaction " +
@@ -242,7 +257,7 @@ var (
 	descSampler    = desc("atc_sampler_seconds_total", "Database time used by the sampler.")
 	descConns      = desc("atc_connections", "Connections the PMM user may still open.")
 	descScrape     = desc("atc_scrape_duration_seconds", "Slowest burst scrape of the last tick.")
-	descModel      = prometheus.NewDesc("atc_model_info", "Classifier version in use.", []string{"version"}, nil)
+	descModel      = prometheus.NewDesc("atc_model_info", "Classifier version in use per engine.", []string{"engine", "version"}, nil)
 )
 
 // Describe sends nothing: label sets follow the services, so the collector is unchecked.
@@ -253,7 +268,9 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock()
-	ch <- prometheus.MustNewConstMetric(descModel, prometheus.GaugeValue, 1, ModelVersion)
+	for _, engine := range slices.Sorted(maps.Keys(m.models)) {
+		ch <- prometheus.MustNewConstMetric(descModel, prometheus.GaugeValue, 1, engine, m.models[engine])
+	}
 	for _, name := range slices.Sorted(maps.Keys(m.services)) {
 		m.collectService(ch, m.services[name])
 	}
@@ -271,7 +288,7 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 			open[inc.service] = make(map[scrape.Kind]bool)
 		}
 		open[inc.service][inc.kind] = open[inc.service][inc.kind] || inc.end == nil
-		collectIncident(ch, s.labels, inc, now)
+		collectIncident(ch, s, inc, now)
 	}
 	for name, byKind := range open {
 		for kind, active := range byKind {
@@ -280,7 +297,8 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-func collectIncident(ch chan<- prometheus.Metric, l []string, inc *incident, now time.Time) {
+func collectIncident(ch chan<- prometheus.Metric, s *service, inc *incident, now time.Time) {
+	l := s.labels
 	gauge(ch, descInfo, 1, l, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence))
 	gauge(ch, descStart, float64(inc.start.Unix()), l, inc.id)
 	if inc.end != nil {
@@ -293,8 +311,8 @@ func collectIncident(ch chan<- prometheus.Metric, l []string, inc *incident, now
 		inc.evidence = nil
 		return
 	}
-	for i, sig := range detect.Signals {
-		gauge(ch, descIncSignal, inc.evidence.ratios[i], l, inc.id, sig)
+	for i, sig := range s.signals {
+		gauge(ch, descIncSignal, at(inc.evidence.ratios, i), l, inc.id, sig)
 	}
 	gauge(ch, descIncSignal, inc.evidence.diskWrite, l, inc.id, detect.DiskWriteSignal)
 	seen := make(map[string]bool)
@@ -335,9 +353,9 @@ func (m *Metrics) collectService(ch chan<- prometheus.Metric, s *service) {
 	l := s.labels
 	gauge(ch, descMode, 1, l, v.Mode)
 	gauge(ch, descRisk, v.Risk, l)
-	for i, sig := range detect.Signals {
-		gauge(ch, descSignal, v.Ratios[i], l, sig)
-		gauge(ch, descThreshold, v.Thresholds[i], l, sig)
+	for i, sig := range s.signals {
+		gauge(ch, descSignal, at(v.Ratios, i), l, sig)
+		gauge(ch, descThreshold, at(v.Thresholds, i), l, sig)
 	}
 	gauge(ch, descSignal, v.DiskWrite, l, detect.DiskWriteSignal)
 	gauge(ch, descThreshold, 0, l, detect.DiskWriteSignal)
@@ -371,6 +389,14 @@ func (m *Metrics) collectService(ch chan<- prometheus.Metric, s *service) {
 
 func gauge(ch chan<- prometheus.Metric, d *prometheus.Desc, v float64, labels []string, extra ...string) {
 	ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, append(slices.Clone(labels), extra...)...)
+}
+
+// at is xs[i], or 0 when xs is shorter.
+func at(xs []float64, i int) float64 {
+	if i >= len(xs) {
+		return 0
+	}
+	return xs[i]
 }
 
 func b2f(b bool) float64 {

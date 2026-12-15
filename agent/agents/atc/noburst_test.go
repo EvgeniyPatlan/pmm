@@ -71,7 +71,7 @@ func (st *stepper) burstCount(t *testing.T) float64 {
 
 func TestUnknownIncidentIsRecordedWithoutBurst(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowCommits(1_800_000_100))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	require.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t),
 		"the p99 rise opened an unknown incident after the 10 s confirm")
@@ -85,7 +85,7 @@ func TestTypedUnclearIncidentGetsBurst(t *testing.T) {
 	// A known type with thin evidence is still a real fault (the demo's query-plan fault was plan/unclear):
 	// only type unknown is kept off the burst budget.
 	st := newStepper(t, config.ATCModeRules, unclearLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	for _, tc := range st.info(t) {
 		assert.Equal(t, [2]string{"locks", "unclear"}, tc)
@@ -104,7 +104,7 @@ func TestUnknownIncidentsLeaveTheBurstBudget(t *testing.T) {
 		}
 		return slow(t)
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 1400)
 	require.Len(t, st.info(t), 2)
 	assert.Zero(t, st.burstCount(t))
@@ -118,7 +118,7 @@ func TestUnknownIncidentsLeaveTheBurstBudget(t *testing.T) {
 
 func TestUnknownIncidentBurstsOnceTyped(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, rampThenLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 130)
 	require.Len(t, st.info(t), 1)
 	assert.False(t, st.bursting(), "no burst while the incident is unknown")
@@ -145,7 +145,7 @@ func TestSplitIntoTypedUnclearIncidentKeepsTheBurst(t *testing.T) {
 		}
 		return s
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280)
 	require.True(t, st.bursting())
 	st.run(t, 280, 300)

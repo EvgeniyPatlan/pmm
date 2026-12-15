@@ -57,7 +57,7 @@ func diskWriteSignal(t *testing.T, st *stepper, name string) float64 {
 
 func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1_800_000_100))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	info := st.info(t)
 	require.Len(t, info, 1)
@@ -73,7 +73,7 @@ func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 
 func TestUnknownIncidentTypedDiskWhenWritesSlowDown(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1_800_000_140))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 140)
 	require.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t))
 	assert.False(t, st.bursting())
@@ -89,7 +89,7 @@ func TestUnknownIncidentTypedDiskWhenWritesSlowDown(t *testing.T) {
 
 func TestFastDiskWritesLeaveTheIncidentUnknown(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	assert.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t),
 		"disk busy at 0.85 and writes at their normal explain nothing")

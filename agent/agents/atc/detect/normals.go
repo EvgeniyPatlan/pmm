@@ -12,24 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package detect turns samples into captures: normals, features, the round-3 rules, the shadow classifier and the
-// incident type (spec 7.5). Normals, features, rules and classifier are ports of pmm-capture-lab nvr/features.py
-// and nvr/policies.py, checked against golden vectors from that code.
+// Package detect is the engine-neutral part of turning samples into captures (spec 7.5): normals, features, ratio
+// rules, the shadow classifier, the disk write latency, capture tracking and retyping. Normals, features, ratio
+// rules and classifier are ports of pmm-capture-lab nvr/features.py and nvr/policies.py.
 package detect
 
 import (
 	"slices"
-
-	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
-	"github.com/percona/pmm/agent/agents/atc/sample"
 )
-
-// Signals are the per-service inputs, in the order the classifier weights use.
-var Signals = [11]string{
-	"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
-	"Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
-	"Aborted_connects", "p99_ms",
-}
 
 const (
 	normalWindowS    = 600.0
@@ -39,42 +29,6 @@ const (
 	shareAbove       = 2.0
 	captureStateCapS = 600.0
 )
-
-var gauges = []string{"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
-
-// Values reads the signals from a sample; all are nil when the global status was not read.
-func Values(s sample.Sample) [len(Signals)]*float64 {
-	var out [len(Signals)]*float64
-	st := sampler.Of(s)
-	if st == nil || st.Status == nil {
-		return out
-	}
-	for i, name := range Signals {
-		switch {
-		case name == "p99_ms":
-			if st.P99 != nil {
-				out[i] = new(*st.P99 * 1000)
-			}
-		case slices.Contains(gauges, name):
-			v, ok := st.Status[name]
-			if ok {
-				out[i] = new(v)
-			}
-		default:
-			out[i] = st.Rates[name]
-		}
-	}
-	return out
-}
-
-// readings returns the MySQL readings of s, empty when it has none.
-func readings(s sample.Sample) *sampler.Status {
-	st := sampler.Of(s)
-	if st == nil {
-		return &sampler.Status{}
-	}
-	return st
-}
 
 type point struct{ t, v float64 }
 

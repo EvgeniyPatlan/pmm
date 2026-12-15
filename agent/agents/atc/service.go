@@ -21,8 +21,7 @@ import (
 	"time"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
-	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
-	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
+	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/explain"
 	"github.com/percona/pmm/agent/agents/atc/guard"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
@@ -39,17 +38,18 @@ const (
 	captureStateCap = 600.0
 )
 
-// service watches one MySQL service; only its own goroutine calls step.
+// service watches one database service through its engine; only its own goroutine calls step.
 type service struct {
 	m       *manager
 	name    string
 	target  scrape.Target
-	src     source
+	eng     engine.Engine
+	det     engine.Detector
+	src     engine.Source
+	allowed []string
 	rec     *record.Record
-	carry   *detect.Carry
 	normals *detect.Normals
 	feats   *detect.Features
-	rules   *detect.Rules
 	clf     detect.Classifier
 	tracker *detect.Tracker
 	retype  *detect.Retyper
@@ -58,26 +58,26 @@ type service struct {
 
 	firstSample time.Time // the first sample the rules saw; the warm-up counts from it
 	capture     *detect.Event
-	capRatios   [len(detect.Signals)]float64
+	capRatios   []float64
 	burstOn     bool
 	burstKind   scrape.Kind
+	burstIntS   int
 	burstStart  time.Time
 	incDigests  []string
 	digestSecs  map[string]float64
 	scrapeShare float64
 	view        metrics.ServiceView
-	lat         latCarry
 }
 
-func (m *manager) newService(t scrape.Target, src source) *service {
+func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) *service {
+	n := len(eng.Signals())
 	return &service{
-		m: m, name: t.ServiceName, target: t, src: src,
+		m: m, name: t.ServiceName, target: t, eng: eng, det: eng.NewDetector(), src: src,
+		allowed:    allowedCollectors(eng),
 		rec:        record.New(recordWindowS, recordMaxBytes),
-		carry:      &detect.Carry{},
-		normals:    detect.NewNormals(len(detect.Signals)),
-		feats:      detect.NewFeatures(len(detect.Signals)),
-		rules:      detect.NewRules(detect.Round3Rules),
-		clf:        detect.Round3Classifier(),
+		normals:    detect.NewNormals(n),
+		feats:      detect.NewFeatures(n),
+		clf:        eng.Classifier(),
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
 		disk:       detect.NewDiskWrites(),
@@ -124,22 +124,21 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	if mode == config.ATCModeRecord {
 		return
 	}
-	values := s.carry.Values(smp)
-	signals := detect.Values(smp)
-	ratios := [len(detect.Signals)]float64(s.normals.RatiosShown(smp.Time, signals[:], values[:]))
+	signals, values := s.det.Values(smp)
+	ratios := s.normals.RatiosShown(smp.Time, signals, values)
 	s.diskNow = s.disk.Observe(smp)
 	open, changed := s.tracker.Open()
 	since := captureStateCap
 	if !changed.IsZero() {
 		since = now.Sub(changed).Seconds()
 	}
-	x := s.feats.Row(smp.Time, ratios[:], open, since)
-	fire, hard := s.rules.Decide(x, values, smp)
+	x := s.feats.Row(smp.Time, ratios, open, since)
+	fire, hard := s.det.Decide(x, values, smp)
 	if s.warming(now) {
 		fire = hard != ""
 	}
 	v := metrics.ServiceView{
-		Mode: mode, Ratios: ratios, Thresholds: detect.Round3Thresholds(), DiskWrite: s.diskNow.Ratio(),
+		Mode: mode, Ratios: ratios, Thresholds: s.det.Thresholds(), DiskWrite: s.diskNow.Ratio(),
 		Actions: map[string]bool{"rules": fire},
 	}
 	if mode == config.ATCModeShadow {
@@ -149,27 +148,6 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	s.track(ctx, now, fire, smp, ratios, hard)
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
-}
-
-// latCarry keeps the last latency report for detect.P99CarryS, so the exported latency does not vanish in the
-// seconds between the sampler's 5 s histogram reads.
-type latCarry struct {
-	p50, p99 *float64
-	at       float64
-}
-
-func (c *latCarry) values(smp sample.Sample) (p50, p99 *float64) {
-	st := sampler.Of(smp)
-	if st == nil {
-		st = &sampler.Status{}
-	}
-	switch {
-	case st.P50 != nil || st.P99 != nil:
-		c.p50, c.p99, c.at = st.P50, st.P99, smp.Time
-	case smp.Time-c.at > detect.P99CarryS:
-		c.p50, c.p99 = nil, nil
-	}
-	return c.p50, c.p99
 }
 
 // warming reports whether now is in the service's warm-up, when only hard limits trigger (spec 7.5).
@@ -183,7 +161,7 @@ func (s *service) warming(now time.Time) bool {
 }
 
 // track opens and ends captures; the type of an open capture is checked every second it stays open.
-func (s *service) track(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios [len(detect.Signals)]float64, hard string) {
+func (s *service) track(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios []float64, hard string) {
 	ev := s.tracker.Update(now, fire)
 	if ev != nil && ev.Kind == detect.EventStart {
 		s.onStart(ctx, now, ev, smp, ratios, hard)
@@ -220,8 +198,8 @@ func (s *service) endCapture(ev detect.Event) {
 	s.retype = detect.NewRetyper()
 }
 
-func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sample.Sample, ratios [len(detect.Signals)]float64, hard string) {
-	ev.Type = detect.TypeOf(smp, ratios, s.diskNow)
+func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sample.Sample, ratios []float64, hard string) {
+	ev.Type = s.det.TypeOf(smp, ratios, s.diskNow)
 	ev.Reason = "rules"
 	if hard != "" {
 		ev.Reason = "hard limit: " + hard
@@ -244,8 +222,8 @@ func (s *service) mayBurst(ev *detect.Event, x explain.Explanation) bool {
 }
 
 // openIncident explains a new incident and adds its series; the caller has set its type and reason.
-func (s *service) openIncident(ev *detect.Event, smp sample.Sample, ratios [len(detect.Signals)]float64) explain.Explanation {
-	x := mysql.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
+func (s *service) openIncident(ev *detect.Event, smp sample.Sample, ratios []float64) explain.Explanation {
+	x := s.eng.Explain(ev.Type, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests, s.capRatios = ev, x.Digests, ratios
 	s.retype.Reset(ev.At, ev.Type)
 	s.m.metrics.IncidentStarted(s.name, *ev, x, ratios, s.diskNow.Ratio())
@@ -256,8 +234,8 @@ func (s *service) openIncident(ev *detect.Event, smp sample.Sample, ratios [len(
 // checkType acts once a different type has held (spec 7.5): an unknown incident takes the type in place,
 // a typed one ends and the next incident, of the new type, opens. A running burst carries over with
 // the new type's collectors and keeps its start, so the guards count it once.
-func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios [len(detect.Signals)]float64) {
-	kind := detect.TypeOf(smp, ratios, s.diskNow)
+func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios []float64) {
+	kind := s.det.TypeOf(smp, ratios, s.diskNow)
 	if !s.retype.Observe(now, fire, kind) {
 		return
 	}
@@ -284,7 +262,7 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 func (s *service) relabel(kind scrape.Kind, smp sample.Sample) explain.Explanation {
 	ev := *s.capture
 	ev.Type = kind
-	x := mysql.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
+	x := s.eng.Explain(kind, s.rec.Window(smp.Time-explainWindowS, smp.Time), s.baseline())
 	s.capture, s.incDigests = &ev, x.Digests
 	s.m.metrics.IncidentStarted(s.name, ev, x, s.capRatios, s.diskNow.Ratio())
 	s.m.l.WithField("service", s.name).Infof("Capture %s typed: %s, cause %s (%s).", ev.ID, kind, x.Cause, x.Confidence)
@@ -314,12 +292,40 @@ func (s *service) handOver(ctx context.Context, now time.Time, ev *detect.Event,
 		s.startBurst(ctx, now, ev, smp)
 		return
 	}
-	err := s.m.setBurst(s.name, &scrape.Job{Target: s.target, Kind: ev.Type})
+	job, ok := s.burstJob(ev.Type)
+	if !ok {
+		s.stopBurst("engine " + s.eng.Name() + " has no collectors for " + string(ev.Type))
+		return
+	}
+	err := s.m.setBurst(s.name, job)
 	if err != nil {
 		s.stopBurst("burst job change failed: " + err.Error())
 		return
 	}
-	s.burstKind = ev.Type
+	s.burstKind, s.burstIntS = ev.Type, job.IntervalS
+}
+
+// burstJob is the burst job for an incident type with the engine's collectors; false when the engine has none for it.
+func (s *service) burstJob(kind scrape.Kind) (*scrape.Job, bool) {
+	collectors, intervalS, ok := s.eng.Burst(kind)
+	if !ok {
+		return nil, false
+	}
+	return &scrape.Job{Target: s.target, Kind: kind, Collectors: collectors, IntervalS: intervalS, Allowed: s.allowed}, true
+}
+
+// allowedCollectors are the engine's burst collectors of all incident types, in the order the types list them.
+func allowedCollectors(eng engine.Engine) []string {
+	var out []string
+	for _, kind := range scrape.Kinds {
+		collectors, _, _ := eng.Burst(kind)
+		for _, c := range collectors {
+			if !slices.Contains(out, c) {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
 }
 
 // startBurst starts a burst for the incident when the guards allow it.
@@ -327,6 +333,11 @@ func (s *service) startBurst(ctx context.Context, now time.Time, ev *detect.Even
 	l := s.m.l.WithField("service", s.name)
 	vm := s.m.host()
 	if vm == nil {
+		return
+	}
+	job, ok := s.burstJob(ev.Type)
+	if !ok {
+		l.Infof("Burst for capture %s skipped: engine %s has no collectors for %s.", ev.ID, s.eng.Name(), ev.Type)
 		return
 	}
 	rss, err := vm.RSS()
@@ -340,14 +351,14 @@ func (s *service) startBurst(ctx context.Context, now time.Time, ev *detect.Even
 		return
 	}
 	s.m.guards.Started(s.name)
-	err = s.m.setBurst(s.name, &scrape.Job{Target: s.target, Kind: ev.Type})
+	err = s.m.setBurst(s.name, job)
 	if err != nil {
 		l.Warnf("Burst for capture %s failed: %s.", ev.ID, err)
 		s.m.guards.Stopped(s.name)
 		_ = s.m.setBurst(s.name, nil)
 		return
 	}
-	s.burstOn, s.burstKind, s.burstStart = true, ev.Type, now
+	s.burstOn, s.burstKind, s.burstIntS, s.burstStart = true, ev.Type, job.IntervalS, now
 }
 
 func (s *service) free(ctx context.Context, smp sample.Sample) int {
@@ -369,7 +380,7 @@ func (s *service) checkBurst(ctx context.Context, smp sample.Sample) {
 		s.stopBurst("burst scrapes are unreadable")
 		return
 	}
-	interval := float64(scrape.IntervalS[s.burstKind])
+	interval := float64(s.burstIntS)
 	for _, sc := range scrapes {
 		if sc.Job != "atc_burst" {
 			continue
@@ -420,13 +431,9 @@ func (s *service) stopBurst(why string) {
 }
 
 func (s *service) addDigests(smp sample.Sample) {
-	st := sampler.Of(smp)
-	if st == nil {
-		return
-	}
-	for _, d := range st.Digests {
-		if d.SecondsDelta != nil && slices.Contains(s.incDigests, d.Digest) {
-			s.digestSecs[d.Digest] += *d.SecondsDelta
+	for d, secs := range s.det.DigestSeconds(smp) {
+		if slices.Contains(s.incDigests, d) {
+			s.digestSecs[d] += secs
 		}
 	}
 }
@@ -434,14 +441,11 @@ func (s *service) addDigests(smp sample.Sample) {
 func (s *service) observe(ctx context.Context, v metrics.ServiceView, smp sample.Sample) {
 	v.BurstActive = s.burstOn
 	v.Guards = s.m.guards.Active()
-	v.P50, v.P99 = s.lat.values(smp)
+	v.P50, v.P99 = s.det.Latency(smp)
 	v.Conns = s.free(ctx, smp)
-	st := sampler.Of(smp)
-	if st != nil {
-		v.BlockedSessions = int(st.Status["Innodb_row_lock_current_waits"])
-	}
+	v.BlockedSessions = s.det.BlockedSessions(smp)
 	v.SamplerSeconds = s.src.OwnDBSeconds()
-	v.ScrapeSeconds = s.scrapeShare * float64(scrape.IntervalS[s.burstKind])
+	v.ScrapeSeconds = s.scrapeShare * float64(s.burstIntS)
 	v.DigestSeconds = make(map[string]float64, len(s.digestSecs))
 	for k, x := range s.digestSecs {
 		v.DigestSeconds[k] = x

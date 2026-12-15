@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -31,11 +32,10 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/percona/pmm/agent/agents/atc/burst"
-	"github.com/percona/pmm/agent/agents/atc/engine/mysql/mycnf"
-	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
+	"github.com/percona/pmm/agent/agents/atc/engine"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/guard"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
-	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/agents/supervisor"
 	"github.com/percona/pmm/agent/config"
@@ -65,13 +65,6 @@ type Inputs interface {
 	ReleasePort(port uint16) error
 }
 
-type source interface {
-	Sample(ctx context.Context, now float64) (sample.Sample, bool)
-	FreeConnections(ctx context.Context) int
-	OwnDBSeconds() float64
-	Close()
-}
-
 type burstRunner interface {
 	Apply(cfg string) error
 	Scrapes() ([]burst.ScrapeState, error)
@@ -81,10 +74,9 @@ type burstRunner interface {
 }
 
 type deps struct {
-	newSource    func(myCnf string) (source, error)
+	engines      []engine.Engine
 	startBurst   func(ctx context.Context, p burst.Params) (burstRunner, error)
 	serveMetrics func(ctx context.Context, m *metrics.Metrics, port uint16) error
-	targets      func(scrapeConfig string) ([]scrape.Target, error)
 	clock        func() time.Time
 	tick         time.Duration
 	cpuShare     func() float64
@@ -99,18 +91,11 @@ func unixSeconds(t time.Time) float64 {
 
 func defaultDeps() deps {
 	return deps{
-		newSource: func(myCnf string) (source, error) {
-			c, err := mycnf.Parse(myCnf)
-			if err != nil {
-				return nil, err
-			}
-			return sampler.New(sampler.MySQLDialer(c), func() float64 { return unixSeconds(time.Now()) }, "/proc"), nil
-		},
+		engines: []engine.Engine{mysql.New()},
 		startBurst: func(ctx context.Context, p burst.Params) (burstRunner, error) {
 			return burst.Start(ctx, p)
 		},
 		serveMetrics: metrics.Serve,
-		targets:      scrape.MySQLTargets,
 		clock:        time.Now,
 		tick:         time.Second,
 		cpuShare:     newCPUMeter().share,
@@ -118,7 +103,7 @@ func defaultDeps() deps {
 	}
 }
 
-// Run captures incidents of the local MySQL services until ctx ends; a fault disables it, never the agent.
+// Run captures incidents of the local services of its engines until ctx ends; a fault disables it, never the agent.
 func Run(ctx context.Context, cfg configGetter, in Inputs, l *logrus.Entry) {
 	run(ctx, cfg.Get(), in, l, defaultDeps())
 }
@@ -166,9 +151,17 @@ func checkDataDir(dir string) error {
 
 type handle struct {
 	target scrape.Target
-	myCnf  string
+	engine string
+	cred   string
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+// want is a service the latest inputs ask for: its target, its engine and the engine's credential for it.
+type want struct {
+	target scrape.Target
+	eng    engine.Engine
+	cred   string
 }
 
 type manager struct {
@@ -199,10 +192,14 @@ type manager struct {
 }
 
 func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager {
+	models := make(map[string]string, len(d.engines))
+	for _, e := range d.engines {
+		models[e.Name()] = e.ModelVersion()
+	}
 	return &manager{
 		cfg: cfg, in: in, l: l, d: d,
 		guards:   guard.New(d.clock),
-		metrics:  metrics.New(),
+		metrics:  metrics.New(models),
 		services: make(map[string]*handle),
 		faults:   make(chan string, 1),
 	}
@@ -251,21 +248,12 @@ func (m *manager) apply(ctx context.Context) {
 		return
 	}
 	m.offReason = ""
-	targets, err := m.d.targets(in.ScrapeConfig)
+	wanted, err := m.wanted(in)
 	if err != nil {
-		m.l.Errorf("Incident capture cannot read the MySQL targets: %s.", err)
+		m.l.Errorf("Incident capture cannot read the targets: %s.", err)
 		return
 	}
-	wanted := make(map[string]scrape.Target)
-	var names []string
-	for _, t := range targets {
-		_, ok := in.MyCnf[t.AgentID]
-		if ok {
-			wanted[t.ServiceName] = t
-			names = append(names, t.ServiceName)
-		}
-	}
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(wanted))
 	admitted := m.guards.Admit(names)
 	if len(admitted) < len(names) && !m.tooMany {
 		m.l.Warnf("Incident capture watches at most 8 services per host; %d are left out.", len(names)-len(admitted))
@@ -277,14 +265,39 @@ func (m *manager) apply(ctx context.Context) {
 			m.l.Errorf("Incident capture cannot start its vmagent, bursts are off: %s.", err)
 		}
 	}
-	m.reconcile(ctx, admitted, wanted, in.MyCnf)
+	m.reconcile(ctx, admitted, wanted)
 }
 
-func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]scrape.Target, cnf map[string]string) {
+// wanted returns the services of all engines that have a credential, keyed by service name; the first engine
+// to name a service keeps it, and within an engine the last target of that name wins.
+func (m *manager) wanted(in supervisor.ATCInputs) (map[string]want, error) {
+	out := make(map[string]want)
+	for _, e := range m.d.engines {
+		targets, err := e.Targets(in.ScrapeConfig)
+		if err != nil {
+			return nil, fmt.Errorf("engine %s: %w", e.Name(), err)
+		}
+		for _, t := range targets {
+			cred, ok := e.Credential(in, t.AgentID)
+			if !ok {
+				continue
+			}
+			prev, taken := out[t.ServiceName]
+			if taken && prev.eng.Name() != e.Name() {
+				m.l.WithField("service", t.ServiceName).Debugf("Incident capture keeps the service under engine %s, not %s.", prev.eng.Name(), e.Name())
+				continue
+			}
+			out[t.ServiceName] = want{target: t, eng: e, cred: cred}
+		}
+	}
+	return out, nil
+}
+
+func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]want) {
 	for name, h := range m.services {
-		t, ok := wanted[name]
+		w, ok := wanted[name]
 		kept := ok && slices.Contains(admitted, name)
-		if !kept || !sameTarget(t, h.target) || cnf[t.AgentID] != h.myCnf {
+		if !kept || !sameTarget(w.target, h.target) || w.eng.Name() != h.engine || w.cred != h.cred {
 			m.stopService(name)
 		}
 		if !kept {
@@ -296,17 +309,23 @@ func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[s
 		if running {
 			continue
 		}
-		t := wanted[name]
-		src, err := m.d.newSource(cnf[t.AgentID])
+		w := wanted[name]
+		l := m.l.WithField("service", name)
+		src, err := w.eng.NewSource(w.cred)
 		if err != nil {
-			m.l.WithField("service", name).Warnf("Incident capture skips the service: %s.", err)
+			l.Warnf("Incident capture skips the service: %s.", err)
 			continue
 		}
-		m.metrics.SetService(name, t.Labels)
+		err = m.metrics.SetService(name, w.eng.Name(), w.eng.Signals(), w.target.Labels)
+		if err != nil {
+			l.Errorf("Incident capture skips the service: %s.", err)
+			src.Close()
+			continue
+		}
 		sctx, cancel := context.WithCancel(ctx)
-		h := &handle{target: t, myCnf: cnf[t.AgentID], cancel: cancel, done: make(chan struct{})}
+		h := &handle{target: w.target, engine: w.eng.Name(), cred: w.cred, cancel: cancel, done: make(chan struct{})}
 		m.services[name] = h
-		s := m.newService(t, src)
+		s := m.newService(w.target, w.eng, src)
 		go s.run(sctx, h.done)
 	}
 }

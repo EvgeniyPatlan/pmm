@@ -25,6 +25,8 @@ const (
 	diskWriteSlowX       = 4.0
 	diskWriteSlowMs      = 2.0
 	diskWriteNormalMinMs = 0.1
+	// diskFreshS is how long a host reading stays current.
+	diskFreshS = 10.0
 )
 
 // DiskWrite is the host's current disk write latency and its normal, in ms; a field is nil when unknown.
