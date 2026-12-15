@@ -84,7 +84,15 @@ func TestMalformedMySQLTargetNamesTheJob(t *testing.T) {
 }
 
 func TestCollectorTableMatchesSpec(t *testing.T) {
-	assert.Equal(t, []string{"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits"}, collectors[scrape.Locks])
+	assert.Equal(t, map[scrape.Kind][]string{
+		scrape.Locks:       {"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits"},
+		scrape.Connections: {"global_status", "info_schema.processlist"},
+		scrape.Disk:        {"global_status", "perf_schema.file_events", "perf_schema.eventswaits", "engine_innodb_status"},
+		scrape.QueryPlan:   {"global_status", "perf_schema.eventsstatements"},
+		scrape.Replication: {"global_status", "slave_status"},
+		scrape.Memory:      {"global_status", "perf_schema.memory_events"},
+		scrape.Unknown:     {"global_status", "info_schema.processlist", "engine_innodb_status"},
+	}, collectors)
 	assert.Len(t, collectors, len(scrape.Kinds))
 	for _, k := range scrape.Kinds {
 		require.Contains(t, collectors, k)

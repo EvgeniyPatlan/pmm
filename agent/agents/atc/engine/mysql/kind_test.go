@@ -132,3 +132,12 @@ func TestTypeOfSlowDiskWrites(t *testing.T) {
 	s.Host = &sample.Host{MemAvailableBytes: new(40.0), MemTotalBytes: new(1000.0)}
 	assert.Equal(t, scrape.Memory, typeOf(s, ones(len(signals)), slow), "low memory wins: swapping slows the disk")
 }
+
+func TestReplicationLagBoundary(t *testing.T) {
+	s := sample.Sample{DB: &sampler.Status{Status: map[string]float64{"Threads_running": 2, "Threads_connected": 20}}, MaxConnections: 151}
+	r := ones(len(signals))
+	my(&s).Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "Yes", LagSeconds: new(59.0)}
+	assert.Equal(t, scrape.Unknown, typeOf(s, r, detect.DiskWrite{}), "59 s is under the threshold")
+	my(&s).Replication = &sampler.Replication{IORunning: "Yes", SQLRunning: "Yes", LagSeconds: new(61.0)}
+	assert.Equal(t, scrape.Replication, typeOf(s, r, detect.DiskWrite{}), "61 s is over the threshold")
+}

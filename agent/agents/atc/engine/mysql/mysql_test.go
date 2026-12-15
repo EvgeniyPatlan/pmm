@@ -126,6 +126,7 @@ func TestDetectorsDoNotShareState(t *testing.T) {
 	noP99 := sample.Sample{Time: 2, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}}}
 	_, shown := a.Values(withP99)
 	require.NotNil(t, shown[signalIndex("p99_ms")])
+	// primes the latency carry that the Latency call on noP99 reads below
 	_, _ = a.Latency(withP99)
 
 	_, shownA := a.Values(noP99)
@@ -137,4 +138,18 @@ func TestDetectorsDoNotShareState(t *testing.T) {
 	_, p99B := b.Latency(noP99)
 	assert.NotNil(t, p99A)
 	assert.Nil(t, p99B)
+}
+
+func TestP99CarryBoundary(t *testing.T) {
+	d := New().NewDetector()
+	report := sample.Sample{Time: 100, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
+	_, p99 := d.Latency(report)
+	require.NotNil(t, p99)
+	at := func(sec float64) sample.Sample {
+		return sample.Sample{Time: 100 + sec, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}}}
+	}
+	_, p99 = d.Latency(at(15))
+	assert.NotNil(t, p99, "carried 15 s after the report")
+	_, p99 = d.Latency(at(16))
+	assert.Nil(t, p99, "dropped at 16 s")
 }
