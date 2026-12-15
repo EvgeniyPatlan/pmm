@@ -21,13 +21,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 func TestRecordKeepsSixtySeconds(t *testing.T) {
 	r := New(60, 16<<20)
 	for i := range 70 {
-		r.Add(sampler.Sample{Time: float64(i)})
+		r.Add(sample.Sample{Time: float64(i)})
 	}
 	all := r.Window(0, 100)
 	require.Len(t, all, 61)
@@ -40,7 +41,7 @@ func TestRecordDropsOldestOverSize(t *testing.T) {
 	r := New(60, 16<<20)
 	big := strings.Repeat("x", 1<<20)
 	for i := range 20 {
-		r.Add(sampler.Sample{Time: float64(i), Digests: []sampler.Digest{{Text: big}}})
+		r.Add(sample.Sample{Time: float64(i), DB: &sampler.Status{Digests: []sampler.Digest{{Text: big}}}})
 	}
 	all := r.Window(0, 100)
 	require.NotEmpty(t, all)
@@ -51,12 +52,12 @@ func TestRecordDropsOldestOverSize(t *testing.T) {
 
 func TestRecordKeepsTheNewestEvenIfHuge(t *testing.T) {
 	r := New(60, 1<<10)
-	r.Add(sampler.Sample{Time: 1, Digests: []sampler.Digest{{Text: strings.Repeat("x", 4<<10)}}})
+	r.Add(sample.Sample{Time: 1, DB: &sampler.Status{Digests: []sampler.Digest{{Text: strings.Repeat("x", 4<<10)}}}})
 	assert.Empty(t, r.Window(0, 10), "a sample over the limit is not kept")
 }
 
 func TestRecordCountsBlockerStatements(t *testing.T) {
 	r := New(60, 1<<10)
-	r.Add(sampler.Sample{Time: 1, Blockers: []sampler.Blocker{{DigestText: strings.Repeat("x", 4<<10)}}})
+	r.Add(sample.Sample{Time: 1, DB: &sampler.Status{Blockers: []sampler.Blocker{{DigestText: strings.Repeat("x", 4<<10)}}}})
 	assert.Empty(t, r.Window(0, 10), "blocker statement text counts toward the size")
 }

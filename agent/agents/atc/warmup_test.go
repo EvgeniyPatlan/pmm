@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -55,10 +55,10 @@ func TestNoRulesTriggerDuringWarmup(t *testing.T) {
 }
 
 func TestHardLimitTriggersDuringWarmup(t *testing.T) {
-	st := newWarmingStepper(t, func(t float64) sampler.Sample {
+	st := newWarmingStepper(t, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		return s
 	})
@@ -76,7 +76,7 @@ func TestRulesTriggerAfterWarmup(t *testing.T) {
 
 func TestWarmupCountsFromTheServicesFirstSample(t *testing.T) {
 	early, late := locks(1_800_002_000, 1_800_002_100), locks(1_800_002_850, 1e12)
-	st := newWarmingStepper(t, func(t float64) sampler.Sample {
+	st := newWarmingStepper(t, func(t float64) sample.Sample {
 		if t < 1_800_002_500 {
 			return early(t)
 		}

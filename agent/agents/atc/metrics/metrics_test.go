@@ -40,8 +40,15 @@ const (
 	digestB = "0123456789abcdef0123456789abcdef"
 )
 
-func ratios() [len(detect.Signals)]float64 {
-	var r [len(detect.Signals)]float64
+// testSignals are eleven signals named like the MySQL engine's.
+var testSignals = []string{
+	"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
+	"Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
+	"Aborted_connects", "p99_ms",
+}
+
+func ratios() []float64 {
+	r := make([]float64, len(testSignals))
 	for i := range r {
 		r[i] = float64(i + 1)
 	}
@@ -59,7 +66,7 @@ func lockQueries() []explain.Query {
 func f(v float64) *float64 { return &v }
 
 func view() ServiceView {
-	var r, th [len(detect.Signals)]float64
+	r, th := make([]float64, len(testSignals)), make([]float64, len(testSignals))
 	for i := range r {
 		r[i], th[i] = 1.2, 4
 	}
@@ -89,13 +96,15 @@ func gather(t *testing.T, m *Metrics) map[string]*dto.MetricFamily {
 func setup(t *testing.T) (*Metrics, *time.Time) {
 	t.Helper()
 	now := time.Unix(1_800_000_000, 0)
-	m := New()
+	m := New(map[string]string{"mysql": "round3-cba454d"})
 	m.clock = func() time.Time { return now }
-	m.SetService("db1", map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "agent_type": "mysqld_exporter", "agent_id": "x"})
+	require.NoError(t, m.SetService("db1", "mysql", testSignals, map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "agent_type": "mysqld_exporter", "agent_id": "x"}))
 	m.Observe("db1", view())
 	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-1", At: now, Type: scrape.Locks},
-		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
-			Queries: lockQueries()}, ratios(), 10)
+		explain.Explanation{
+			Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
+			Queries: lockQueries(),
+		}, ratios(), 10)
 	return m, &now
 }
 
@@ -114,7 +123,7 @@ func TestMinimumSetPresent(t *testing.T) {
 	for _, m := range got["atc_signal_value"].GetMetric() {
 		assert.Contains(t, labels(m), "service_name")
 	}
-	assert.Len(t, got["atc_signal_value"].GetMetric(), len(detect.Signals)+1)
+	assert.Len(t, got["atc_signal_value"].GetMetric(), len(testSignals)+1)
 }
 
 func TestDiskWriteSignal(t *testing.T) {
@@ -143,7 +152,7 @@ func labels(m *dto.Metric) map[string]string {
 func TestIdentityLabelsOnly(t *testing.T) {
 	m, _ := setup(t)
 	l := labels(gather(t, m)["atc_risk"].GetMetric()[0])
-	assert.Equal(t, map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "cluster": "", "replication_set": ""}, l)
+	assert.Equal(t, map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "cluster": "", "replication_set": "", "engine": "mysql"}, l)
 }
 
 func TestNoForbiddenLabels(t *testing.T) {
@@ -236,7 +245,7 @@ func TestIncidentEvidenceSeries(t *testing.T) {
 		assert.Equal(t, "db1-1", labels(metric)["id"])
 		signals[labels(metric)["signal"]] = metric.GetGauge().GetValue()
 	}
-	require.Len(t, signals, len(detect.Signals)+1)
+	require.Len(t, signals, len(testSignals)+1)
 	assert.InDelta(t, 3.0, signals["Innodb_row_lock_current_waits"], 1e-9)
 	assert.InDelta(t, 10.0, signals[detect.DiskWriteSignal], 1e-9)
 }
@@ -284,7 +293,7 @@ func TestIncidentEvidenceBounded(t *testing.T) {
 	for id, n := range perID {
 		assert.Equal(t, maxDigestKeys, n, id)
 	}
-	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), (1+maxEndedEvidencePerService)*(len(detect.Signals)+1))
+	assert.Len(t, got["atc_incident_signal_value"].GetMetric(), (1+maxEndedEvidencePerService)*(len(testSignals)+1))
 	assert.Len(t, got["atc_incident_info"].GetMetric(), 41, "the incident list is not cut")
 }
 
@@ -323,7 +332,7 @@ func manyQueries() []explain.Query {
 
 // churn starts and ends n incidents of a service, one a second, so all stay within holdEvidence.
 func churn(m *Metrics, now *time.Time, name string, n int) {
-	m.SetService(name, map[string]string{"service_name": name})
+	_ = m.SetService(name, "mysql", testSignals, map[string]string{"service_name": name})
 	for i := range n {
 		*now = now.Add(time.Second)
 		id := fmt.Sprintf("%s-c%d", name, i)
@@ -354,8 +363,10 @@ func TestOpenIncidentEvidenceSurvivesBusyServices(t *testing.T) {
 	for id := range ids {
 		perService[strings.Split(id, "-")[0]]++
 	}
-	assert.Equal(t, map[string]int{"db1": 1, "db2": maxEndedEvidencePerService, "db3": maxEndedEvidencePerService,
-		"db4": maxEndedEvidencePerService}, perService)
+	assert.Equal(t, map[string]int{
+		"db1": 1, "db2": maxEndedEvidencePerService, "db3": maxEndedEvidencePerService,
+		"db4": maxEndedEvidencePerService,
+	}, perService)
 	assert.Contains(t, ids, "db4-c9", "the newest ended incidents keep theirs")
 	assert.NotContains(t, ids, "db4-c5")
 }
@@ -396,7 +407,7 @@ func TestRemoveServiceDropsIncidents(t *testing.T) {
 	m, _ := setup(t)
 	m.RemoveService("db1")
 	assert.Empty(t, m.incidents)
-	m.SetService("db1", map[string]string{"service_name": "db1"})
+	require.NoError(t, m.SetService("db1", "mysql", testSignals, map[string]string{"service_name": "db1"}))
 	m.Observe("db1", view())
 	got := gather(t, m)
 	for _, name := range []string{"atc_incident_info", "atc_incident_active", "atc_incident_query_seconds", "atc_incident_signal_value"} {
@@ -425,4 +436,45 @@ func TestIdleBlockerRowExported(t *testing.T) {
 		"blocker||idle in transaction":                      95,
 		"waiter|" + digestB + "|INSERT INTO `t` VALUES (?)": 12,
 	}, rows, "only the blocker may go without a digest, and only as idle in transaction")
+}
+
+func TestTargetEngineLabelIsOverridden(t *testing.T) {
+	m := New(map[string]string{"mysql": "round3-cba454d"})
+	require.NoError(t, m.SetService("db1", "mysql", testSignals, map[string]string{"service_name": "db1", "engine": "custom"}))
+	m.Observe("db1", view())
+	reg := prometheus.NewPedanticRegistry()
+	require.NoError(t, reg.Register(m))
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	require.NotEmpty(t, mfs)
+	for _, mf := range mfs {
+		for _, metric := range mf.GetMetric() {
+			n := 0
+			for _, l := range metric.GetLabel() {
+				if l.GetName() == "engine" {
+					n++
+					assert.Equal(t, "mysql", l.GetValue(), mf.GetName())
+				}
+			}
+			assert.Equal(t, 1, n, mf.GetName())
+		}
+	}
+}
+
+func TestModelInfoPerEngine(t *testing.T) {
+	m := New(map[string]string{"mysql": "round3-cba454d", "other": "v1"})
+	got := make(map[string]string)
+	for _, metric := range gather(t, m)["atc_model_info"].GetMetric() {
+		l := labels(metric)
+		got[l["engine"]] = l["version"]
+		assert.Len(t, l, 2)
+	}
+	assert.Equal(t, map[string]string{"mysql": "round3-cba454d", "other": "v1"}, got)
+}
+
+func TestSetServiceRefusesTooManySignals(t *testing.T) {
+	m := New(nil)
+	err := m.SetService("db1", "wide", make([]string, maxSignals+1), map[string]string{"service_name": "db1"})
+	require.Error(t, err)
+	assert.Empty(t, m.services)
 }

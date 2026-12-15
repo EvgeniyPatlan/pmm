@@ -21,19 +21,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/config"
 )
 
 // slowCommits is the 2026-12-11 lab episode: p99 from 25 ms to 150 ms for two minutes from each start,
 // with nothing else changed, so the incident has no type.
 func slowCommits(starts ...float64) pattern {
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := calm(t)
-		s.P99 = new(0.025)
+		my(&s).P99 = new(0.025)
 		for _, from := range starts {
 			if t >= from && t < from+120 {
-				s.P99 = new(0.150)
+				my(&s).P99 = new(0.150)
 			}
 		}
 		return s
@@ -41,11 +41,11 @@ func slowCommits(starts ...float64) pattern {
 }
 
 // unclearLocks is a row-lock pile-up from 100 s on with no lock pairs read, so its explanation is unclear.
-func unclearLocks(t float64) sampler.Sample {
+func unclearLocks(t float64) sample.Sample {
 	s := calm(t)
 	if t >= 1_800_000_100 {
-		s.Status["Threads_running"] = 30
-		s.Status["Innodb_row_lock_current_waits"] = 40
+		my(&s).Status["Threads_running"] = 30
+		my(&s).Status["Innodb_row_lock_current_waits"] = 40
 	}
 	return s
 }
@@ -71,7 +71,7 @@ func (st *stepper) burstCount(t *testing.T) float64 {
 
 func TestUnknownIncidentIsRecordedWithoutBurst(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowCommits(1_800_000_100))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	require.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t),
 		"the p99 rise opened an unknown incident after the 10 s confirm")
@@ -85,7 +85,7 @@ func TestTypedUnclearIncidentGetsBurst(t *testing.T) {
 	// A known type with thin evidence is still a real fault (the demo's query-plan fault was plan/unclear):
 	// only type unknown is kept off the burst budget.
 	st := newStepper(t, config.ATCModeRules, unclearLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	for _, tc := range st.info(t) {
 		assert.Equal(t, [2]string{"locks", "unclear"}, tc)
@@ -98,13 +98,13 @@ func TestUnknownIncidentsLeaveTheBurstBudget(t *testing.T) {
 	// Like the demo: two unknown episodes 15 minutes apart, then a real lock fault.
 	slow := slowCommits(1_800_000_100, 1_800_001_000)
 	pile := locks(1_800_001_400, 1e12)
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		if t >= 1_800_001_400 {
 			return pile(t)
 		}
 		return slow(t)
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 1400)
 	require.Len(t, st.info(t), 2)
 	assert.Zero(t, st.burstCount(t))
@@ -118,7 +118,7 @@ func TestUnknownIncidentsLeaveTheBurstBudget(t *testing.T) {
 
 func TestUnknownIncidentBurstsOnceTyped(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, rampThenLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 130)
 	require.Len(t, st.info(t), 1)
 	assert.False(t, st.bursting(), "no burst while the incident is unknown")
@@ -134,18 +134,18 @@ func TestUnknownIncidentBurstsOnceTyped(t *testing.T) {
 
 func TestSplitIntoTypedUnclearIncidentKeepsTheBurst(t *testing.T) {
 	// A connection storm (clear, bursting) turns into a lock pile-up with no lock pairs read (unclear).
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		if t >= 1_800_000_280 {
-			s.Status["Threads_running"] = 60
-			s.Status["Innodb_row_lock_current_waits"] = 59
+			my(&s).Status["Threads_running"] = 60
+			my(&s).Status["Innodb_row_lock_current_waits"] = 59
 		}
 		return s
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280)
 	require.True(t, st.bursting())
 	st.run(t, 280, 300)

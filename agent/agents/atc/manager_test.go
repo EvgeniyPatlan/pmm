@@ -15,6 +15,7 @@
 package atc
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,9 +23,13 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/engine"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -254,4 +259,42 @@ func TestChangedMyCnfEndsOpenIncident(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// brokenEngine is an engine whose targets cannot be read.
+type brokenEngine struct {
+	engine.Engine
+}
+
+func (brokenEngine) Name() string {
+	return "broken"
+}
+
+func (brokenEngine) Targets(string) ([]scrape.Target, error) {
+	return nil, errors.New("scrape config is unreadable")
+}
+
+func TestFailingEngineDoesNotStopOthers(t *testing.T) {
+	h := newHarness(t, config.ATCModeRecord)
+	h.d.engines = []engine.Engine{brokenEngine{Engine: mysql.New()}, h.d.engines[0]}
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "db1 sampled", func() bool { return h.source("db1") != nil })
+	eventually(t, "warning logged", func() bool { return h.logged("cannot read the targets") >= 1 })
+	for _, e := range h.hook.AllEntries() {
+		if strings.Contains(e.Message, "cannot read the targets") {
+			assert.Equal(t, logrus.WarnLevel, e.Level)
+			assert.Equal(t, "broken", e.Data["engine"])
+		}
+	}
+}
+
+func TestOnlyEngineFailingReconcilesNothing(t *testing.T) {
+	h := newHarness(t, config.ATCModeRecord)
+	h.d.engines = []engine.Engine{brokenEngine{Engine: mysql.New()}}
+	h.run()
+	h.send(h.inputs("db1"))
+	eventually(t, "warning logged", func() bool { return h.logged("cannot read the targets") >= 1 })
+	assert.Nil(t, h.source("db1"))
+	assert.Zero(t, h.vmStart.Load())
 }

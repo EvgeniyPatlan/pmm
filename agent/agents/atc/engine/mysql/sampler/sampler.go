@@ -33,6 +33,9 @@ import (
 	"sync"
 
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/percona/pmm/agent/agents/atc/host"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
 // Sampler modes.
@@ -97,39 +100,49 @@ type Digest struct {
 	SecondsDelta         *float64
 }
 
-// Host holds host signals from /proc; a field is nil when unreadable, needing a second reading, or, for the worst
-// whole disk's time per completed write, when no disk completed a write in the interval.
-type Host struct {
-	CPUBusy, DiskBusy                               *float64
-	DiskWriteLatencyMs                              *float64
-	MemAvailableBytes, MemTotalBytes, SwapUsedBytes *float64
-}
-
 // Replication is the replica state; nil in a Sample when the server is not a replica.
 type Replication struct {
 	IORunning, SQLRunning string
 	LagSeconds            *float64
 }
 
-// Sample is what one tick measured; a field is nil when its group was not due, failed, or has no valid delta.
-type Sample struct {
-	Time            float64
-	Mode            string
-	Duration        float64
-	Errors          []string
-	Status          map[string]float64
-	Rates           map[string]*float64
-	Sessions        []Session
-	LockPairs       []LockPair
-	Blockers        []Blocker
-	P50, P99        *float64
-	Digests         []Digest
-	Host            *Host
-	Replication     *Replication
-	OwnDBDelta      *float64
-	UserDBDelta     *float64
-	FreeConnections *int
-	MaxConnections  int
+// Status is the MySQL readings of one tick; a field is nil when its group was not due, failed, or has no valid delta.
+type Status struct {
+	Status      map[string]float64
+	Rates       map[string]*float64
+	Sessions    []Session
+	LockPairs   []LockPair
+	Blockers    []Blocker
+	P50, P99    *float64
+	Digests     []Digest
+	Replication *Replication
+}
+
+// Size estimates the bytes the readings take in memory.
+func (st *Status) Size() int {
+	n := 48*(len(st.Status)+len(st.Rates)) + 32*len(st.LockPairs)
+	for _, x := range st.Sessions {
+		n += 96 + len(x.User) + len(x.Host) + len(x.Command) + len(x.State) + len(x.Digest) + len(x.DigestText)
+	}
+	for _, b := range st.Blockers {
+		n += 48 + len(b.Digest) + len(b.DigestText)
+	}
+	for _, d := range st.Digests {
+		n += 64 + len(d.Schema) + len(d.Digest) + len(d.Text)
+	}
+	return n
+}
+
+// Of returns the MySQL readings of s, or nil when it has none.
+func Of(s sample.Sample) *Status {
+	st, _ := s.DB.(*Status)
+	return st
+}
+
+// frame is a sample being filled in together with its MySQL readings.
+type frame struct {
+	sample.Sample
+	db Status
 }
 
 type timed[T any] struct {
@@ -139,9 +152,9 @@ type timed[T any] struct {
 
 // Sampler samples one MySQL service; it is safe for use from several goroutines.
 type Sampler struct {
-	dial     Dialer
-	clock    func() float64
-	procRoot string
+	dial  Dialer
+	clock func() float64
+	host  *host.Reader
 
 	mu          sync.Mutex
 	conn        Conn
@@ -160,7 +173,6 @@ type Sampler struct {
 	own, userS  float64
 	userEpoch   int
 	ownWindow   []timed[float64]
-	hostPrev    *hostReading
 	lastRun     map[string]float64
 	prevStatus  *timed[map[string]float64]
 	prevDigests map[[2]string][2]float64
@@ -171,7 +183,7 @@ type Sampler struct {
 
 // New returns a sampler that connects with dial, reads time from clock (seconds) and host signals under procRoot.
 func New(dial Dialer, clock func() float64, procRoot string) *Sampler {
-	s := &Sampler{dial: dial, clock: clock, procRoot: procRoot, backoff: backoffFirstS, mode: ModeNormal}
+	s := &Sampler{dial: dial, clock: clock, host: host.NewReader(procRoot), backoff: backoffFirstS, mode: ModeNormal}
 	s.resetState()
 	return s
 }
@@ -350,11 +362,11 @@ func (s *Sampler) due(name string, period, now float64) bool {
 }
 
 // Sample runs one tick at now (seconds); false when not due (late ticks are skipped) or MySQL is unreachable.
-func (s *Sampler) Sample(ctx context.Context, now float64) (Sample, bool) {
+func (s *Sampler) Sample(ctx context.Context, now float64) (sample.Sample, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.nextDue != nil && now < *s.nextDue-eps {
-		return Sample{}, false
+		return sample.Sample{}, false
 	}
 	if s.mode == ModeSlow && now >= s.slowUntil {
 		s.mode, s.slowReason, s.late = ModeNormal, "", 0
@@ -373,7 +385,7 @@ func (s *Sampler) Sample(ctx context.Context, now float64) (Sample, bool) {
 	}
 	s.nextDue = &due
 	if !s.ensureConnection(ctx) {
-		return Sample{}, false
+		return sample.Sample{}, false
 	}
 	return s.measure(ctx, now), true
 }
@@ -381,12 +393,12 @@ func (s *Sampler) Sample(ctx context.Context, now float64) (Sample, bool) {
 type step struct {
 	name   string
 	period float64
-	read   func(ctx context.Context, now float64, out *Sample) error
+	read   func(ctx context.Context, now float64, out *frame) error
 }
 
-func (s *Sampler) measure(ctx context.Context, now float64) Sample {
+func (s *Sampler) measure(ctx context.Context, now float64) sample.Sample {
 	t0 := s.clock()
-	out := Sample{Time: now, MaxConnections: s.maxConns}
+	out := &frame{Sample: sample.Sample{Time: now, MaxConnections: s.maxConns}}
 	steps := []step{
 		{"global_status", normalS, s.readStatus},
 		{"sessions", normalS, s.readSessions},
@@ -402,22 +414,23 @@ func (s *Sampler) measure(ctx context.Context, now float64) Sample {
 			continue
 		}
 		s.lastRun[st.name] = now
-		s.attempt(ctx, st.name, st.read, now, &out)
-		if st.name == "global_status" && out.Status["Innodb_row_lock_current_waits"] > 0 {
-			s.attempt(ctx, "lock_pairs", s.readLocks, now, &out)
-			if len(out.LockPairs) > 0 && s.due("blockers", every5S, now) {
+		s.attempt(ctx, st.name, st.read, now, out)
+		if st.name == "global_status" && out.db.Status["Innodb_row_lock_current_waits"] > 0 {
+			s.attempt(ctx, "lock_pairs", s.readLocks, now, out)
+			if len(out.db.LockPairs) > 0 && s.due("blockers", every5S, now) {
 				s.lastRun["blockers"] = now
-				s.attempt(ctx, "blockers", s.readBlockers, now, &out)
+				s.attempt(ctx, "blockers", s.readBlockers, now, out)
 			}
 		}
 	}
 	out.Duration = s.clock() - t0
 	s.updateMode(now, out.Duration)
 	out.Mode = s.mode
-	return out
+	out.DB = &out.db
+	return out.Sample
 }
 
-func (s *Sampler) attempt(ctx context.Context, name string, read func(context.Context, float64, *Sample) error, now float64, out *Sample) {
+func (s *Sampler) attempt(ctx context.Context, name string, read func(context.Context, float64, *frame) error, now float64, out *frame) {
 	err := read(ctx, now, out)
 	if err != nil {
 		out.Errors = append(out.Errors, name+": "+err.Error())
@@ -465,7 +478,7 @@ func (s *Sampler) ownOverLimit(now float64) bool {
 	return used != nil && *used/(now-base.t) > ownLimit
 }
 
-func (s *Sampler) readStatus(ctx context.Context, now float64, out *Sample) error {
+func (s *Sampler) readStatus(ctx context.Context, now float64, out *frame) error {
 	rows, err := s.q(ctx, "global_status")
 	if err != nil {
 		return err
@@ -490,11 +503,17 @@ func (s *Sampler) readStatus(ctx context.Context, now float64, out *Sample) erro
 			}
 		}
 	}
-	out.Status, out.Rates = status, rates
+	out.db.Status, out.db.Rates = status, rates
 	return nil
 }
 
-func (s *Sampler) readLocks(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readHost(_ context.Context, now float64, out *frame) error {
+	h, err := s.host.Read(now)
+	out.Host = h
+	return err
+}
+
+func (s *Sampler) readLocks(ctx context.Context, _ float64, out *frame) error {
 	rows, err := s.q(ctx, "data_lock_waits")
 	if err != nil {
 		return err
@@ -506,14 +525,14 @@ func (s *Sampler) readLocks(ctx context.Context, _ float64, out *Sample) error {
 			WaitingTrx: atoi(r["waiting_trx"]), BlockingTrx: atoi(r["blocking_trx"]),
 		})
 	}
-	out.LockPairs = pairs
+	out.db.LockPairs = pairs
 	return nil
 }
 
 // readBlockers reads the last statement of each blocking thread's open transaction and the transaction's age:
 // the newest one that takes row locks, else the newest. Without transaction events the thread's recent statements
 // are used. Control statements (BEGIN, SET, ...) are skipped.
-func (s *Sampler) readBlockers(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readBlockers(ctx context.Context, _ float64, out *frame) error {
 	byThread := make(map[int64]*Blocker)
 	var order []int64
 	get := func(thread int64) *Blocker {
@@ -558,14 +577,14 @@ func (s *Sampler) readBlockers(ctx context.Context, _ float64, out *Sample) erro
 			}
 		}
 	}
-	out.Blockers = make([]Blocker, 0, len(order))
+	out.db.Blockers = make([]Blocker, 0, len(order))
 	for _, thread := range order[:min(len(order), maxBlockers)] {
-		out.Blockers = append(out.Blockers, *byThread[thread])
+		out.db.Blockers = append(out.db.Blockers, *byThread[thread])
 	}
 	return errors.Join(histErr, ageErr)
 }
 
-func (s *Sampler) readSessions(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readSessions(ctx context.Context, _ float64, out *frame) error {
 	rows, err := s.q(ctx, "sessions")
 	if err != nil {
 		return err
@@ -577,11 +596,11 @@ func (s *Sampler) readSessions(ctx context.Context, _ float64, out *Sample) erro
 			TimeS: atoi(r["time"]), Digest: r["digest"], DigestText: r["digest_text"],
 		})
 	}
-	out.Sessions = sessions
+	out.db.Sessions = sessions
 	return nil
 }
 
-func (s *Sampler) readHistogram(ctx context.Context, now float64, out *Sample) error {
+func (s *Sampler) readHistogram(ctx context.Context, now float64, out *frame) error {
 	rows, err := s.q(ctx, "histogram")
 	if err != nil {
 		return err
@@ -601,11 +620,11 @@ func (s *Sampler) readHistogram(ctx context.Context, now float64, out *Sample) e
 	if base == nil {
 		return nil
 	}
-	out.P50, out.P99 = histogramQuantile(0.5, base, snap), histogramQuantile(0.99, base, snap)
+	out.db.P50, out.db.P99 = histogramQuantile(0.5, base, snap), histogramQuantile(0.99, base, snap)
 	return nil
 }
 
-func (s *Sampler) readDigests(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readDigests(ctx context.Context, _ float64, out *frame) error {
 	rows, err := s.q(ctx, "digests")
 	if err != nil {
 		return err
@@ -632,11 +651,11 @@ func (s *Sampler) readDigests(ctx context.Context, _ float64, out *Sample) error
 		}
 		digests = append(digests, d)
 	}
-	out.Digests = digests
+	out.db.Digests = digests
 	return nil
 }
 
-func (s *Sampler) readDBTime(ctx context.Context, now float64, out *Sample) error {
+func (s *Sampler) readDBTime(ctx context.Context, now float64, out *frame) error {
 	rows, err := s.q(ctx, "own_time", s.threadID)
 	if err != nil {
 		return err
@@ -666,7 +685,7 @@ func (s *Sampler) readDBTime(ctx context.Context, now float64, out *Sample) erro
 	return nil
 }
 
-func (s *Sampler) readHeadroom(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readHeadroom(ctx context.Context, _ float64, out *frame) error {
 	s.free = nil
 	used, err := s.inUse(ctx)
 	if err != nil {
@@ -678,7 +697,7 @@ func (s *Sampler) readHeadroom(ctx context.Context, _ float64, out *Sample) erro
 	return nil
 }
 
-func (s *Sampler) readReplication(ctx context.Context, _ float64, out *Sample) error {
+func (s *Sampler) readReplication(ctx context.Context, _ float64, out *frame) error {
 	rows, err := s.q(ctx, "replication")
 	if err != nil {
 		return err
@@ -693,7 +712,7 @@ func (s *Sampler) readReplication(ctx context.Context, _ float64, out *Sample) e
 		v := atof(lag)
 		rep.LagSeconds = &v
 	}
-	out.Replication = rep
+	out.db.Replication = rep
 	return nil
 }
 

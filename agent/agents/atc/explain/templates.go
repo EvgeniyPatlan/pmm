@@ -31,3 +31,8 @@ var suggestions = map[Cause]string{
 	MemoryPressure: "The host ran low on available memory. Check the buffer pool size and other " +
 		"processes on the host.",
 }
+
+// Suggestion is the fixed suggestion text for a cause; empty for a cause with none.
+func Suggestion(c Cause) string {
+	return suggestions[c]
+}

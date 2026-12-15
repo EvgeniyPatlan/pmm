@@ -22,7 +22,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/detect"
+	"github.com/percona/pmm/agent/agents/atc/engine"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
+	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -45,11 +50,19 @@ func newStepper(t *testing.T, mode string, p pattern) *stepper {
 	m := newManager(h.cfg, h.in, h.l, h.d)
 	require.NoError(t, m.ensureHost(t.Context()))
 	t.Cleanup(m.shutdown)
-	targets, err := h.d.targets("db1")
+	targets, err := h.d.engines[0].Targets("db1")
 	require.NoError(t, err)
 	st.m, st.src = m, newSource(p)
-	st.s = m.newService(targets[0], st.src)
+	st.s, err = m.newService(targets[0], h.d.engines[0], st.src)
+	require.NoError(t, err)
+	st.setService(t)
 	return st
+}
+
+// setService gives db1's series their engine, signals and identity, as the manager does when it starts a service.
+func (st *stepper) setService(t *testing.T) {
+	t.Helper()
+	require.NoError(t, st.m.metrics.SetService("db1", st.s.eng.Name(), st.s.eng.Signals(), map[string]string{"service_name": "db1"}))
 }
 
 func (st *stepper) at(t *testing.T, sec int) {
@@ -84,10 +97,10 @@ func TestRulesModeBursts(t *testing.T) {
 }
 
 func TestBurstStopsAtFiveMinutes(t *testing.T) {
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		return s
 	})
@@ -107,11 +120,11 @@ func TestBurstStopsAtFiveMinutes(t *testing.T) {
 }
 
 func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
-	st := newStepper(t, config.ATCModeShadow, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeShadow, func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_300 {
-			s.Status["Threads_running"] = 10.5
-			s.Status["Innodb_row_lock_current_waits"] = 0.9
+			my(&s).Status["Threads_running"] = 10.5
+			my(&s).Status["Innodb_row_lock_current_waits"] = 0.9
 		}
 		return s
 	})
@@ -179,7 +192,7 @@ func TestBurstStopsWhenVmagentMemoryIsUnreadable(t *testing.T) {
 
 func TestExitEndsOpenCapture(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, locks(1_800_000_100, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	sec := st.startBurst(t)
 	st.at(t, sec)
 	st.s.exit()
@@ -194,15 +207,17 @@ const blockerDigest = "6d0f8f0c3f2a6c4c1f0b7a1e2d3c4b5a6d0f8f0c3f2a6c4c1f0b7a1e2
 
 func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 	pile := locks(1_800_000_100, 1e12)
-	st := newStepper(t, config.ATCModeRules, func(t float64) sampler.Sample {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := pile(t)
-		if len(s.LockPairs) > 0 {
-			s.Sessions = []sampler.Session{{ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
-				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"}}
+		if len(my(&s).LockPairs) > 0 {
+			my(&s).Sessions = []sampler.Session{{
+				ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?",
+			}}
 		}
 		return s
 	})
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.startBurst(t)
 	queries := gathered(t, st.m.metrics, "atc_incident_query_seconds")
 	require.NotEmpty(t, queries)
@@ -217,4 +232,41 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 			assert.NotContains(t, l.GetValue(), "10.9.9.9")
 		}
 	}
+}
+
+// shortEngine is an engine whose signal list disagrees with its detector and classifier.
+type shortEngine struct {
+	engine.Engine
+	signals []string
+	weights int
+}
+
+func (e shortEngine) Signals() []string {
+	return e.signals
+}
+
+func (e shortEngine) Classifier() detect.Classifier {
+	c := e.Engine.Classifier()
+	c.W = c.W[:e.weights]
+	return c
+}
+
+func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	m := newManager(h.cfg, h.in, h.l, h.d)
+	base := mysql.New()
+	target := scrape.Target{ServiceName: "db1"}
+	n := len(base.Signals())
+	full := len(base.Classifier().W)
+
+	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1], weights: full}, newSource(calm))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "thresholds")
+
+	_, err = m.newService(target, shortEngine{Engine: base, signals: base.Signals(), weights: full - 1}, newSource(calm))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "classifier weights")
+
+	_, err = m.newService(target, base, newSource(calm))
+	require.NoError(t, err)
 }

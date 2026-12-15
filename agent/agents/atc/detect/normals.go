@@ -12,23 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package detect turns samples into captures: normals, features, the round-3 rules, the shadow classifier and the
-// incident type (spec 7.5). Normals, features, rules and classifier are ports of pmm-capture-lab nvr/features.py
-// and nvr/policies.py, checked against golden vectors from that code.
+// Package detect is the engine-neutral part of turning samples into captures (spec 7.5): normals, features, ratio
+// rules, the shadow classifier, the disk write latency, capture tracking and retyping. Normals, features, ratio
+// rules and classifier are ports of pmm-capture-lab nvr/features.py and nvr/policies.py.
 package detect
 
 import (
 	"slices"
-
-	"github.com/percona/pmm/agent/agents/atc/sampler"
 )
-
-// Signals are the per-service inputs, in the order the classifier weights use.
-var Signals = [11]string{
-	"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
-	"Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
-	"Aborted_connects", "p99_ms",
-}
 
 const (
 	normalWindowS    = 600.0
@@ -39,45 +30,19 @@ const (
 	captureStateCapS = 600.0
 )
 
-var gauges = []string{"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
-
-// Values reads the signals from a sample; all are nil when the global status was not read.
-func Values(s sampler.Sample) [len(Signals)]*float64 {
-	var out [len(Signals)]*float64
-	if s.Status == nil {
-		return out
-	}
-	for i, name := range Signals {
-		switch {
-		case name == "p99_ms":
-			if s.P99 != nil {
-				out[i] = new(*s.P99 * 1000)
-			}
-		case slices.Contains(gauges, name):
-			v, ok := s.Status[name]
-			if ok {
-				out[i] = new(v)
-			}
-		default:
-			out[i] = s.Rates[name]
-		}
-	}
-	return out
-}
-
 type point struct{ t, v float64 }
 
 // Normals keeps each signal's trailing 10-minute median, recomputed every 10 s.
 type Normals struct {
-	hist   [len(Signals)][]point
-	normal [len(Signals)]*float64
+	hist   [][]point
+	normal []*float64
 	at     *float64
 	first  *float64
 }
 
-// NewNormals returns empty normals.
-func NewNormals() *Normals {
-	return &Normals{}
+// NewNormals returns empty normals for n signals.
+func NewNormals(n int) *Normals {
+	return &Normals{hist: make([][]point, n), normal: make([]*float64, n)}
 }
 
 // Warm reports whether the normals have seen 10 minutes since the first value.
@@ -86,13 +51,13 @@ func (n *Normals) Warm(t float64) bool {
 }
 
 // Ratios returns (value + 1) / (normal + 1) per signal; 1 when the value or the normal is missing.
-func (n *Normals) Ratios(t float64, values [len(Signals)]*float64) [len(Signals)]float64 {
+func (n *Normals) Ratios(t float64, values []*float64) []float64 {
 	return n.RatiosShown(t, values, values)
 }
 
 // RatiosShown is Ratios for the shown values, while only values enter the normals:
 // a value shown again in later seconds (a carried p99) counts once in its normal.
-func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [len(Signals)]float64 {
+func (n *Normals) RatiosShown(t float64, values, shown []*float64) []float64 {
 	if n.first == nil {
 		n.first = new(t)
 	}
@@ -108,7 +73,7 @@ func (n *Normals) RatiosShown(t float64, values, shown [len(Signals)]*float64) [
 			n.normal[i] = new(*v)
 		}
 	}
-	var out [len(Signals)]float64
+	out := make([]float64, len(shown))
 	for i, v := range shown {
 		out[i] = 1
 		if v != nil && n.normal[i] != nil {

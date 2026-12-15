@@ -15,37 +15,38 @@
 package detect
 
 import (
-	_ "embed"
 	"encoding/json"
+	"fmt"
 	"math"
 )
 
-//go:embed classifier_round3.json
-var classifierRound3 []byte
-
-// Classifier is the round-3 logistic classifier; it runs in shadow and never starts a capture.
+// Classifier is a logistic classifier over ratio and feature columns; it runs in shadow and never starts a capture.
 type Classifier struct {
-	W      [15]float64 `json:"w"`
-	B      float64     `json:"b"`
-	Cut    float64     `json:"cut"`
-	Source string      `json:"source"`
+	W      []float64 `json:"w"`
+	B      float64   `json:"b"`
+	Cut    float64   `json:"cut"`
+	Source string    `json:"source"`
 }
 
-// Round3Classifier returns the frozen round-3 weights.
-func Round3Classifier() Classifier {
+// LoadClassifier parses weights for n signals; the weights are n ratio columns and four feature columns.
+func LoadClassifier(data []byte, n int) (Classifier, error) {
 	var c Classifier
-	err := json.Unmarshal(classifierRound3, &c)
+	err := json.Unmarshal(data, &c)
 	if err != nil {
-		panic("embedded classifier: " + err.Error())
+		return Classifier{}, fmt.Errorf("classifier weights: %w", err)
 	}
-	return c
+	if len(c.W) != n+4 {
+		return Classifier{}, fmt.Errorf("classifier has %d weights, want %d for %d signals", len(c.W), n+4, n)
+	}
+	return c, nil
 }
 
 // Score is the classifier's probability that a capture should start.
-func (c Classifier) Score(x [15]float64) float64 {
+func (c Classifier) Score(x []float64) float64 {
+	n := len(c.W) - 4
 	z := c.B
 	for i, v := range x {
-		if i < len(Signals) {
+		if i < n {
 			v = math.Max(-5, math.Min(5, math.Log(math.Max(v, 1e-3))))
 		}
 		z += v * c.W[i]
@@ -54,6 +55,6 @@ func (c Classifier) Score(x [15]float64) float64 {
 }
 
 // Fires reports whether the score is above the cut.
-func (c Classifier) Fires(x [15]float64) bool {
+func (c Classifier) Fires(x []float64) bool {
 	return c.Score(x) > c.Cut
 }

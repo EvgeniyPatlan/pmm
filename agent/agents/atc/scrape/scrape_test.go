@@ -17,13 +17,20 @@ package scrape
 import (
 	"os"
 	"regexp"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+)
+
+// lockCollectors and allowedCollectors are a burst's collectors as the MySQL engine sets them for a lock incident.
+var (
+	lockCollectors    = []string{"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits"}
+	allowedCollectors = []string{
+		"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits",
+		"perf_schema.file_events", "perf_schema.eventsstatements", "slave_status", "perf_schema.memory_events",
+	}
 )
 
 func fixture(t *testing.T) string {
@@ -33,12 +40,19 @@ func fixture(t *testing.T) string {
 	return string(b)
 }
 
-func target(t *testing.T) Target {
-	t.Helper()
-	ts, err := MySQLTargets(fixture(t))
-	require.NoError(t, err)
-	require.Len(t, ts, 1)
-	return ts[0]
+func target() Target {
+	return Target{
+		AgentID: "00000000-0000-4000-8000-000000000003", ServiceName: "lab-mysql", Address: "127.0.0.1:42002",
+		Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "REDACTED-TEST-PASSWORD",
+		Labels: map[string]string{
+			"agent_id": "00000000-0000-4000-8000-000000000003", "agent_type": "mysqld_exporter",
+			"node_name": "lab-client", "service_name": "lab-mysql",
+		},
+	}
+}
+
+func lockJob(x Target) *Job {
+	return &Job{Target: x, Kind: Locks, Collectors: lockCollectors, IntervalS: 2, Allowed: allowedCollectors}
 }
 
 type rendered struct {
@@ -60,34 +74,6 @@ func render(t *testing.T, job *Job) map[string]any {
 	return nil
 }
 
-func TestOneTargetPerMySQLService(t *testing.T) {
-	ts, err := MySQLTargets(fixture(t))
-	require.NoError(t, err)
-	names := make([]string, 0, len(ts))
-	for _, x := range ts {
-		names = append(names, x.ServiceName)
-	}
-	assert.Equal(t, []string{"lab-mysql"}, names)
-}
-
-func TestTargetCarriesAddressAuthAndIdentity(t *testing.T) {
-	x := target(t)
-	assert.Equal(t, "127.0.0.1:42002", x.Address)
-	assert.Equal(t, "http", x.Scheme)
-	assert.Equal(t, "/metrics", x.MetricsPath)
-	assert.Equal(t, "pmm", x.Username)
-	assert.NotEmpty(t, x.Password)
-	assert.Equal(t, "mysqld_exporter", x.Labels["agent_type"])
-	assert.Contains(t, x.Labels, "service_name")
-	assert.Contains(t, x.Labels, "node_name")
-}
-
-func TestTargetsKeyedByAgentID(t *testing.T) {
-	x := target(t)
-	assert.Equal(t, x.Labels["agent_id"], x.AgentID)
-	assert.Equal(t, "00000000-0000-4000-8000-000000000003", x.AgentID)
-}
-
 func TestFixtureHoldsNoRealSecret(t *testing.T) {
 	text := fixture(t)
 	uuid := regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
@@ -103,21 +89,8 @@ func TestFixtureHoldsNoRealSecret(t *testing.T) {
 	}
 }
 
-func TestMalformedMySQLTargetNamesTheJob(t *testing.T) {
-	text := fixture(t)
-	noPassword := strings.Replace(text, "password: REDACTED-TEST-PASSWORD", "password: \"\"", 1)
-	_, err := MySQLTargets(noPassword)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "mysqld_exporter_00000000-0000-4000-8000-000000000003_hr")
-
-	noName := strings.Replace(text, "service_name: lab-mysql", "service_x: lab-mysql", 1)
-	_, err = MySQLTargets(noName)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "mysqld_exporter_00000000-0000-4000-8000-000000000003_hr")
-}
-
 func TestBurstJobKeepsIdentityAndChangesJob(t *testing.T) {
-	job := render(t, &Job{Target: target(t), Kind: Locks})
+	job := render(t, lockJob(target()))
 	assert.Equal(t, "2s", job["scrape_interval"])
 	assert.Equal(t, true, job["no_stale_markers"])
 	collect := job["params"].(map[string]any)["collect[]"].([]any)
@@ -127,8 +100,8 @@ func TestBurstJobKeepsIdentityAndChangesJob(t *testing.T) {
 }
 
 func TestBurstJobCarriesAuthAndTarget(t *testing.T) {
-	x := target(t)
-	job := render(t, &Job{Target: x, Kind: Locks})
+	x := target()
+	job := render(t, lockJob(x))
 	assert.Equal(t, map[string]any{"username": x.Username, "password": x.Password}, job["basic_auth"])
 	assert.Equal(t, []any{x.Address}, job["static_configs"].([]any)[0].(map[string]any)["targets"])
 	assert.Equal(t, "/metrics", job["metrics_path"])
@@ -136,62 +109,44 @@ func TestBurstJobCarriesAuthAndTarget(t *testing.T) {
 }
 
 func TestHTTPSTargetSetsTLS(t *testing.T) {
-	x := target(t)
+	x := target()
 	x.Scheme = "https"
-	job := render(t, &Job{Target: x, Kind: Locks})
+	job := render(t, lockJob(x))
 	assert.Equal(t, "https", job["scheme"])
 	assert.Equal(t, map[string]any{"insecure_skip_verify": true}, job["tls_config"])
 }
 
-func TestCollectorTableMatchesSpec(t *testing.T) {
-	assert.Equal(t, []string{"global_status", "info_schema.processlist", "engine_innodb_status", "perf_schema.eventswaits"}, Collectors[Locks])
-	kinds := []Kind{Locks, Connections, Disk, QueryPlan, Replication, Memory, Unknown}
-	assert.Len(t, Collectors, len(kinds))
-	for _, k := range kinds {
-		require.Contains(t, Collectors, k)
-		assert.Equal(t, "global_status", Collectors[k][0])
-		for _, c := range Collectors[k] {
-			assert.False(t, strings.HasPrefix(c, "custom_query"))
-		}
-	}
-	assert.Equal(t, map[Kind]int{Locks: 2, Connections: 2, Disk: 2, QueryPlan: 10, Replication: 2, Memory: 10, Unknown: 5}, IntervalS)
-}
-
-func TestEveryCollectorIsEnabledInTheRealConfig(t *testing.T) {
-	var cfg rendered
-	require.NoError(t, yaml.Unmarshal([]byte(fixture(t)), &cfg))
-	var enabled []string
-	for _, j := range cfg.ScrapeConfigs {
-		if !strings.HasPrefix(j["job_name"].(string), "mysqld_exporter") {
-			continue
-		}
-		for _, c := range j["params"].(map[string]any)["collect[]"].([]any) {
-			enabled = append(enabled, c.(string))
-		}
-	}
-	for _, cs := range Collectors {
-		for _, c := range cs {
-			assert.True(t, slices.Contains(enabled, c), c)
-		}
-	}
-}
-
 func TestUnsafeCollectorsRejected(t *testing.T) {
 	for _, bad := range [][]string{
-		{}, {"custom_query.hr"}, {"processlist"}, {"global_status", "nonsense"},
-		{"global_status", "info_schema.tables"}, {"info_schema.processlist"}, {"global_status", "custom_query.hr"},
+		{},
+		{"custom_query.hr"},
+		{"processlist"},
+		{"global_status", "nonsense"},
+		{"global_status", "info_schema.tables"},
+		{"info_schema.processlist"},
+		{"global_status", "custom_query.hr"},
 	} {
-		assert.Error(t, check(bad, 2), "%v", bad)
+		assert.Error(t, check(bad, 2, allowedCollectors), "%v", bad)
 	}
+	assert.Error(t, check(lockCollectors, 2, nil), "an engine with no allowed collectors")
+	assert.NoError(t, check(lockCollectors, 2, allowedCollectors))
 }
 
 func TestIntervalBelowTwoSecondsRejected(t *testing.T) {
-	assert.Error(t, check(Collectors[Locks], 1))
+	assert.Error(t, check(lockCollectors, 1, allowedCollectors))
 }
 
-func TestRenderRejectsUnknownKind(t *testing.T) {
-	_, err := RenderConfig(&Job{Target: target(t), Kind: "custom"}, SelfJob{Address: "127.0.0.1:1"})
+func TestRenderRejectsJobWithoutCollectors(t *testing.T) {
+	_, err := RenderConfig(&Job{Target: target(), Kind: "custom", IntervalS: 2, Allowed: allowedCollectors}, SelfJob{Address: "127.0.0.1:1"})
 	assert.Error(t, err)
+}
+
+func TestRenderChecksTheJobAgainstItsAllowedCollectors(t *testing.T) {
+	job := lockJob(target())
+	job.Allowed = []string{"global_status", "info_schema.processlist"}
+	_, err := RenderConfig(job, SelfJob{Address: "127.0.0.1:1"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "engine_innodb_status")
 }
 
 func TestRelabelRenamesBurstAndAgentSeries(t *testing.T) {

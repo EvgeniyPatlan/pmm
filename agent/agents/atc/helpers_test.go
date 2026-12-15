@@ -31,8 +31,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/burst"
+	"github.com/percona/pmm/agent/agents/atc/engine"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/agents/supervisor"
 	"github.com/percona/pmm/agent/config"
@@ -73,15 +76,26 @@ func (f *fakeInputs) reservedCount() int {
 	return len(f.reserved)
 }
 
-// pattern returns the sample a fake service sees at unix second t.
-type pattern func(t float64) sampler.Sample
+func my(s *sample.Sample) *sampler.Status {
+	st := sampler.Of(*s)
+	if st == nil {
+		st = &sampler.Status{}
+		s.DB = st
+	}
+	return st
+}
 
-func calm(t float64) sampler.Sample {
-	return sampler.Sample{
-		Time:            t,
-		Mode:            sampler.ModeNormal,
-		Status:          map[string]float64{"Threads_running": 2, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
-		Rates:           map[string]*float64{"Questions": new(500.0)},
+// pattern returns the sample a fake service sees at unix second t.
+type pattern func(t float64) sample.Sample
+
+func calm(t float64) sample.Sample {
+	return sample.Sample{
+		Time: t,
+		Mode: sampler.ModeNormal,
+		DB: &sampler.Status{
+			Status: map[string]float64{"Threads_running": 2, "Threads_connected": 20, "Innodb_row_lock_current_waits": 0},
+			Rates:  map[string]*float64{"Questions": new(500.0)},
+		},
 		MaxConnections:  151,
 		FreeConnections: new(10),
 	}
@@ -89,12 +103,12 @@ func calm(t float64) sampler.Sample {
 
 // locks is calm before from and after to, and a lock pile-up between.
 func locks(from, to float64) pattern {
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= from && t < to {
-			s.Status["Threads_running"] = 30
-			s.Status["Innodb_row_lock_current_waits"] = 40
-			s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+			my(&s).Status["Threads_running"] = 30
+			my(&s).Status["Innodb_row_lock_current_waits"] = 40
+			my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 		}
 		return s
 	}
@@ -116,13 +130,13 @@ func newSource(p pattern) *fakeSource {
 	return s
 }
 
-func (s *fakeSource) Sample(_ context.Context, now float64) (sampler.Sample, bool) {
+func (s *fakeSource) Sample(_ context.Context, now float64) (sample.Sample, bool) {
 	s.calls.Add(1)
 	if s.panics.Load() {
 		panic("injected")
 	}
 	if s.missing.Load() || s.down.Load() {
-		return sampler.Sample{}, false
+		return sample.Sample{}, false
 	}
 	return (*s.p.Load())(now), true
 }
@@ -166,6 +180,12 @@ func (b *fakeBurst) last() string {
 		return ""
 	}
 	return b.configs[len(b.configs)-1]
+}
+
+func (b *fakeBurst) applied() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.configs)
 }
 
 func (b *fakeBurst) Scrapes() ([]burst.ScrapeState, error) { return nil, nil }
@@ -233,13 +253,7 @@ func newHarness(t *testing.T, mode string) *harness {
 	start := time.Unix(1_800_000_000, 0)
 	began := time.Now()
 	h.d = deps{
-		newSource: func(myCnf string) (source, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			s := newSource(h.pattern)
-			h.sources[myCnf] = s
-			return s, nil
-		},
+		engines: []engine.Engine{testEngine{Engine: mysql.New(), h: h}},
 		startBurst: func(context.Context, burst.Params) (burstRunner, error) {
 			h.vmStart.Add(1)
 			h.vm.restart()
@@ -249,20 +263,45 @@ func newHarness(t *testing.T, mode string) *harness {
 			<-ctx.Done()
 			return nil
 		},
-		targets: func(text string) ([]scrape.Target, error) {
-			var out []scrape.Target
-			for _, name := range strings.Fields(text) {
-				out = append(out, scrape.Target{AgentID: "agent-" + name, ServiceName: name, Address: "127.0.0.1:42002",
-					Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": name}})
-			}
-			return out, nil
-		},
 		clock:    func() time.Time { return start.Add(time.Since(began) * 100) },
 		tick:     10 * time.Millisecond,
 		cpuShare: func() float64 { return 0.001 },
 	}
 	h.d.onManager = func(m *manager) { h.mgr.Store(m) }
 	return h
+}
+
+// testEngine is the MySQL engine with one target per service name in the scrape config and fake sources.
+type testEngine struct {
+	engine.Engine
+	h *harness
+}
+
+func (testEngine) Targets(text string) ([]scrape.Target, error) {
+	var out []scrape.Target
+	for _, name := range strings.Fields(text) {
+		out = append(out, scrape.Target{
+			AgentID: "agent-" + name, ServiceName: name, Address: "127.0.0.1:42002",
+			Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": name},
+		})
+	}
+	return out, nil
+}
+
+func (e testEngine) NewSource(cred string) (engine.Source, error) {
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	s := newSource(e.h.pattern)
+	e.h.sources[cred] = s
+	return s, nil
+}
+
+// burstJobFor is the burst job the service code builds for target and kind under eng.
+func burstJobFor(t *testing.T, eng engine.Engine, target scrape.Target, kind scrape.Kind) *scrape.Job {
+	t.Helper()
+	collectors, intervalS, ok := eng.Burst(kind)
+	require.True(t, ok)
+	return &scrape.Job{Target: target, Kind: kind, Collectors: collectors, IntervalS: intervalS, Allowed: allowedCollectors(eng)}
 }
 
 func (h *harness) source(name string) *fakeSource {

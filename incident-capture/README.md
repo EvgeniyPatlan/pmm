@@ -23,7 +23,7 @@ Demo video (4:53): see the `incident-capture-demo` release of this fork, or buil
 
 | Path | What it is |
 |---|---|
-| `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (sampler, rules, classifier, guards, burst, explain, metrics) |
+| `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (engine-neutral core: detect, classifier, guards, burst, metrics; MySQL adapter with sampler, my.cnf reader, rules, gates and explain under `engine/mysql/`) |
 | `../agent/agents/atc/dashboards/` | The three Grafana dashboards and their import script |
 | `build.sh` | Builds and tests pmm-agent in a Go container (no local Go needed), downloads the prebuilt one, packages a release |
 | `INSTALL.md` | Installing on your own PMM 3.11 client host or pmm-client container |
@@ -31,7 +31,7 @@ Demo video (4:53): see the `incident-capture-demo` release of this fork, or buil
 | `spike/`, `tests/` | Lab tooling (Python) and its tests |
 | `nvr/`, `lab/nvr.sh` | How the models were trained and compared with rules (perceptron and a DQN network ensemble) |
 | `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass) and `NET-VS-RULES.md` (rules vs network vs classifier) |
-| `docs/` | Design (`design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
+| `docs/` | Design (`design.md`), multi-engine design (`multi-engine-design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
 | `video/` | Sources of the demo video (scenes, recorded footage, build scripts) |
 
 ## Two ways to try it

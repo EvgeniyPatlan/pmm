@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -29,12 +29,12 @@ import (
 // disk writes from 0.5 ms to 5 ms for two minutes from diskFrom, read every 5 s; disk busy stays at 0.85.
 func slowDisk(p99From, diskFrom float64) pattern {
 	slow := slowCommits(p99From)
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := slow(t)
 		if int64(t)%5 != 0 {
 			return s
 		}
-		s.Host = &sampler.Host{DiskBusy: new(0.85), DiskWriteLatencyMs: new(0.5)}
+		s.Host = &sample.Host{DiskBusy: new(0.85), DiskWriteLatencyMs: new(0.5)}
 		if t >= diskFrom && t < diskFrom+120 {
 			s.Host.DiskWriteLatencyMs = new(5.0)
 		}
@@ -57,7 +57,7 @@ func diskWriteSignal(t *testing.T, st *stepper, name string) float64 {
 
 func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1_800_000_100))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	info := st.info(t)
 	require.Len(t, info, 1)
@@ -73,7 +73,7 @@ func TestSlowDiskWritesOpenDiskIncident(t *testing.T) {
 
 func TestUnknownIncidentTypedDiskWhenWritesSlowDown(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1_800_000_140))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 140)
 	require.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t))
 	assert.False(t, st.bursting())
@@ -89,7 +89,7 @@ func TestUnknownIncidentTypedDiskWhenWritesSlowDown(t *testing.T) {
 
 func TestFastDiskWritesLeaveTheIncidentUnknown(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, slowDisk(1_800_000_100, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	assert.True(t, st.opens(t, 0, 200))
 	assert.Equal(t, map[string][2]string{"db1-1800000109": {"unknown", "unclear"}}, st.info(t),
 		"disk busy at 0.85 and writes at their normal explain nothing")

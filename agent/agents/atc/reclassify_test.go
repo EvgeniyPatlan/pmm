@@ -22,22 +22,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
-	"github.com/percona/pmm/agent/agents/atc/sampler"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/engine/mysql/sampler"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 	"github.com/percona/pmm/agent/config"
 )
 
 // stormThenLocks is a connection storm from 100 s on, with a lock storm (59 blocked sessions) between from and to.
 func stormThenLocks(from, to float64) pattern {
-	return func(t float64) sampler.Sample {
+	return func(t float64) sample.Sample {
 		s := calm(t)
 		if t >= 1_800_000_100 {
-			s.Status["Threads_connected"] = 130
+			my(&s).Status["Threads_connected"] = 130
 		}
 		if t >= from && t < to {
-			s.Status["Threads_running"] = 60
-			s.Status["Innodb_row_lock_current_waits"] = 59
-			s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+			my(&s).Status["Threads_running"] = 60
+			my(&s).Status["Innodb_row_lock_current_waits"] = 59
+			my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 		}
 		return s
 	}
@@ -74,7 +76,7 @@ func activeTypes(t *testing.T, st *stepper) map[string]float64 {
 
 func TestLockStormDuringConnectionIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
@@ -106,7 +108,7 @@ func TestLockStormDuringConnectionIncident(t *testing.T) {
 
 func TestLockStormAfterBurstIsSpent(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_450, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 500)
 	types, _ := st.incidents(t)
 	assert.Len(t, types, 2)
@@ -122,7 +124,7 @@ func TestSameTypeKeepsOneIncident(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := newStepper(t, config.ATCModeRules, p)
-			st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+			st.setService(t)
 			st.run(t, 0, 600)
 			types, _ := st.incidents(t)
 			assert.Len(t, types, 1)
@@ -132,7 +134,7 @@ func TestSameTypeKeepsOneIncident(t *testing.T) {
 
 func TestBriefLockBlipKeepsIncident(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1_800_000_285))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 400)
 	types, ended := st.incidents(t)
 	require.Len(t, types, 1)
@@ -143,21 +145,21 @@ func TestBriefLockBlipKeepsIncident(t *testing.T) {
 }
 
 // rampThenLocks is many threads running from 100 s on, which has no type, with a lock pile-up from 130 s on.
-func rampThenLocks(t float64) sampler.Sample {
+func rampThenLocks(t float64) sample.Sample {
 	s := calm(t)
 	if t >= 1_800_000_100 {
-		s.Status["Threads_running"] = 60
+		my(&s).Status["Threads_running"] = 60
 	}
 	if t >= 1_800_000_130 {
-		s.Status["Innodb_row_lock_current_waits"] = 59
-		s.LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
+		my(&s).Status["Innodb_row_lock_current_waits"] = 59
+		my(&s).LockPairs = []sampler.LockPair{{Waiting: 2, Blocking: 1}}
 	}
 	return s
 }
 
 func TestUnknownIncidentTakesItsType(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, rampThenLocks)
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 130)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
@@ -182,14 +184,14 @@ func TestUnknownIncidentTakesItsType(t *testing.T) {
 
 func TestHandoverKeepsAnotherServicesBurst(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, stormThenLocks(1_800_000_280, 1e12))
-	st.m.metrics.SetService("db1", map[string]string{"service_name": "db1"})
+	st.setService(t)
 	st.run(t, 0, 280+detect.RetypeConfirm-1)
 	types, _ := st.incidents(t)
 	require.Len(t, types, 1)
 	require.True(t, st.s.burstOn)
-	db2, err := st.h.d.targets("db2")
+	db2, err := st.h.d.engines[0].Targets("db2")
 	require.NoError(t, err)
-	require.NoError(t, st.m.setBurst("db2", &scrape.Job{Target: db2[0], Kind: scrape.Disk}))
+	require.NoError(t, st.m.setBurst("db2", burstJobFor(t, st.h.d.engines[0], db2[0], scrape.Disk)))
 	st.at(t, 280+detect.RetypeConfirm-1)
 	types, _ = st.incidents(t)
 	require.Len(t, types, 2, "the type changed this second")
@@ -208,22 +210,22 @@ func TestCaptureEndResetsRetyper(t *testing.T) {
 }
 
 // sparseP99 reports p99 every second for 40 s, then 100 ms only every 5 s until 90 s, then 10 ms at 100 s.
-func sparseP99(t float64) sampler.Sample {
+func sparseP99(t float64) sample.Sample {
 	s := calm(t)
 	sec := int(t - 1_800_000_000)
 	switch {
 	case sec < 40:
-		s.P99 = new(0.010)
+		my(&s).P99 = new(0.010)
 	case sec < 90 && sec%5 == 0:
-		s.P99 = new(0.100)
+		my(&s).P99 = new(0.100)
 	case sec == 100:
-		s.P99 = new(0.010)
+		my(&s).P99 = new(0.010)
 	}
 	return s
 }
 
 func TestCarriedP99StaysOutOfNormals(t *testing.T) {
-	p99 := slices.Index(detect.Signals[:], "p99_ms")
+	p99 := slices.Index(mysql.New().Signals(), "p99_ms")
 	st := newStepper(t, config.ATCModeRules, sparseP99)
 	st.run(t, 0, 43)
 	assert.Greater(t, st.s.view.Ratios[p99], 4.0, "the carried report still counts for the rules")
