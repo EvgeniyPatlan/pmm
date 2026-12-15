@@ -205,8 +205,10 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample {
 		s := pile(t)
 		if len(my(&s).LockPairs) > 0 {
-			my(&s).Sessions = []sampler.Session{{ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
-				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"}}
+			my(&s).Sessions = []sampler.Session{{
+				ID: 77, ThreadID: 1, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+				TimeS: 5, Digest: blockerDigest, DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?",
+			}}
 		}
 		return s
 	})

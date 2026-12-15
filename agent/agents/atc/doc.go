@@ -25,5 +25,5 @@
 // This package and detect, metrics and scrape are the engine-neutral core; everything specific to one database
 // lives in its adapter under engine/ (engine/mysql), behind the engine.Engine interface. Design:
 // incident-capture/docs/design.md at the root of this repository; the multi-engine design is
-// incident-capture-multi-engine-design.md in the Incident Capture specs.
+// incident-capture/docs/multi-engine-design.md.
 package atc

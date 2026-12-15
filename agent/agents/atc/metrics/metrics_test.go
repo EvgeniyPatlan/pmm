@@ -101,8 +101,10 @@ func setup(t *testing.T) (*Metrics, *time.Time) {
 	require.NoError(t, m.SetService("db1", "mysql", testSignals, map[string]string{"service_name": "db1", "node_name": "n1", "environment": "lab", "agent_type": "mysqld_exporter", "agent_id": "x"}))
 	m.Observe("db1", view())
 	m.IncidentStarted("db1", detect.Event{Kind: detect.EventStart, ID: "db1-1", At: now, Type: scrape.Locks},
-		explain.Explanation{Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
-			Queries: lockQueries()}, ratios(), 10)
+		explain.Explanation{
+			Cause: explain.LockContention, Confidence: explain.Clear, Digests: []string{digestA},
+			Queries: lockQueries(),
+		}, ratios(), 10)
 	return m, &now
 }
 
@@ -361,8 +363,10 @@ func TestOpenIncidentEvidenceSurvivesBusyServices(t *testing.T) {
 	for id := range ids {
 		perService[strings.Split(id, "-")[0]]++
 	}
-	assert.Equal(t, map[string]int{"db1": 1, "db2": maxEndedEvidencePerService, "db3": maxEndedEvidencePerService,
-		"db4": maxEndedEvidencePerService}, perService)
+	assert.Equal(t, map[string]int{
+		"db1": 1, "db2": maxEndedEvidencePerService, "db3": maxEndedEvidencePerService,
+		"db4": maxEndedEvidencePerService,
+	}, perService)
 	assert.Contains(t, ids, "db4-c9", "the newest ended incidents keep theirs")
 	assert.NotContains(t, ids, "db4-c5")
 }

@@ -280,8 +280,10 @@ type testEngine struct {
 func (testEngine) Targets(text string) ([]scrape.Target, error) {
 	var out []scrape.Target
 	for _, name := range strings.Fields(text) {
-		out = append(out, scrape.Target{AgentID: "agent-" + name, ServiceName: name, Address: "127.0.0.1:42002",
-			Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": name}})
+		out = append(out, scrape.Target{
+			AgentID: "agent-" + name, ServiceName: name, Address: "127.0.0.1:42002",
+			Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": name},
+		})
 	}
 	return out, nil
 }

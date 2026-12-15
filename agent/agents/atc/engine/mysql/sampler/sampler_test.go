@@ -655,8 +655,10 @@ func TestReplicationRow(t *testing.T) {
 
 func TestSessionsAndMissingHostSignals(t *testing.T) {
 	e := setup(t)
-	e.db.sessions = []Row{{"id": "9", "user": "app", "host": "10.0.0.1", "command": "Query", "state": "executing",
-		"time": "3", "digest": "d1", "digest_text": "SELECT ?"}}
+	e.db.sessions = []Row{{
+		"id": "9", "user": "app", "host": "10.0.0.1", "command": "Query", "state": "executing",
+		"time": "3", "digest": "d1", "digest_text": "SELECT ?",
+	}}
 	s := e.run(t, 1, 0)[0]
 	assert.Equal(t, []Session{{ID: 9, User: "app", Host: "10.0.0.1", Command: "Query", State: "executing", TimeS: 3, Digest: "d1", DigestText: "SELECT ?"}}, s.Sessions)
 	require.NotNil(t, s.Sample.Host)
@@ -711,8 +713,10 @@ func TestMonitoringAndControlDigestsLeftOut(t *testing.T) {
 
 func TestDigestQueryLeavesOutMonitoringInSQL(t *testing.T) {
 	q := queries["digests"]
-	for _, part := range []string{"NOT LIKE 'BEGIN%'", "NOT LIKE '%performance\\_schema%'", "NOT LIKE '%`mysql` .%'",
-		"SCHEMA_NAME NOT IN ('performance_schema','information_schema','mysql','sys')"} {
+	for _, part := range []string{
+		"NOT LIKE 'BEGIN%'", "NOT LIKE '%performance\\_schema%'", "NOT LIKE '%`mysql` .%'",
+		"SCHEMA_NAME NOT IN ('performance_schema','information_schema','mysql','sys')",
+	} {
 		assert.Contains(t, q, part, "the LIMIT is not spent on statements the sampler would drop")
 	}
 }

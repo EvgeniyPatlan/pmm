@@ -60,8 +60,10 @@ var floors = map[string]float64{"Threads_running": runningFloor, "Threads_connec
 var diskSigns = []string{"Threads_running", "p99_ms", "Innodb_row_lock_current_waits"}
 
 var ruleSigns = []detect.Sign{
-	{Index: signalIndex("Threads_running"), Limit: 4}, {Index: signalIndex("Innodb_row_lock_current_waits"), Limit: 2},
-	{Index: signalIndex("p99_ms"), Limit: 4}, {Index: signalIndex("Threads_connected"), Limit: 2},
+	{Index: signalIndex("Threads_running"), Limit: 4},
+	{Index: signalIndex("Innodb_row_lock_current_waits"), Limit: 2},
+	{Index: signalIndex("p99_ms"), Limit: 4},
+	{Index: signalIndex("Threads_connected"), Limit: 2},
 	{Index: signalIndex("Aborted_connects"), Limit: 4},
 }
 

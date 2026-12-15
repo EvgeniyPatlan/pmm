@@ -64,8 +64,10 @@ func window(seconds int, edit func(i int, s *sample.Sample)) []sample.Sample {
 func locked(i int, s *sample.Sample) {
 	my(s).Status["Innodb_row_lock_current_waits"] = 40
 	my(s).Sessions = []sampler.Session{
-		{ID: 77, ThreadID: 1077, User: "app_secret_user", Host: "10.9.9.9", Command: "Query", State: "updating",
-			TimeS: int64(i), Digest: "d-upd", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?"},
+		{
+			ID: 77, ThreadID: 1077, User: "app_secret_user", Host: "10.9.9.9", Command: "Query", State: "updating",
+			TimeS: int64(i), Digest: "d-upd", DigestText: "UPDATE `t` SET `v` = ? WHERE `id` = ?",
+		},
 	}
 	for w := range 40 {
 		my(s).LockPairs = append(my(s).LockPairs, sampler.LockPair{Waiting: int64(2000 + w), Blocking: 1077})
@@ -107,8 +109,10 @@ func TestUnclearHasNoSuggestion(t *testing.T) {
 func TestDigestsCapped(t *testing.T) {
 	e := Explain(scrape.Unknown, window(5, func(i int, s *sample.Sample) {
 		for d := range 30 {
-			my(s).Digests = append(my(s).Digests, sampler.Digest{Schema: "db", Digest: fmt.Sprintf("d%02d", d),
-				Text: "SELECT ?", CountDelta: n(1), SecondsDelta: f(float64(d))})
+			my(s).Digests = append(my(s).Digests, sampler.Digest{
+				Schema: "db", Digest: fmt.Sprintf("d%02d", d),
+				Text: "SELECT ?", CountDelta: n(1), SecondsDelta: f(float64(d)),
+			})
 		}
 	}), explain.Baseline{})
 	require.Len(t, e.Digests, 10)
@@ -229,14 +233,22 @@ func TestExplainMemory(t *testing.T) {
 func lockedWithWaiters(i int, s *sample.Sample) {
 	locked(i, s)
 	my(s).Sessions = append(my(s).Sessions,
-		sampler.Session{ID: 90, ThreadID: 2000, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
-			TimeS: int64(i / 2), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)"},
-		sampler.Session{ID: 91, ThreadID: 2001, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
-			TimeS: int64(i), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)"},
-		sampler.Session{ID: 92, ThreadID: 2002, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
-			TimeS: 3, Digest: "d-del", DigestText: "DELETE FROM `t` WHERE `id` = ?"},
-		sampler.Session{ID: 93, ThreadID: 5000, User: "other", Host: "10.9.9.9", Command: "Query",
-			TimeS: 50, Digest: "d-other", DigestText: "SELECT ?"},
+		sampler.Session{
+			ID: 90, ThreadID: 2000, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: int64(i / 2), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)",
+		},
+		sampler.Session{
+			ID: 91, ThreadID: 2001, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: int64(i), Digest: "d-ins", DigestText: "INSERT INTO `t` VALUES (?)",
+		},
+		sampler.Session{
+			ID: 92, ThreadID: 2002, User: "app_secret_user", Host: "10.9.9.9", Command: "Query",
+			TimeS: 3, Digest: "d-del", DigestText: "DELETE FROM `t` WHERE `id` = ?",
+		},
+		sampler.Session{
+			ID: 93, ThreadID: 5000, User: "other", Host: "10.9.9.9", Command: "Query",
+			TimeS: 50, Digest: "d-other", DigestText: "SELECT ?",
+		},
 	)
 	my(s).Digests = []sampler.Digest{
 		{Digest: "d-upd", Text: "UPDATE `t` SET `v` = ? WHERE `id` = ?", CountDelta: n(1), SecondsDelta: f(2)},
@@ -318,12 +330,16 @@ func TestQueriesCapped(t *testing.T) {
 	e := Explain(scrape.Locks, window(5, func(i int, s *sample.Sample) {
 		locked(i, s)
 		for w := range 8 {
-			my(s).Sessions = append(my(s).Sessions, sampler.Session{ThreadID: int64(2000 + w), TimeS: int64(w),
-				Digest: fmt.Sprintf("w%d", w), DigestText: "SELECT ?"})
+			my(s).Sessions = append(my(s).Sessions, sampler.Session{
+				ThreadID: int64(2000 + w), TimeS: int64(w),
+				Digest: fmt.Sprintf("w%d", w), DigestText: "SELECT ?",
+			})
 		}
 		for d := range 30 {
-			my(s).Digests = append(my(s).Digests, sampler.Digest{Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
-				CountDelta: n(1), SecondsDelta: f(float64(d))})
+			my(s).Digests = append(my(s).Digests, sampler.Digest{
+				Digest: fmt.Sprintf("d%02d", d), Text: "SELECT ?",
+				CountDelta: n(1), SecondsDelta: f(float64(d)),
+			})
 		}
 	}), explain.Baseline{})
 	require.Len(t, e.Queries, 10)

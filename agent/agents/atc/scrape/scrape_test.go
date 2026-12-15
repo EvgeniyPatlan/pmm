@@ -118,8 +118,13 @@ func TestHTTPSTargetSetsTLS(t *testing.T) {
 
 func TestUnsafeCollectorsRejected(t *testing.T) {
 	for _, bad := range [][]string{
-		{}, {"custom_query.hr"}, {"processlist"}, {"global_status", "nonsense"},
-		{"global_status", "info_schema.tables"}, {"info_schema.processlist"}, {"global_status", "custom_query.hr"},
+		{},
+		{"custom_query.hr"},
+		{"processlist"},
+		{"global_status", "nonsense"},
+		{"global_status", "info_schema.tables"},
+		{"info_schema.processlist"},
+		{"global_status", "custom_query.hr"},
 	} {
 		assert.Error(t, check(bad, 2, allowedCollectors), "%v", bad)
 	}
