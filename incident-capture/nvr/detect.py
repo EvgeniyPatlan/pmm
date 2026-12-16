@@ -43,7 +43,9 @@ class Detection:
 
 def fires(policy, X: np.ndarray, aux: list | None = None) -> np.ndarray:
     policy.reset()
-    return np.array([bool(policy.decide(np.concatenate([x, IDLE_STATE]), aux[k] if aux else None))
+    if aux is not None:
+        assert len(aux) == len(X), "one Aux per row"
+    return np.array([bool(policy.decide(np.concatenate([x, IDLE_STATE]), None if aux is None else aux[k]))
                      for k, x in enumerate(X)], dtype=bool)
 
 

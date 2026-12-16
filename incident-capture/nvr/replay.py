@@ -89,10 +89,12 @@ class CaptureMachine:
 
 def _captures(policy, t: np.ndarray, X: np.ndarray, svc: str, aux: list | None = None) -> list[Capture]:
     policy.reset()
+    if aux is not None:
+        assert len(aux) == len(X), "one Aux per row"
     n_ratio = len(SIGNALS)
     m = CaptureMachine(svc, t[0] if len(t) else 0.0)
     for k in range(len(t)):
-        want = policy.decide(np.concatenate([X[k], m.state(t[k])]), aux[k] if aux else None)
+        want = policy.decide(np.concatenate([X[k], m.state(t[k])]), None if aux is None else aux[k])
         m.step(t[k], X[k, :n_ratio], want)
     return m.finish(t[-1]) if len(t) else []
 

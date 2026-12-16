@@ -33,7 +33,7 @@ class ServiceData:
     kinds: dict = field(default_factory=dict)
     onsets: dict = field(default_factory=dict)    # (svc, label start) -> injected fault start (design 16)
     faults: list = field(default_factory=list)    # (start, stop, kind) of every injected fault
-    aux: list = field(default_factory=list)       # one nvr.features.Aux per row
+    aux: list | None = None                       # one nvr.features.Aux per row; None when not loaded
 
 
 def sha256(path: Path) -> str:

@@ -44,3 +44,35 @@ def test_round3_policies_ignore_aux():
 def test_every_policy_accepts_a_optional():
     x = np.ones(15)
     assert NeverPolicy().decide(x) is False and NeverPolicy().decide(x, None) is False
+
+
+class Recorder:
+    def __init__(self, result):
+        self.result, self.seen = result, []
+
+    def reset(self):
+        pass
+
+    def decide(self, x, a=None):
+        self.seen.append(a)
+        return self.result
+
+
+def test_either_policy_passes_the_same_aux_to_both_children():
+    aux = Aux((None,) * 11, 200, 0.5)
+    first, second = Recorder(True), Recorder(False)
+    assert EitherPolicy(first, second).decide(np.ones(15), aux) is True
+    assert first.seen == [aux] and second.seen == [aux]
+    assert first.seen[0] is aux and second.seen[0] is aux
+
+
+def test_replay_and_fires_refuse_an_aux_of_the_wrong_length():
+    from nvr.detect import fires
+    from nvr.replay import replay
+    X = np.ones((5, 13))
+    aux = [Aux((None,) * 11, 151, None)] * 4
+    with pytest.raises(AssertionError):
+        fires(NeverPolicy(), X, aux)
+    with pytest.raises(AssertionError):
+        replay(NeverPolicy(), np.arange(5.0), X, np.zeros(5, dtype=bool), [], "db1", aux)
+    assert not fires(NeverPolicy(), X, None).any()

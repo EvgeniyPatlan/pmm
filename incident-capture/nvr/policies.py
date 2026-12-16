@@ -94,6 +94,6 @@ class EitherPolicy:
         self.second.reset()
 
     def decide(self, x: np.ndarray, a=None) -> bool:
-        a = self.first.decide(x, a)
-        b = self.second.decide(x, a)
-        return a or b
+        fired_first = self.first.decide(x, a)
+        fired_second = self.second.decide(x, a)
+        return fired_first or fired_second
