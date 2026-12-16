@@ -9,10 +9,20 @@ MYSQL_IMG=percona/percona-server:8.4.13
 SYSBENCH_IMG=perconalab/sysbench@sha256:f45deecdad67dd55c759353e685fd202b0fb133cbc74fba86402979c5ae0beaf
 SB_THREADS=16
 DBS=(1 2 3)
-SETUP_FILE=results/nvr/setup
 CTL=results/scratch/ctl
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# NVR_RESULTS (an absolute host directory) replaces results/nvr on the host and is mounted at /work/results/nvr.
+NVR_DIR=results/nvr
+NVR_MOUNT=()
+if [ "${NVR_RESULTS+set}" = set ]; then
+  [[ "$NVR_RESULTS" = /* ]] || die "NVR_RESULTS must be an absolute path, got '$NVR_RESULTS'"
+  [ -d "$NVR_RESULTS" ] || die "NVR_RESULTS '$NVR_RESULTS' is not an existing directory"
+  NVR_DIR=${NVR_RESULTS%/}
+  NVR_MOUNT=(-v "$NVR_DIR:/work/results/nvr")
+fi
+SETUP_FILE="$NVR_DIR/setup"
 
 load_env() {
   [ -f .env ] || die "no .env; run 'lab/lab.sh up' first"
@@ -63,7 +73,7 @@ up() {  # setup
   check_space; load_env
   bp=$(setup_of "$set" | cut -d' ' -f1)
   docker network inspect atc >/dev/null 2>&1 || die "no network atc; run 'lab/lab.sh up' first"
-  mkdir -p results/nvr; echo "$set" > "$SETUP_FILE"
+  mkdir -p "$NVR_DIR"; echo "$set" > "$SETUP_FILE"
   for n in "${DBS[@]}"; do
     rm_ours "atc-sb$n"; rm_ours "atc-db$n"
     docker volume rm "atc-db$n-data" >/dev/null 2>&1 || true
@@ -111,15 +121,15 @@ max() {
     [ -n "$tps" ] || die "no rate for db$n"
     json+="\"$n\": $tps, "
   done
-  echo "${json%, }}" > "results/nvr/max_rate-$set.json"
-  cat "results/nvr/max_rate-$set.json"
+  echo "${json%, }}" > "$NVR_DIR/max_rate-$set.json"
+  cat "$NVR_DIR/max_rate-$set.json"
 }
 
 load_start() {  # db, percent
   local n=$1 pct=$2 tps rate set
   valid_db "$n" && [[ "$pct" =~ ^[0-9]+$ ]] && [ "$pct" -ge 1 ] && [ "$pct" -le 100 ] || { echo "bad load request" >&2; return 1; }
   set=$(current_setup)
-  tps=$(sed -nE "s/.*\"$n\": ([0-9.]+).*/\1/p" "results/nvr/max_rate-$set.json")
+  tps=$(sed -nE "s/.*\"$n\": ([0-9.]+).*/\1/p" "$NVR_DIR/max_rate-$set.json")
   [ -n "$tps" ] || { echo "no max rate for db$n" >&2; return 1; }
   rate=$(awk -v t="$tps" -v p="$pct" 'BEGIN{r=int(t*p/100+0.5); print (r<1)?1:r}')
   save_truth "$n"; rm_ours "atc-sb$n"
@@ -171,13 +181,13 @@ ensure_tool() { docker image inspect atc-tool:dev >/dev/null 2>&1 || docker buil
 
 tool() {
   load_env; ensure_tool; mkdir -p results; chmod 2775 results
-  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" --network atc "${MOUNTS[@]}" "${LIMITS[@]}" \
+  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" --network atc "${MOUNTS[@]}" "${NVR_MOUNT[@]}" "${LIMITS[@]}" \
     -e MYSQL_ROOT_PASS -e MYSQL_OBS_PASS -e MYSQL_SBTEST_PASS atc-tool:dev "$@"
 }
 
 unit() {
   ensure_tool; mkdir -p results; chmod 2775 results
-  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" "${MOUNTS[@]}" "${LIMITS[@]}" atc-tool:dev "$@"
+  docker run --rm --label "$LABEL" --user "$(id -u):$(id -g)" "${MOUNTS[@]}" "${NVR_MOUNT[@]}" "${LIMITS[@]}" atc-tool:dev "$@"
 }
 
 pmm() {  # stop|start (ruling R3)
@@ -196,22 +206,22 @@ cleanup_record() {
 }
 
 record() {  # dev|test, hours
-  local set=${1:-} hours=${2:-} stamp out pid f status text n
+  local set=${1:-} hours=${2:-} stamp out out_c pid f status text n
   [[ "$set" =~ ^(dev|test|test2|test3|test4)$ ]] && [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "usage: record dev|test|test2|test3|test4 <hours>"
   check_space
   check_load
   # design 15: the round-2 test set is recorded only after the freeze exists
-  [[ ! "$set" =~ ^test[23]$ ]] || [ -f results/nvr/freeze.json ] || die "no results/nvr/freeze.json: freeze before recording $set"
+  [[ ! "$set" =~ ^test[23]$ ]] || [ -f "$NVR_DIR/freeze.json" ] || die "no $NVR_DIR/freeze.json: freeze before recording $set"
   # round 4 has its own pre-registration (python -m nvr.round4 freeze), committed before test4 is recorded
-  [ "$set" != test4 ] || [ -f results/nvr/freeze-round4.json ] || die "no results/nvr/freeze-round4.json: freeze round 4 before recording test4"
+  [ "$set" != test4 ] || [ -f "$NVR_DIR/freeze-round4.json" ] || die "no $NVR_DIR/freeze-round4.json: freeze round 4 before recording test4"
   load_env
   [ "$(current_setup)" = "$set" ] || die "the databases are set up for '$(current_setup)', run 'lab/nvr.sh up $set'"
-  stamp=$(date -u +%Y%m%dT%H%M%SZ); out="results/nvr/$set/$stamp"
+  stamp=$(date -u +%Y%m%dT%H%M%SZ); out="$NVR_DIR/$set/$stamp"; out_c="results/nvr/$set/$stamp"
   TRUTH_DIR=$out
-  mkdir -p "$out" "$CTL"; chmod -R 2775 results/nvr; rm -f "$CTL"/*.req "$CTL"/*.res "$CTL"/*.tmp
+  mkdir -p "$out" "$CTL"; chmod -R 2775 "$NVR_DIR"; rm -f "$CTL"/*.req "$CTL"/*.res "$CTL"/*.tmp
   trap cleanup_record EXIT
   pmm stop
-  tool python -m nvr.run record "$set" "$hours" --out "/work/$out" "${@:3}" &
+  tool python -m nvr.run record "$set" "$hours" --out "/work/$out_c" "${@:3}" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     for f in "$CTL"/*.req; do
