@@ -33,7 +33,7 @@ check_space() {
   [ "${free:-0}" -ge "$need" ] || die "less than ${NVR_MIN_FREE_GB:-20} GiB free here"
 }
 
-setup_of() { case "$1" in dev) echo "512M 10" ;; test) echo "256M 4" ;; test2) echo "384M 6" ;; test3) echo "320M 8" ;; *) die "setup is dev, test, test2 or test3" ;; esac; }
+setup_of() { case "$1" in dev) echo "512M 10" ;; test) echo "256M 4" ;; test2) echo "384M 6" ;; test3) echo "320M 8" ;; test4) echo "448M 6" ;; *) die "setup is dev, test, test2, test3 or test4" ;; esac; }
 
 # Design 15.8: the laptop is shared, so a recording starts only when the 5-min load is below NVR_MAX_LOAD.
 check_load() {
@@ -197,11 +197,13 @@ cleanup_record() {
 
 record() {  # dev|test, hours
   local set=${1:-} hours=${2:-} stamp out pid f status text n
-  [[ "$set" =~ ^(dev|test|test2|test3)$ ]] && [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "usage: record dev|test|test2|test3 <hours>"
+  [[ "$set" =~ ^(dev|test|test2|test3|test4)$ ]] && [[ "$hours" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "usage: record dev|test|test2|test3|test4 <hours>"
   check_space
   check_load
   # design 15: the round-2 test set is recorded only after the freeze exists
   [[ ! "$set" =~ ^test[23]$ ]] || [ -f results/nvr/freeze.json ] || die "no results/nvr/freeze.json: freeze before recording $set"
+  # round 4 has its own pre-registration (python -m nvr.round4 freeze), committed before test4 is recorded
+  [ "$set" != test4 ] || [ -f results/nvr/freeze-round4.json ] || die "no results/nvr/freeze-round4.json: freeze round 4 before recording test4"
   load_env
   [ "$(current_setup)" = "$set" ] || die "the databases are set up for '$(current_setup)', run 'lab/nvr.sh up $set'"
   stamp=$(date -u +%Y%m%dT%H%M%SZ); out="results/nvr/$set/$stamp"
@@ -234,5 +236,5 @@ case "${1:-}" in
   unit) shift; unit "$@" ;;
   record) shift; record "$@" ;;
   score) shift; tool python -m nvr.score "$@" ;;
-  *) die "usage: lab/nvr.sh up dev|test|test2|test3|down|status|max|tool <cmd>|unit <cmd>|record dev|test|test2|test3 <hours>|score" ;;
+  *) die "usage: lab/nvr.sh up dev|test|test2|test3|test4|down|status|max|tool <cmd>|unit <cmd>|record dev|test|test2|test3|test4 <hours>|score" ;;
 esac

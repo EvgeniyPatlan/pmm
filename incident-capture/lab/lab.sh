@@ -388,6 +388,12 @@ overhead() { with_broker scenarios overhead "$@"; }
 calibrate() { with_broker scenarios calibrate "$@"; }
 stage2() { with_broker stage2 "$@"; }
 
+# Round 4's 24 h check (ruling R6): starts of each policy over <from>..<to> (Unix seconds or ISO-8601 UTC).
+starts() {
+  [ $# -eq 2 ] || die "usage: lab/lab.sh starts <from> <to>"
+  tool python -m spike.starts "$1" "$2"
+}
+
 # Dashboard demo (lab/demo.sh): light load, then lock, plan and conn faults one at a time; its log feeds demo-report.
 demo() { [ -f .env ] || die "no .env; run 'lab/lab.sh up' first"; exec lab/demo.sh "$@"; }
 demo_report() {  # [log]; default: the newest results/demo/demo-*.log
@@ -410,10 +416,11 @@ case "${1:-}" in
   fault) shift; fault "$@" ;;
   quick) shift; quick "$@" ;;
   stage2) shift; stage2 "$@" ;;
+  starts) shift; starts "$@" ;;
   demo) shift; demo "$@" ;;
   demo-report) shift; demo_report "$@" ;;
   retest) shift; retest "$@" ;;
   overhead) shift; overhead "$@" ;;
   calibrate) shift; calibrate "$@" ;;
-  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
+  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|starts <from> <to>|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
 esac
