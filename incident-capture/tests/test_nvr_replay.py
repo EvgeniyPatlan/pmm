@@ -22,7 +22,7 @@ class Scripted:
     def reset(self):
         self.k = 0
 
-    def decide(self, x):
+    def decide(self, x, a=None):
         self.seen_state.append(tuple(x[N_BASE:]))
         hit = self.k in self.at
         self.k += 1

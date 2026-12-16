@@ -151,7 +151,8 @@ ensure_tool() { docker image inspect atc-tool:dev >/dev/null 2>&1 || build_tool;
 
 # Only what the tool needs is mounted: no .env, no .git, no lab/.
 MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests:/work/tests:ro"
-        -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results")
+        -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results"
+        -v "$PWD/../agent/agents/atc/engine/mysql/testdata:/work/golden-mysql:ro")  # round-3 golden, read-only
 prep_results() { mkdir -p results; chmod 2775 results; }
 
 # No lab, no shared namespaces: for unit tests of the spike code. Runs as the host user.

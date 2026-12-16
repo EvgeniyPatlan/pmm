@@ -16,7 +16,7 @@ class Scripted:
     def reset(self):
         self.k = 0
 
-    def decide(self, x):
+    def decide(self, x, a=None):
         hit = self.k in self.at
         self.k += 1
         return hit
@@ -128,7 +128,7 @@ def test_policies_are_asked_from_an_idle_capture_machine():
     seen = []
 
     class Probe(Scripted):
-        def decide(self, x):
+        def decide(self, x, a=None):
             seen.append(tuple(x[N_BASE:]))
             return True
     detect(Probe([]), svc(n=50))

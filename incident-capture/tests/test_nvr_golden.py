@@ -32,7 +32,7 @@ def rows(n=900, spike_at=700):
 def test_golden_matches_policies():
     rs = rows()
     doc = export(rs, PARAMS)
-    t, X, missing = features(rs, Normals())
+    t, X, missing, aux = features(rs, Normals())
     rules = RulesPolicy(PARAMS["rules"])
     clf = ClassifierPolicy(np.array(PARAMS["classifier"]["w"]), PARAMS["classifier"]["b"], PARAMS["classifier"]["cut"])
     rc = EitherPolicy(RulesPolicy({k: PARAMS["rules_classifier"][k] for k in ("scale", "hold")}),
@@ -44,9 +44,9 @@ def test_golden_matches_policies():
         x = np.concatenate([X[k], IDLE_STATE])
         assert row["x"] == [float(v) for v in x]
         assert row["ratios"] == row["x"][: len(SIGNALS)]
-        assert row["rules"] == bool(rules.decide(x))
+        assert row["rules"] == bool(rules.decide(x, aux[k]))
         assert abs(row["classifier_score"] - clf.score(x)) < 1e-12
-        assert row["rules_classifier"] == bool(rc.decide(x))
+        assert row["rules_classifier"] == bool(rc.decide(x, aux[k]))
         assert row["missing"] == bool(missing[k])
         fired += row["rules"]
     assert fired > 0, "the fixture must exercise a firing"

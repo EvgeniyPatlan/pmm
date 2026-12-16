@@ -8,6 +8,7 @@ of spread-out signals such as p99_ms to the bottom of their range); frozen norma
 10-min warm-up is over. Missing rows read as normal (1.0) and are flagged.
 """
 from collections import deque
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -21,6 +22,20 @@ WINDOW_S = 600
 WARMUP_S = 600
 SHARE_ABOVE = 2.0
 RECOMPUTE_S = 10
+DEFAULT_MAX_CONNECTIONS = 151   # the server default; old recordings never stored it (ruling R4)
+
+
+@dataclass(frozen=True)
+class Aux:
+    """What the gated rules read besides the 13 feature columns, for one second."""
+    values: tuple[float | None, ...]   # raw SIGNALS values; all None for a missing row
+    max_connections: int
+    disk_busy: float | None            # busiest disk's busy share; None when not recorded
+
+
+def _aux(row: dict, values: list[float | None]) -> Aux:
+    mc = row.get("max_connections")
+    return Aux(tuple(values), int(mc) if mc else DEFAULT_MAX_CONNECTIONS, row.get("disk_busy"))
 
 
 def _value(row: dict, name: str) -> float | None:
@@ -72,17 +87,19 @@ class Normals:
                 self._normal[i] = float(np.median([v for _, v in h]))
 
 
-def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[Aux]]:
     n = len(rows)
     t = np.zeros(n)
     X = np.ones((n, N_BASE), dtype=np.float32)
     missing = np.zeros(n, dtype=bool)
+    aux: list[Aux] = []
     flags60: deque[bool] = deque(maxlen=60)
     flags300: deque[bool] = deque(maxlen=300)
     for k, row in enumerate(rows):
         t[k] = row["t"]
         values = [_value(row, name) for name in SIGNALS]
         missing[k] = not row.get("ok")
+        aux.append(_aux(row, values))
         r = normals.ratios(row["t"], values)
         X[k, :len(SIGNALS)] = r
         flag = bool(np.any(r > SHARE_ABOVE))
@@ -90,4 +107,4 @@ def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray
         flags300.append(flag)
         X[k, len(SIGNALS)] = sum(flags60) / 60.0
         X[k, len(SIGNALS) + 1] = sum(flags300) / 300.0
-    return t, X, missing
+    return t, X, missing, aux

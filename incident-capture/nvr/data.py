@@ -33,6 +33,7 @@ class ServiceData:
     kinds: dict = field(default_factory=dict)
     onsets: dict = field(default_factory=dict)    # (svc, label start) -> injected fault start (design 16)
     faults: list = field(default_factory=list)    # (start, stop, kind) of every injected fault
+    aux: list = field(default_factory=list)       # one nvr.features.Aux per row
 
 
 def sha256(path: Path) -> str:
@@ -110,11 +111,11 @@ def load_run(run_dir: Path, frozen_normals: bool = False) -> list[ServiceData]:
         truth_path = run_dir / f"truth-{svc}.log"
         if not rows or not truth_path.exists():
             continue
-        t, X, missing = features(rows, Normals(frozen=frozen_normals))
+        t, X, missing, aux = features(rows, Normals(frozen=frozen_normals))
         incs = labels(parse_truth(truth_path), svc)
         windows = fault_windows(_jsonl(run_dir / f"inject-{svc}.jsonl"))
         kinds, onsets = _explain(windows, incs)
-        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows))
+        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows, aux))
     return out
 
 

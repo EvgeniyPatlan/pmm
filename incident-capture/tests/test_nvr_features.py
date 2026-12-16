@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from nvr.features import N_BASE, SIGNALS, Normals, features
+from nvr.features import DEFAULT_MAX_CONNECTIONS, N_BASE, Aux, SIGNALS, Normals, features
 from nvr.truth import labels, parse_truth
 
 T0 = 1_800_000_000
@@ -104,7 +104,7 @@ def row(t, **vals):
 def test_a_fault_as_long_as_the_longest_does_not_move_the_normal():
     rows = [row(T0 + i, Threads_running=4.0) for i in range(700)]
     rows += [row(T0 + 700 + i, Threads_running=40.0) for i in range(90)]  # faults last at most 90 s
-    t, X, missing = features(rows, Normals())
+    t, X, missing, _ = features(rows, Normals())
     col = SIGNALS.index("Threads_running")
     assert X.shape == (790, N_BASE)
     assert X[-1, col] == pytest.approx(41 / 5)  # the normal stayed at 4
@@ -115,7 +115,7 @@ def test_a_spread_out_signal_keeps_its_median_as_normal():
     rng = np.random.default_rng(0)
     vals = np.exp(rng.uniform(np.log(0.2), np.log(1000.0), 4000))
     rows = [row(T0 + i, p99_ms=float(v)) for i, v in enumerate(vals)]
-    _, X, _ = features(rows, Normals())
+    _, X, _, _ = features(rows, Normals())
     col = SIGNALS.index("p99_ms")
     assert 0.35 < np.mean(X[3000:, col] > 1.0) < 0.65
 
@@ -124,8 +124,8 @@ def test_frozen_normals_stop_updating_after_warmup():
     rows = [row(T0 + i, Questions=100.0) for i in range(700)]
     rows += [row(T0 + 700 + i, Questions=300.0) for i in range(900)]
     col = SIGNALS.index("Questions")
-    _, rolling, _ = features(rows, Normals())
-    _, frozen, _ = features(rows, Normals(frozen=True))
+    _, rolling, _, _ = features(rows, Normals())
+    _, frozen, _, _ = features(rows, Normals(frozen=True))
     assert rolling[-1, col] == pytest.approx(1.0, rel=0.05)  # 3x is under 4x, so it becomes normal
     assert frozen[-1, col] == pytest.approx(3.0, rel=0.05)
 
@@ -133,7 +133,7 @@ def test_frozen_normals_stop_updating_after_warmup():
 def test_missing_rows_are_normal_and_flagged():
     rows = [row(T0 + i) for i in range(20)]
     rows[10] = {"t": T0 + 10, "svc": "db1", "ok": False, "g": {}, "r": {}, "p99_ms": None}
-    _, X, missing = features(rows, Normals())
+    _, X, missing, _ = features(rows, Normals())
     assert missing[10] and not missing[9]
     assert np.allclose(X[10, :len(SIGNALS)], 1.0)
 
@@ -141,7 +141,7 @@ def test_missing_rows_are_normal_and_flagged():
 def test_share_columns_count_recent_seconds_above_2x():
     rows = [row(T0 + i, Threads_running=2.0) for i in range(700)]
     rows += [row(T0 + 700 + i, Threads_running=6.0) for i in range(30)]
-    _, X, _ = features(rows, Normals())
+    _, X, _, _ = features(rows, Normals())
     share60 = X[-1, len(SIGNALS)]
     assert share60 == pytest.approx(30 / 60, abs=0.05)
 
@@ -167,8 +167,32 @@ def test_a_stall_labels_an_incident():
 def test_a_tiny_first_value_does_not_lock_the_normal():
     # dev 2026-12-03: the first p99_ms read 0.22 ms, then ~130 ms; the normal stuck at 0.22 for hours
     rows = [row(T0, p99_ms=0.2)] + [row(T0 + i, p99_ms=130.0) for i in range(1, 1500)]
-    _, X, _ = features(rows, Normals())
+    _, X, _, _ = features(rows, Normals())
     col = SIGNALS.index("p99_ms")
     assert X[-1, col] == pytest.approx(1.0, rel=0.05)
-    _, Xf, _ = features(rows, Normals(frozen=True))
+    _, Xf, _, _ = features(rows, Normals(frozen=True))
     assert Xf[-1, col] == pytest.approx(1.0, rel=0.05)
+
+
+def test_old_rows_fill_defaults():
+    rows = [row(T0 + i, Threads_running=3.0) for i in range(3)]
+    assert "max_connections" not in rows[0] and "disk_busy" not in rows[0]
+    *_, aux = features(rows, Normals())
+    assert len(aux) == 3
+    assert aux[0].max_connections == DEFAULT_MAX_CONNECTIONS == 151
+    assert aux[0].disk_busy is None
+    assert aux[0].values[SIGNALS.index("Threads_running")] == 3.0
+
+
+def test_new_rows_carry_gate_inputs():
+    r = row(T0, Threads_running=3.0)
+    r.update(max_connections=200, disk_busy=0.4)
+    *_, aux = features([r], Normals())
+    assert aux[0] == Aux(aux[0].values, 200, 0.4)
+
+
+def test_missing_row_aux():
+    r = {"t": T0, "svc": "db1", "ok": False, "g": {}, "r": {}, "p99_ms": None}
+    t, X, missing, aux = features([r], Normals())
+    assert missing[0] and aux[0].values == (None,) * len(SIGNALS)
+    assert aux[0].max_connections == 151 and aux[0].disk_busy is None

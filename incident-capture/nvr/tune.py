@@ -13,7 +13,7 @@ REFINE_POINTS = 11
 
 
 def evaluate(policy, services):
-    return combine([replay(policy, s.t, s.X, s.missing, s.labels, s.svc) for s in services])
+    return combine([replay(policy, s.t, s.X, s.missing, s.labels, s.svc, s.aux) for s in services])
 
 
 def capture_seconds_per_hour(policy, services) -> float:

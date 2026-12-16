@@ -26,7 +26,7 @@ def _policies(params: dict):
 
 
 def export(rows: list[dict], params: dict) -> dict:
-    t, X, missing = features(rows, Normals())
+    t, X, missing, aux = features(rows, Normals())
     rules, clf, rc = _policies(params)
     out = []
     for k, row in enumerate(rows):
@@ -35,9 +35,9 @@ def export(rows: list[dict], params: dict) -> dict:
                     "values": [_value(row, name) for name in SIGNALS],
                     "ratios": [float(v) for v in x[: len(SIGNALS)]],
                     "x": [float(v) for v in x],
-                    "rules": bool(rules.decide(x)),
+                    "rules": bool(rules.decide(x, aux[k])),
                     "classifier_score": float(clf.score(x)),
-                    "rules_classifier": bool(rc.decide(x))})
+                    "rules_classifier": bool(rc.decide(x, aux[k]))})
     return {"signals": list(SIGNALS), "params": params, "rows": out}
 
 

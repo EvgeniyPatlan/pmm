@@ -41,9 +41,10 @@ class Detection:
     calm_fire_s: int = 0
 
 
-def fires(policy, X: np.ndarray) -> np.ndarray:
+def fires(policy, X: np.ndarray, aux: list | None = None) -> np.ndarray:
     policy.reset()
-    return np.array([bool(policy.decide(np.concatenate([x, IDLE_STATE]))) for x in X], dtype=bool)
+    return np.array([bool(policy.decide(np.concatenate([x, IDLE_STATE]), aux[k] if aux else None))
+                     for k, x in enumerate(X)], dtype=bool)
 
 
 def incidents(s) -> tuple[list[tuple], int, int, int]:
@@ -76,7 +77,7 @@ def calm_mask(s) -> np.ndarray:
 
 
 def detect(policy, s) -> Detection:
-    on = fires(policy, s.X)
+    on = fires(policy, s.X, s.aux)
     calm = calm_mask(s)
     usable = on & ~np.asarray(s.missing, dtype=bool)
     incs, unexplained, excluded, merged = incidents(s)
