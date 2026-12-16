@@ -13,6 +13,7 @@ INCIDENT = '$incident'
 # something is on, so a quiet range gave an empty frame and a state timeline said "Data does not have a time field".
 GUARDS = ("length", "cooldown", "rate", "host", "connections", "backoff", "memory", "cpu", "fault", "services")
 FAULT_GUARDS = ("backoff", "memory", "cpu", "fault", "connections")
+POLICIES = ("rules", "classifier", "assist")
 INCIDENT_TYPES = ("locks", "connections", "disk", "query plan", "replication", "memory", "unknown")
 ON_OFF = {"defaults": {"mappings": [{"type": "value", "options": {"0": {"text": "off", "color": "transparent"},
                                                                   "1": {"text": "on", "color": "red"}}}]},
@@ -130,10 +131,10 @@ def evidence(l):
 def incident_detail(l):
     return [
         panel(l, "table", "Incidents", [
-            target(f"max by (id, type, cause, confidence, service_name) (atc_incident_info{{{SEL}}})", ref="A", instant=True, fmt="table"),
+            target(f"max by (id, type, cause, confidence, trigger, service_name) (atc_incident_info{{{SEL}}})", ref="A", instant=True, fmt="table"),
             target(f"max by (id) (atc_incident_start_timestamp_seconds{{{SEL}}}) * 1000", ref="B", instant=True, fmt="table"),
             target(f"max by (id) (atc_incident_end_timestamp_seconds{{{SEL}}}) * 1000", ref="C", instant=True, fmt="table"),
-        ], w=24, h=9, description="Captures of the last 24 h: type, cause and confidence. End is empty while open.",
+        ], w=24, h=9, description="Captures of the last 24 h: type, cause, confidence and trigger (rules, model or both). End is empty while open.",
             transformations=[{"id": "merge", "options": {}},
                              {"id": "organize", "options": {"excludeByName": {"Time": True, "Value #A": True},
                                                             "renameByName": {"Value #B": "start", "Value #C": "end"}}}],
@@ -186,8 +187,12 @@ def service_decision(l):
               fieldConfig={"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [
                   {"color": "green", "value": None}, {"color": "red", "value": 0.635}]},
                   "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}),
-        panel(l, "state-timeline", "Would start a capture", [target(f"max by (policy) (atc_policy_action{{{SEL}}})", "{{policy}}")],
-              w=12, h=8),
+        panel(l, "state-timeline", "Would start a capture", [target(states("atc_policy_action", "policy", POLICIES), "{{policy}}")],
+              w=12, h=8, description="1 while the policy would start a capture. rules is the shipped rules, classifier the "
+                                     "shadow score, assist the rules plus the model.", fieldConfig=ON_OFF),
+        panel(l, "stat", "Capture starts by policy", [
+            target(f"sum by (policy) (increase(atc_policy_starts_total{{{SEL}}}[$__range]))", "{{policy}}", instant=True)],
+              w=12, h=4, description="How many times each policy would have started a capture in the time range."),
         panel(l, "state-timeline", "Guards", [target(states("atc_guard_active", "guard", GUARDS), "{{guard}}")], w=12, h=8,
               description="A guard is on while it blocks or stops bursts; it clears 30 s after its cause.", fieldConfig=ON_OFF),
         panel(l, "table", "Mode and model", [

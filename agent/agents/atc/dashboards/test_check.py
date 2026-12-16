@@ -170,5 +170,28 @@ class IncidentDetailTest(unittest.TestCase):
             self.assertIn("max by (signal)", panel["targets"][0]["expr"], panel["title"])
 
 
+class TriggerAndAssistTest(unittest.TestCase):
+    def test_incidents_table_has_a_trigger_column(self):
+        panel = next(p for p in check.panels(load(FILES[0])) if p["title"] == "Incidents")
+        self.assertIn("trigger", panel["targets"][0]["expr"])
+        organize = next(t for t in panel["transformations"] if t["id"] == "organize")
+        self.assertNotIn("trigger", organize["options"]["excludeByName"])
+
+    def test_decision_plots_the_assist_policy_beside_the_others(self):
+        panel = next(p for p in check.panels(load(FILES[1])) if p["title"] == "Would start a capture")
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("atc_policy_action", expr)
+        for policy in ("rules", "classifier", "assist"):
+            self.assertIn(policy, expr)
+
+    def test_decision_counts_policy_starts(self):
+        panel = next(p for p in check.panels(load(FILES[1])) if p["title"] == "Capture starts by policy")
+        self.assertEqual("stat", panel["type"])
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("increase(atc_policy_starts_total", expr)
+        self.assertIn("[$__range]", expr)
+        self.assertIn("by (policy)", expr)
+
+
 if __name__ == "__main__":
     unittest.main()

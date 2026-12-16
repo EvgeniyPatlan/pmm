@@ -141,7 +141,7 @@
       "id": 1,
       "type": "table",
       "title": "Incidents",
-      "description": "Captures of the last 24 h: type, cause and confidence. End is empty while open.",
+      "description": "Captures of the last 24 h: type, cause, confidence and trigger (rules, model or both). End is empty while open.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -158,7 +158,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (id, type, cause, confidence, service_name) (atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (id, type, cause, confidence, trigger, service_name) (atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
           "legendFormat": "",
           "refId": "A",
           "format": "table",

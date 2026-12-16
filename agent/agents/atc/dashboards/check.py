@@ -16,6 +16,7 @@ ALLOWED = {
     "atc_incident_start_timestamp_seconds", "atc_incident_end_timestamp_seconds", "atc_blocked_sessions",
     "atc_digest_wait_seconds_total", "atc_latency_seconds", "atc_sampler_seconds_total", "atc_connections",
     "atc_scrape_duration_seconds", "atc_model_info", "atc_incident_query_seconds", "atc_incident_signal_value",
+    "atc_policy_starts_total",
     "mysql_global_status_threads_running", "mysql_global_status_threads_connected",
 }
 BURST_PREFIX = "atc_burst_"
