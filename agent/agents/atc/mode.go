@@ -21,8 +21,7 @@ import (
 	"github.com/percona/pmm/agent/config"
 )
 
-// effectiveMode is the capture mode a service runs under: assist needs a valid, approved model, and shadow needs a valid one.
-// An unapproved model runs assist as shadow, an unusable one runs assist and shadow as rules; reason says why, or is empty.
+// effectiveMode is the capture mode a service runs under, falling back from assist to shadow without an approved model and to rules without a valid one.
 func effectiveMode(configured string, m detect.Model, modelErr error) (string, string) {
 	if configured != config.ATCModeAssist && configured != config.ATCModeShadow {
 		return configured, ""

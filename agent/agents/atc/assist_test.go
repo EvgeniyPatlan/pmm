@@ -48,14 +48,15 @@ func (e modelEngine) NewDetector(p detect.RuleParams) engine.Detector {
 	return e.Engine.NewDetector(p)
 }
 
-// hardStub decides no firing and reports the hard limit *hard.
+// hardStub decides what *fire says and reports the hard limit *hard.
 type hardStub struct {
 	engine.Detector
+	fire *bool
 	hard *string
 }
 
 func (d hardStub) Decide([]float64, []*float64, sample.Sample) (bool, string) {
-	return false, *d.hard
+	return *d.fire, *d.hard
 }
 
 func logit(p float64) float64 { return math.Log(p / (1 - p)) }
@@ -163,7 +164,7 @@ func TestAssistRulesStartCapture(t *testing.T) {
 func TestAssistIgnoresModelInWarmup(t *testing.T) {
 	r := newAssistRig(t, config.ATCModeAssist, true, locks(1_800_000_030, 1_800_000_500))
 	r.m.d.warmup = defaultDeps().warmup
-	r.s.assist = hardStub{Detector: r.s.assist, hard: r.hard}
+	r.s.assist = hardStub{Detector: r.s.assist, fire: r.assist, hard: r.hard}
 	r.score(0.95)
 	*r.assist = true
 	for sec := 0; sec < 600; sec++ {
@@ -179,6 +180,31 @@ func TestAssistIgnoresModelInWarmup(t *testing.T) {
 	assert.True(t, r.s.view.Actions["assist"])
 	assert.Equal(t, "rules", r.s.capture.Trigger)
 	assert.Equal(t, "hard limit: connections", r.s.capture.Reason)
+}
+
+func TestAssistExportsAssistThresholds(t *testing.T) {
+	for mode, assisting := range map[string]bool{config.ATCModeAssist: true, config.ATCModeShadow: false} {
+		t.Run(mode, func(t *testing.T) {
+			r := newAssistRig(t, mode, true, func(t float64) sample.Sample { return calm(t) })
+			rules, assist := r.s.det.Thresholds(), r.s.assist.Thresholds()
+			require.NotEqual(t, rules, assist)
+			r.at(t, 0)
+			want := rules
+			if assisting {
+				want = assist
+			}
+			assert.Equal(t, want, r.s.view.Thresholds)
+		})
+	}
+}
+
+func TestAssistKeepsStandaloneRulesAction(t *testing.T) {
+	r := newAssistRig(t, config.ATCModeAssist, true, func(t float64) sample.Sample { return calm(t) })
+	*r.rules = true
+	r.at(t, 0)
+	assert.True(t, r.s.view.Actions["rules"])
+	assert.False(t, r.s.view.Actions["assist"])
+	assert.Nil(t, r.s.capture, "the stand-alone rules do not drive assist captures")
 }
 
 func TestAssistExportsRisk(t *testing.T) {

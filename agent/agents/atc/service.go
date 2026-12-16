@@ -158,6 +158,7 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	v := metrics.ServiceView{
 		Mode: mode, Ratios: ratios, Thresholds: s.det.Thresholds(), DiskWrite: s.diskNow.Ratio(),
+		// In assist the rules action is the stand-alone rules detector, the baseline the assist policy is compared with.
 		Actions: map[string]bool{"rules": fire},
 	}
 	trigger := triggerRules
@@ -165,12 +166,14 @@ func (s *service) step(ctx context.Context, now time.Time) {
 		assistFire, assistHard := s.assist.Decide(x, values, smp)
 		v.Risk = s.model.Classifier.Score(x)
 		byRules, byModel := s.assistParts(assistFire, assistHard, v.Risk, s.warming(now))
-		v.Actions["assist"] = byRules || byModel
+		assisting := byRules || byModel
+		v.Actions["assist"] = assisting
 		if mode == config.ATCModeShadow {
 			v.Actions["classifier"] = v.Risk > s.model.Classifier.Cut
 		}
 		if mode == config.ATCModeAssist {
-			fire, hard, trigger = byRules || byModel, assistHard, triggerOf(byRules, byModel)
+			fire, hard, trigger = assisting, assistHard, triggerOf(byRules, byModel)
+			v.Thresholds = s.assist.Thresholds()
 		}
 	}
 	s.track(ctx, now, fire, smp, ratios, hard, trigger)
