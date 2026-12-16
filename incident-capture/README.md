@@ -78,6 +78,12 @@ captures), `shadow` (rules start captures, and the perceptron scores every secon
 (rules or the model start captures; needs an approved model, else runs shadow (rules if the weights are invalid)). To
 switch later without touching PMM Server or MySQL: `lab/lab.sh client --atc rules`.
 
+In `assist` a capture starts when the assist rules fire or the model's score is above the assist cut in any second; every
+guard applies whichever started it. During the 30 minute warm-up only the hard limits start captures, as in the other
+modes. The mode actually running is in `atc_mode`: `assist` with an unapproved model runs as `shadow`, and a model
+whose file is invalid or does not match the engine's signals runs as `rules`; the agent log says why. Each incident
+carries `atc_incident_info{trigger="rules"|"model"|"both"}`, which says what started its capture.
+
 ### 2. Open PMM
 
 ```bash

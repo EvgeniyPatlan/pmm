@@ -85,6 +85,7 @@ type incident struct {
 	kind       scrape.Kind
 	cause      explain.Cause
 	confidence explain.Confidence
+	trigger    string
 	start      time.Time
 	end        *time.Time
 	evidence   *evidence
@@ -191,7 +192,7 @@ func (m *Metrics) IncidentStarted(name string, e detect.Event, x explain.Explana
 		}
 	}
 	m.incidents[e.ID] = &incident{
-		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, start: e.At,
+		service: name, id: e.ID, kind: e.Type, cause: x.Cause, confidence: x.Confidence, trigger: e.Trigger, start: e.At,
 		evidence: &evidence{queries: slices.Clone(x.Queries), ratios: slices.Clone(ratios), diskWrite: diskWrite},
 	}
 	m.capEvidence()
@@ -256,7 +257,7 @@ var (
 	descBursts     = desc("atc_bursts_total", "Bursts started for the service.")
 	descGuard      = desc("atc_guard_active", "1 while the guard blocks or stops bursts.", "guard")
 	descActive     = desc("atc_incident_active", "1 while an incident of the type is open.", "type")
-	descInfo       = desc("atc_incident_info", "Incident type, cause and confidence.", "id", "type", "cause", "confidence")
+	descInfo       = desc("atc_incident_info", "Incident type, cause and confidence.", "id", "type", "cause", "confidence", "trigger")
 	descStart      = desc("atc_incident_start_timestamp_seconds", "Incident start time.", "id")
 	descEnd        = desc("atc_incident_end_timestamp_seconds", "Incident end time.", "id")
 	descBlocked    = desc("atc_blocked_sessions", "Sessions waiting for row locks.")
@@ -309,7 +310,7 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 
 func collectIncident(ch chan<- prometheus.Metric, s *service, inc *incident, now time.Time) {
 	l := s.labels
-	gauge(ch, descInfo, 1, l, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence))
+	gauge(ch, descInfo, 1, l, inc.id, string(inc.kind), string(inc.cause), string(inc.confidence), inc.trigger)
 	gauge(ch, descStart, float64(inc.start.Unix()), l, inc.id)
 	if inc.end != nil {
 		gauge(ch, descEnd, float64(inc.end.Unix()), l, inc.id)

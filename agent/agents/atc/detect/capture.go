@@ -42,6 +42,8 @@ type Event struct {
 	At     time.Time
 	Type   scrape.Kind
 	Reason string
+	// Trigger names what started the capture: rules, model or both.
+	Trigger string
 }
 
 // Tracker opens and closes the captures of one service.

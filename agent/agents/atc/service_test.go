@@ -45,7 +45,12 @@ type stepper struct {
 
 func newStepper(t *testing.T, mode string, p pattern) *stepper {
 	t.Helper()
-	h := newHarness(t, mode)
+	return newStepperOn(t, newHarness(t, mode), p)
+}
+
+// newStepperOn is newStepper on a harness the caller has set up, for example with another model.
+func newStepperOn(t *testing.T, h *harness, p pattern) *stepper {
+	t.Helper()
 	st := &stepper{h: h, t0: time.Unix(1_800_000_000, 0)}
 	st.now = st.t0
 	h.d.clock = func() time.Time { return st.now }
@@ -305,7 +310,7 @@ func TestNewServiceSurvivesInvalidModel(t *testing.T) {
 	m := newManager(h.cfg, h.in, h.l, h.d)
 	s, err := m.newService(scrape.Target{ServiceName: "db1"}, badModelEngine{mysql.New()}, newSource(calm))
 	require.NoError(t, err)
-	assert.Error(t, s.modelErr)
+	assert.Nil(t, s.assist)
 	assert.Equal(t, "none", modelLabel(badModelEngine{mysql.New()}))
 	assert.Equal(t, "round3-cba454d", modelLabel(mysql.New()))
 }

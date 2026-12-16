@@ -67,7 +67,18 @@ var (
 	engineOnly   = regexp.MustCompile(`\{engine="[^"]*"\}`)
 	engineFirst  = regexp.MustCompile(`\{engine="[^"]*",`)
 	engineInside = regexp.MustCompile(`,engine="[^"]*"`)
+	triggerLabel = regexp.MustCompile(`,trigger="([^"]*)"`)
+	versionLabel = regexp.MustCompile(`,version="[^"]*"`)
 )
+
+// maskNewLabels removes what the recorded trace has no column for: the trigger of an incident and the version of the model.
+func maskNewLabels(line string) string {
+	line = triggerLabel.ReplaceAllString(line, "")
+	if strings.HasPrefix(line, "atc_model_info") {
+		line = versionLabel.ReplaceAllString(line, "")
+	}
+	return line
+}
 
 // normalizeEngine drops the engine label from one exposition line, whatever its position among the labels.
 func normalizeEngine(line string) string {
@@ -106,6 +117,8 @@ type trace struct {
 	Exposition string        `json:"exposition"`
 	// Starts are the atc_policy_starts_total lines the exposition leaves out; they are not recorded.
 	Starts []string `json:"-"`
+	// Triggers are the trigger labels of the atc_incident_info lines, which the exposition masks.
+	Triggers []string `json:"-"`
 }
 
 const startsMetric = "atc_policy_starts_total"
@@ -165,8 +178,9 @@ func goldenSamples(t *testing.T) []sample.Sample {
 	return out
 }
 
-// traceExposition returns the normalized atc_* lines of c, and apart from them the lines of startsMetric.
-func traceExposition(t *testing.T, c prometheus.Collector) (string, []string) {
+// traceExposition returns the normalized atc_* lines of c, apart from them the lines of startsMetric and the
+// trigger label of each incident.
+func traceExposition(t *testing.T, c prometheus.Collector) (string, []string, []string) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	require.NoError(t, reg.Register(c))
@@ -177,18 +191,21 @@ func traceExposition(t *testing.T, c prometheus.Collector) (string, []string) {
 	for _, mf := range mfs {
 		require.NoError(t, enc.Encode(mf))
 	}
-	var lines, starts []string
+	var lines, starts, triggers []string
 	for line := range strings.SplitSeq(buf.String(), "\n") {
 		switch {
 		case strings.HasPrefix(line, startsMetric):
 			starts = append(starts, normalizeEngine(line))
 		case strings.Contains(line, `policy="assist"`):
 		case strings.HasPrefix(line, "atc_"):
-			lines = append(lines, normalizeEngine(line))
+			if strings.HasPrefix(line, "atc_incident_info") {
+				triggers = append(triggers, triggerLabel.FindStringSubmatch(line)[1])
+			}
+			lines = append(lines, maskNewLabels(normalizeEngine(line)))
 		}
 	}
 	slices.Sort(lines)
-	return strings.Join(lines, "\n"), starts
+	return strings.Join(lines, "\n"), starts, triggers
 }
 
 // traceEvent names what happened to the open capture between two steps: its kind, the incident type and reason it carries and its id.
@@ -246,14 +263,14 @@ func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 		st.at(t, i)
 		event, typ, reason, id := traceEvent(prev, st.s.capture)
 		actions := maps.Clone(st.s.view.Actions)
-		// The recorded trace predates the assist policy.
+		// The recorded seconds carry the rules and classifier actions only; the assist action is masked.
 		delete(actions, "assist")
 		tr.Seconds = append(tr.Seconds, traceSecond{
 			T: samples[i].Time, Fire: actions["rules"], Hard: hardOf(reason), Event: event, ID: normalizeID(id, st.t0.Unix()), Type: typ, Reason: reason,
 			Risk: st.s.view.Risk, Actions: actions,
 		})
 	}
-	tr.Exposition, tr.Starts = traceExposition(t, st.m.metrics)
+	tr.Exposition, tr.Starts, tr.Triggers = traceExposition(t, st.m.metrics)
 	return tr
 }
 
@@ -354,6 +371,15 @@ func TestTraceStartsCounter(t *testing.T) {
 	}
 	require.NotEmpty(t, rules, "no rules series in %v", got.Starts)
 	assert.True(t, strings.HasSuffix(rules, " "+strconv.Itoa(edges)), "want %d edges in %s", edges, rules)
+}
+
+// TestTraceTriggerIsRules checks that every incident the rules trace opens was started by the rules.
+func TestTraceTriggerIsRules(t *testing.T) {
+	got := recordMySQLTrace(t, goldenSamples(t))
+	require.NotEmpty(t, got.Triggers)
+	for _, trigger := range got.Triggers {
+		assert.Equal(t, "rules", trigger)
+	}
 }
 
 func TestNormalizeEngine(t *testing.T) {
