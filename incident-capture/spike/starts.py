@@ -5,7 +5,7 @@ atc_policy_starts_total for the rules and assist policies and whether assist <= 
 """
 import math
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 
 from spike import pmmq
 
@@ -17,11 +17,15 @@ def parse_time(text: str) -> float:
     try:
         return float(text)
     except ValueError:
-        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+        when = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).timestamp()
 
 
-def _total(result: list) -> float:
-    """Sum over the returned series; no series means the counter never appeared, so no starts."""
+def _total(result: list, policy: str) -> float:
+    """Sum over the returned series. The agent exports the counter for every policy it runs, zero included, so
+    no series is a fault (for example a refused model running rules), never zero starts."""
+    if not result:
+        raise ValueError(f'no atc_policy_starts_total{{policy="{policy}"}} series in the window')
     total = 0.0
     for series in result:
         v = float(series["value"][1])
@@ -36,7 +40,7 @@ def compare(start: float, end: float, query=None) -> dict:
     if end <= start:
         raise ValueError("the window must end after it starts")
     window = int(round(end - start))
-    got = {p: _total(query(EXPR.format(policy=p, window=window), at=end)) for p in ("rules", "assist")}
+    got = {p: _total(query(EXPR.format(policy=p, window=window), at=end), p) for p in ("rules", "assist")}
     return {**got, "limit": SLACK * got["rules"], "ok": got["assist"] <= SLACK * got["rules"] + 1e-9}
 
 

@@ -6,6 +6,7 @@ import pytest
 from nvr import data, round4
 from nvr.detect import Detection
 from nvr.features import N_BASE, SIGNALS, Aux
+from nvr.score import paired, verdict as score_verdict
 from nvr.gates import SHIPPED_RULES, GatedRulesPolicy
 from nvr.truth import Incident
 
@@ -65,6 +66,8 @@ def test_freeze_writes_model_file_layout(frozen_dir):
     assert doc["engine"] == "mysql" and doc["version"] == "round4-abc1234" and doc["lab_commit"] == "abc1234"
     assert doc["signals"] == list(SIGNALS) and len(doc["w"]) == len(SIGNALS) + 4
     assert doc["assist_approved"] is False
+    assert set(doc) == {"engine", "version", "lab_commit", "source", "signals", "w", "b", "shadow", "assist",
+                        "assist_approved"}
     assert set(doc["assist"]) == {"cut", "scale", "hold"}
     round4.check_model_file(doc, "mysql", SIGNALS)
     params = json.loads((frozen_dir / "round4" / "params.json").read_text())
@@ -184,22 +187,52 @@ def crit(**kw):
 ])
 def test_score_verdict_criteria(fail, flags):
     assist, rules = crit(**({fail: True} if fail else {}))
-    out = round4.judge(assist, rules, matched=True, min_faults=30)
+    out = round4.judge(assist, rules, matched=True)
     assert (out["misses"]["pass"], out["faster"]["pass"], out["calm_cost"]["pass"]) == flags
-    assert out["pass"] == all(flags)
+    assert out["pass"] == all(flags) == score_verdict(assist, rules, paired(assist, rules))["pass"]
 
 
 def test_score_cost_boundary_is_five_percent():
     k = keys(30)
     rules = det({x: 10 for x in k})
-    assert round4.judge(det({x: 2 for x in k}, calm_fire_s=105), rules, True, 30)["calm_cost"]["pass"]
-    assert not round4.judge(det({x: 2 for x in k}, calm_fire_s=106), rules, True, 30)["calm_cost"]["pass"]
+    assert round4.judge(det({x: 2 for x in k}, calm_fire_s=105), rules, True)["calm_cost"]["pass"]
+    assert not round4.judge(det({x: 2 for x in k}, calm_fire_s=106), rules, True)["calm_cost"]["pass"]
 
 
-def test_score_unmatched_or_too_few_faults_fail():
+def test_score_unmatched_fails():
     assist, rules = crit()
-    assert not round4.judge(assist, rules, matched=False, min_faults=30)["pass"]
-    assert not round4.judge(assist, rules, matched=True, min_faults=31)["pass"]
+    assert not round4.judge(assist, rules, matched=False)["pass"]
+
+
+def test_validity_counts_injected_faults_not_incidents():
+    s = synth()   # two lock faults
+    s.faults = s.faults + [(T0 + 1, T0 + 2, "spike")]
+    assert round4.validity([s, s], min_faults=4) == {"valid": True, "n": 4, "need": 4}
+    assert not round4.validity([s, s], min_faults=5)["valid"]
+
+
+def test_few_faults_print_invalid_but_pass_fail_follows_the_criteria(frozen_dir, monkeypatch, capsys):
+    do_freeze()
+    base = data.RESULTS / "test4" / "r1"
+    base.mkdir(parents=True)
+    (base / "meta.json").write_text(json.dumps({"started": 9e18}))
+    monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: [synth(seed=5)])
+    code = round4.score()   # default need is 200; the set has 2
+    out = capsys.readouterr().out
+    assert "TEST SET: INVALID (2 injected faults" in out
+    verdict_line = [x for x in out.splitlines() if x.startswith("ROUND 4:")][0]
+    assert verdict_line == ("ROUND 4: PASS" if code == 0 else "ROUND 4: FAIL")
+    doc = json.loads((frozen_dir / "round4" / "score.json").read_text())
+    assert doc["test_set"]["valid"] is False and doc["pass"] == (code == 0)
+    monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: [synth(seed=5)])
+    assert round4.score(min_faults=2) == code
+    assert "TEST SET: VALID" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("bad", ["", "xyz", "abc12", "ABCDEF1", "a" * 41])
+def test_lab_commit_must_be_hex_7_to_40(bad):
+    with pytest.raises(SystemExit):
+        round4.main(["freeze", "--lab-commit", bad])
 
 
 def test_score_end_to_end_on_a_tiny_set(frozen_dir, monkeypatch, capsys):
@@ -208,13 +241,14 @@ def test_score_end_to_end_on_a_tiny_set(frozen_dir, monkeypatch, capsys):
     base.mkdir(parents=True)
     (base / "meta.json").write_text(json.dumps({"started": 9e18}))
     monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: [synth(seed=5)])
-    assert round4.score(min_faults=2) in (0, 1)
+    code = round4.score(min_faults=2)
     text = capsys.readouterr().out
-    for word in ("misses", "faster", "calm"):
+    for word in ("(1) misses", "(2) faster", "(3) calm"):
         assert word in text
-    assert ("PASS" in text) or ("FAIL" in text)
     doc = json.loads((frozen_dir / "round4" / "score.json").read_text())
-    assert set(doc["criteria"]) >= {"misses", "faster", "calm_cost"} and "pass" in doc
+    assert set(doc["criteria"]) == {"misses", "faster", "calm_cost", "matched"} and doc["test_set"]["valid"]
+    assert doc["pass"] == all(c["pass"] for c in doc["criteria"].values()) == (code == 0)
+    assert f"ROUND 4: {'PASS' if code == 0 else 'FAIL'}" in text
 
 
 def test_score_refuses_a_freeze_newer_than_the_test_data(frozen_dir):

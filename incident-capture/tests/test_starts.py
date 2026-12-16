@@ -30,11 +30,21 @@ def test_limit_is_five_percent_over_rules():
     assert not starts.compare(0, 60, fake(100, 105.5)[0])["ok"]
 
 
-def test_series_are_summed_and_missing_series_count_as_zero():
+def test_series_are_summed():
+    out = starts.compare(0, 60, lambda e, at=None: [{"value": [1, "3"]}, {"value": [1, "4.5"]}])
+    assert out["rules"] == 7.5 and out["assist"] == 7.5
+
+
+@pytest.mark.parametrize("missing", ["assist", "rules"])
+def test_a_missing_series_is_an_error_not_zero(missing, capsys, monkeypatch):
     def q(expr, at=None):
-        return [{"value": [1, "3"]}, {"value": [1, "4.5"]}] if "rules" in expr else []
-    out = starts.compare(0, 60, q)
-    assert out["rules"] == 7.5 and out["assist"] == 0.0 and out["ok"]
+        return [] if f'policy="{missing}"' in expr else vm(5)
+    with pytest.raises(ValueError, match=missing):
+        starts.compare(0, 60, q)
+    monkeypatch.setattr(starts.pmmq, "query", q)
+    assert starts.main(["0", "60"]) == 2
+    out = capsys.readouterr()
+    assert missing in out.err and "yes" not in out.out
 
 
 def test_bad_window_and_bad_value_are_refused():
@@ -47,6 +57,7 @@ def test_bad_window_and_bad_value_are_refused():
 def test_times_accept_unix_seconds_and_iso():
     assert starts.parse_time("1700000000") == 1700000000.0
     assert starts.parse_time("2026-12-16T00:00:00Z") == 1797379200.0
+    assert starts.parse_time("2026-12-16T00:00:00") == 1797379200.0   # no zone means UTC
 
 
 def test_main_prints_both_and_the_verdict(capsys, monkeypatch):

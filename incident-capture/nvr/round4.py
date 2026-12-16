@@ -4,6 +4,7 @@ shipped rules alone. `python -m nvr.round4 freeze --lab-commit <sha>` tunes on d
 tuned (ruling R1); no DQN (R2). Scoring is round 3's: nvr.detect delays, nvr.score.paired / verdict."""
 import argparse
 import json
+import re
 import sys
 
 import numpy as np
@@ -103,9 +104,9 @@ def freeze(dev: list, lab_commit: str, dev_runs: list) -> dict:
     return params
 
 
-def judge(assist: detect.Detection, rules: detect.Detection, matched: bool = True, min_faults: int = MIN_FAULTS,
+def judge(assist: detect.Detection, rules: detect.Detection, matched: bool = True,
           cmp: dict | None = None) -> dict:
-    """Per-criterion results. The overall pass is nvr.score.verdict (round 3's) plus the test-set size."""
+    """Per-criterion results. The overall pass is exactly nvr.score.verdict (round 3's), criteria (1) to (3)."""
     cmp = cmp or paired(assist, rules)
     v = verdict(assist, rules, cmp, matched)
     fa, fr = detect.fire_per_calm_hour(assist), detect.fire_per_calm_hour(rules)
@@ -113,21 +114,24 @@ def judge(assist: detect.Detection, rules: detect.Detection, matched: bool = Tru
            "faster": {"pass": bool(cmp["ci"][1] < 0), "mean": cmp["mean"], "ci": list(cmp["ci"]),
                       "n_both": cmp["n_both"]},
            "calm_cost": {"pass": fa <= COST_SLACK * fr, "assist": fa, "rules": fr},
-           "matched": {"pass": matched}, "faults": {"pass": rules.incidents >= min_faults, "n": rules.incidents,
-                                                    "need": min_faults}}
-    out["pass"] = bool(v["pass"] and out["faults"]["pass"])
-    out["reasons"] = v["reasons"] + ([] if out["faults"]["pass"] else
-                                     [f"only {rules.incidents} injected faults, need {min_faults}"])
-    assert v["pass"] == (out["misses"]["pass"] and out["faster"]["pass"] and out["calm_cost"]["pass"]
-                         and matched), "verdict and criteria disagree"
+           "matched": {"pass": matched}, "pass": bool(v["pass"]), "reasons": v["reasons"]}
+    if v["pass"] != (out["misses"]["pass"] and out["faster"]["pass"] and out["calm_cost"]["pass"] and matched):
+        raise RuntimeError("verdict and criteria disagree")
     return out
+
+
+def validity(services: list, min_faults: int = MIN_FAULTS) -> dict:
+    """The test set's size, counted from the injected fault windows (harmless spikes left out). A condition on
+    the data, not a pass criterion."""
+    n = sum(1 for s in services for f in s.faults if f[2] != detect.DECOY)
+    return {"valid": n >= min_faults, "n": n, "need": min_faults}
 
 
 def _flag(ok: bool) -> str:
     return "PASS" if ok else "FAIL"
 
 
-def _report(res: dict, rules, assist, cmp: dict) -> list[str]:
+def _report(res: dict, rules, assist, cmp: dict, valid: dict) -> list[str]:
     lines = ["| Policy | Incidents | Misses | Median delay s | Firing-s per calm hour |", "|---|---|---|---|---|"]
     for name, r in (("Shipped rules", rules), ("Assist (rules + perceptron)", assist)):
         med = f"{np.median(r.delays):.1f}" if r.delays else "-"
@@ -141,8 +145,9 @@ def _report(res: dict, rules, assist, cmp: dict) -> list[str]:
               f"(3) calm firing no more than rules + 5% ({c['calm_cost']['assist']:.1f} vs "
               f"{c['calm_cost']['rules']:.1f}): {_flag(c['calm_cost']['pass'])}",
               f"operating point matched on dev: {_flag(c['matched']['pass'])}",
-              f"at least {c['faults']['need']} injected faults (have {c['faults']['n']}): {_flag(c['faults']['pass'])}",
-              "", f"ROUND 4: {_flag(c['pass'])}"]
+              "", f"ROUND 4: {_flag(c['pass'])}",
+              f"TEST SET: {'VALID' if valid['valid'] else 'INVALID'} ({valid['n']} injected faults, "
+              f"need at least {valid['need']})"]
     return lines + [f"- {r}" for r in c["reasons"]]
 
 
@@ -164,10 +169,12 @@ def score(min_faults: int = MIN_FAULTS) -> int:
     rules = detect.evaluate(baseline_policy(), test)
     assist = detect.evaluate(assist_policy(w, params["classifier"]["b"], a["scale"], a["hold"], a["cut"]), test)
     cmp = paired(assist, rules)
-    res = judge(assist, rules, params["matched"]["assist"], min_faults, cmp)
-    print("\n".join(_report(res, rules, assist, cmp)))
+    res = judge(assist, rules, params["matched"]["assist"], cmp)
+    valid = validity(test, min_faults)
+    print("\n".join(_report(res, rules, assist, cmp, valid)))
     (out / "score.json").write_text(json.dumps(
-        {"criteria": {k: res[k] for k in ("misses", "faster", "calm_cost", "matched", "faults")},
+        {"criteria": {k: res[k] for k in ("misses", "faster", "calm_cost", "matched")},
+         "test_set": valid,
          "pass": res["pass"], "reasons": res["reasons"], "verdict": doc["verdict"],
          "assist_settings": a, "test_runs": sorted({s.run for s in test}),
          "diffs": cmp["diffs"], "mcnemar_p": cmp["mcnemar_p"]}, indent=1))
@@ -178,11 +185,17 @@ def _dev() -> list:
     return [s for s in data.load_set("dev") if s.run not in DEV_DROPPED]
 
 
+def _lab_commit(text: str) -> str:
+    if not re.fullmatch(r"[0-9a-f]{7,40}", text):
+        raise argparse.ArgumentTypeError("a lab commit is 7 to 40 lowercase hex characters")
+    return text
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="nvr.round4")
     sub = ap.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("freeze")
-    f.add_argument("--lab-commit", required=True)
+    f.add_argument("--lab-commit", required=True, type=_lab_commit)
     sub.add_parser("score")
     a = ap.parse_args(argv)
     if a.cmd == "score":
