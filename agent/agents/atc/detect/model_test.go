@@ -27,7 +27,7 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 )
 
-const mysqlModelFile = "../engine/mysql/classifier_mysql_round3.json"
+const mysqlModelFile = "../engine/mysql/testdata/classifier_mysql_round3.json"
 
 var round3Weights = []float64{
 	1.0756759298641003, 0.1315233777166755, 0.8470395500392598, 0.13497513868242278, 0.19354578739863573,

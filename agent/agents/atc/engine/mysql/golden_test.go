@@ -71,6 +71,16 @@ type goldenOut struct {
 	rc    bool
 }
 
+// round3Model loads the frozen round-3 weights the golden file was computed with. They are no longer the embedded model.
+func round3Model(t *testing.T) detect.Model {
+	t.Helper()
+	data, err := os.ReadFile("testdata/classifier_mysql_round3.json")
+	require.NoError(t, err)
+	model, err := detect.LoadModel(data, name, New().Signals())
+	require.NoError(t, err)
+	return model
+}
+
 func replayGolden(t *testing.T, g golden) []goldenOut {
 	t.Helper()
 	e := New()
@@ -78,9 +88,7 @@ func replayGolden(t *testing.T, g golden) []goldenOut {
 	normals, feats := detect.NewNormals(n), detect.NewFeatures(n)
 	rules := detect.NewRatioRules(ruleSigns, round3Rules)
 	rcRules := detect.NewRatioRules(ruleSigns, detect.RuleParams{Scale: g.Params.RulesClassifier.Scale, Hold: g.Params.RulesClassifier.Hold, Confirm: 10})
-	model, err := e.Model()
-	require.NoError(t, err)
-	clf := model.Classifier
+	clf := round3Model(t).Classifier
 	out := make([]goldenOut, 0, len(g.Rows))
 	for _, row := range g.Rows {
 		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, goldenSinceChangeS)
@@ -122,7 +130,5 @@ func TestGoldenClassifier(t *testing.T) {
 	for k, o := range replayGolden(t, g) {
 		require.InDelta(t, g.Rows[k].ClassifierScore, o.score, 1e-9, "row %d", k)
 	}
-	model, err := New().Model()
-	require.NoError(t, err)
-	assert.Equal(t, 0.635, model.Classifier.Cut)
+	assert.Equal(t, 0.635, round3Model(t).Classifier.Cut)
 }

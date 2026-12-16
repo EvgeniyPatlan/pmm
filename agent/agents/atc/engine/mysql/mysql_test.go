@@ -15,6 +15,7 @@
 package mysql
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -107,8 +108,15 @@ func TestEngineIdentity(t *testing.T) {
 	assert.Equal(t, "mysql", e.Name())
 	m, err := e.Model()
 	require.NoError(t, err)
-	assert.Equal(t, "round3-cba454d", m.Version)
+	assert.True(t, strings.HasPrefix(m.Version, "round4-"), m.Version)
 	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector(e.Rules()).Thresholds())
+}
+
+func TestEmbeddedModelIsRound4(t *testing.T) {
+	m, err := New().Model()
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(m.Version, "round4-"), m.Version)
+	assert.False(t, m.AssistApproved)
 }
 
 func TestDigestSecondsSumsSchemas(t *testing.T) {

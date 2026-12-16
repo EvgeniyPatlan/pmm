@@ -76,6 +76,8 @@ func newAssistRig(t *testing.T, configured string, approved bool, p pattern) ass
 	require.NoError(t, err)
 	model.AssistApproved = approved
 	model.Assist.Cut = assistCut
+	// Distinct values, so a test sees a swapped scale and hold whatever the shipped model holds.
+	model.Assist.Scale, model.Assist.Hold = 1.5, 3
 	built := new([]detect.RuleParams)
 	h := newHarness(t, configured)
 	h.d.engines[0] = testEngine{Engine: modelEngine{Engine: mysql.New(), model: model, built: built}, h: h}

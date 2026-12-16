@@ -37,8 +37,8 @@ const (
 	procRoot = "/proc"
 )
 
-//go:embed classifier_mysql_round3.json
-var modelRound3 []byte
+//go:embed classifier_mysql_round4.json
+var modelRound4 []byte
 
 type adapter struct{}
 
@@ -81,7 +81,7 @@ func (adapter) Rules() detect.RuleParams {
 }
 
 func (adapter) Model() (detect.Model, error) {
-	return detect.LoadModel(modelRound3, name, signals)
+	return detect.LoadModel(modelRound4, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {

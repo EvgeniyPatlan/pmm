@@ -248,10 +248,23 @@ func hardOf(reason string) string {
 }
 
 // recordMySQLTrace replays samples through one shadow-mode service and records each second.
+func round3Model(t *testing.T) detect.Model {
+	t.Helper()
+	data, err := os.ReadFile("engine/mysql/testdata/classifier_mysql_round3.json")
+	require.NoError(t, err)
+	model, err := detect.LoadModel(data, "mysql", mysql.New().Signals())
+	require.NoError(t, err)
+	return model
+}
+
 func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 	t.Helper()
 	idx := 0
-	st := newStepper(t, config.ATCModeShadow, func(float64) sample.Sample { return samples[idx] })
+	// The frozen trace was recorded with the round-3 weights and shadow cut; round 4 ships a different shadow cut,
+	// so the trace replays the round-3 file kept in testdata.
+	h := newHarness(t, config.ATCModeShadow)
+	h.d.engines[0] = testEngine{Engine: modelEngine{Engine: mysql.New(), model: round3Model(t), built: new([]detect.RuleParams)}, h: h}
+	st := newStepperOn(t, h, func(float64) sample.Sample { return samples[idx] })
 	var tr trace
 	for i := range samples {
 		idx = i

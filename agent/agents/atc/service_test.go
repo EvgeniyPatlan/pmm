@@ -312,7 +312,7 @@ func TestNewServiceSurvivesInvalidModel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, s.assist)
 	assert.Equal(t, "none", modelLabel(badModelEngine{mysql.New()}))
-	assert.Equal(t, "round3-cba454d", modelLabel(mysql.New()))
+	assert.Equal(t, "round4-59ac988", modelLabel(mysql.New()))
 }
 
 func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
