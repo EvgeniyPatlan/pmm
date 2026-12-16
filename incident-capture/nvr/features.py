@@ -31,11 +31,12 @@ class Aux:
     values: tuple[float | None, ...]   # raw SIGNALS values; all None for a missing row
     max_connections: int
     disk_busy: float | None            # busiest disk's busy share; None when not recorded
+    t: float | None = None             # the row's time: the gated rules' windows are in seconds, rows are not
 
 
 def _aux(row: dict, values: list[float | None]) -> Aux:
     mc = row.get("max_connections")
-    return Aux(tuple(values), int(mc) if mc else DEFAULT_MAX_CONNECTIONS, row.get("disk_busy"))
+    return Aux(tuple(values), int(mc) if mc else DEFAULT_MAX_CONNECTIONS, row.get("disk_busy"), row["t"])
 
 
 def _value(row: dict, name: str) -> float | None:

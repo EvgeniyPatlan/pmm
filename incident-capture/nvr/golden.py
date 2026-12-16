@@ -3,6 +3,11 @@
 `python -m nvr.golden <rec-*.jsonl> <params.json> <out.json.gz> [--seconds N]` replays the first N seconds of one
 service's recording through the round-3 code and writes, per row: the raw values, the policy input x (features
 plus the idle capture-machine state, as round 3 asked), and what each policy decided. No new logic.
+
+With `--gates` it writes the gated rules' vectors instead (engine/mysql/testdata/golden-gates.json.gz): the rows
+carry the trace test's gate overlay (agent/agents/atc/trace_test.go goldenSamples) and, per row, the shipped gated
+rules' decision and hard limit, and the assist decision (gated rules at the assist scale and hold, or the
+classifier above the assist cut).
 """
 import argparse
 import gzip
@@ -13,7 +18,13 @@ import numpy as np
 
 from nvr.detect import IDLE_STATE
 from nvr.features import SIGNALS, Normals, _value, features
+from nvr.gates import SHIPPED_RULES, GatedRulesPolicy
 from nvr.policies import ClassifierPolicy, EitherPolicy, RulesPolicy
+
+# The trace test's overlay, so that each hard limit occurs in the round-3 golden rows.
+GATE_MAX_CONNECTIONS, GATE_DISK_BUSY = 151, 0.2
+CONN_WINDOW, CONN_WINDOW_MAX = range(100, 105), 15
+DISK_WINDOW, DISK_WINDOW_BUSY = range(2716, 2734), 0.95
 
 
 def _policies(params: dict):
@@ -41,16 +52,56 @@ def export(rows: list[dict], params: dict) -> dict:
     return {"signals": list(SIGNALS), "params": params, "rows": out}
 
 
+def gate_overlay(rows: list[dict]) -> list[dict]:
+    """Copies of rows with the gate inputs the trace test sets; missing rows carry none, as there."""
+    out = []
+    for k, row in enumerate(rows):
+        if not row.get("ok"):
+            out.append(row)
+            continue
+        out.append({**row, "max_connections": CONN_WINDOW_MAX if k in CONN_WINDOW else GATE_MAX_CONNECTIONS,
+                    "disk_busy": DISK_WINDOW_BUSY if k in DISK_WINDOW else GATE_DISK_BUSY})
+    return out
+
+
+def export_gates(rows: list[dict], params: dict) -> dict:
+    rows = gate_overlay(rows)
+    t, X, missing, aux = features(rows, Normals())
+    c, rc = params["classifier"], params["rules_classifier"]
+    assist = {"scale": rc["scale"], "hold": rc["hold"], "confirm": SHIPPED_RULES["confirm"], "cut": rc["cut"]}
+    shipped = GatedRulesPolicy(SHIPPED_RULES)
+    gated = GatedRulesPolicy({k: v for k, v in assist.items() if k != "cut"})
+    clf = ClassifierPolicy(np.array(c["w"]), c["b"], assist["cut"])
+    out = []
+    for k, row in enumerate(rows):
+        x = np.concatenate([X[k], IDLE_STATE])
+        fire = shipped.decide(x, aux[k])
+        assisting = gated.decide(x, aux[k])
+        out.append({"t": float(t[k]), "missing": bool(missing[k]),
+                    "values": [_value(row, name) for name in SIGNALS],
+                    "x": [float(v) for v in x],
+                    "gated_rules": fire, "hard": shipped.last_hard,
+                    "classifier_score": float(clf.score(x)),
+                    "assist": bool(assisting or clf.decide(x))})
+    return {"signals": list(SIGNALS),
+            "params": {"rules": dict(SHIPPED_RULES), "assist": assist, "classifier": {"w": c["w"], "b": c["b"]}},
+            "rows": out}
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m nvr.golden")
     p.add_argument("recording")
     p.add_argument("params")
     p.add_argument("out")
     p.add_argument("--seconds", type=int, default=3600)
+    p.add_argument("--gates", action="store_true", help="write the gated rules' vectors")
     a = p.parse_args(argv)
     rows = [json.loads(line) for line in Path(a.recording).read_text().splitlines() if line.strip()][: a.seconds]
     params = json.loads(Path(a.params).read_text())
-    doc = export(rows, {k: params[k] for k in ("rules", "rules_classifier", "classifier")})
+    if a.gates:
+        doc = export_gates(rows, {k: params[k] for k in ("rules_classifier", "classifier")})
+    else:
+        doc = export(rows, {k: params[k] for k in ("rules", "rules_classifier", "classifier")})
     doc["source"] = {"recording": Path(a.recording).name, "run": Path(a.recording).parent.name, "seconds": len(rows)}
     Path(a.out).write_bytes(gzip.compress(json.dumps(doc).encode()))
     return 0

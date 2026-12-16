@@ -62,3 +62,47 @@ def test_main_writes_gzip(tmp_path):
     assert main([str(rec), str(params), str(out), "--seconds", "60"]) == 0
     doc = json.loads(gzip.decompress(out.read_bytes()))
     assert len(doc["rows"]) == 60 and doc["source"]["recording"] == "rec-db1.jsonl"
+
+
+GATE_PARAMS = {"rules_classifier": {"scale": 1.5, "hold": 3, "cut": 0.7}, "classifier": PARAMS["classifier"]}
+
+
+def test_gates_overlay_matches_the_trace_test():
+    from nvr.golden import gate_overlay
+    rs = [{"t": float(k), "ok": k != 2720} for k in range(3000)]
+    out = gate_overlay(rs)
+    assert [r["max_connections"] for r in out[99:106]] == [151, 15, 15, 15, 15, 15, 151]
+    assert [r.get("disk_busy") for r in out[2715:2735]] == [0.2] + [0.95] * 4 + [None] + [0.95] * 13 + [0.2]
+    assert "max_connections" not in out[2720] and "max_connections" not in rs[0], "missing rows and the input stay as they are"
+
+
+def test_gates_export_matches_gated_policies():
+    from nvr.gates import SHIPPED_RULES, GatedRulesPolicy
+    from nvr.golden import export_gates, gate_overlay
+    rs = rows()
+    doc = export_gates(rs, GATE_PARAMS)
+    assert doc["params"]["rules"] == SHIPPED_RULES
+    assert doc["params"]["assist"] == {"scale": 1.5, "hold": 3, "confirm": 10, "cut": 0.7}
+    t, X, missing, aux = features(gate_overlay(rs), Normals())
+    shipped, gated = GatedRulesPolicy(SHIPPED_RULES), GatedRulesPolicy({"scale": 1.5, "hold": 3})
+    clf = ClassifierPolicy(np.array(PARAMS["classifier"]["w"]), PARAMS["classifier"]["b"], 0.7)
+    for k, row in enumerate(doc["rows"]):
+        x = np.concatenate([X[k], IDLE_STATE])
+        assert row["x"] == [float(v) for v in x]
+        assert row["gated_rules"] == shipped.decide(x, aux[k]) and row["hard"] == shipped.last_hard
+        assert row["assist"] == (gated.decide(x, aux[k]) or clf.decide(x))
+    assert [r["hard"] for r in doc["rows"][100:105]] == ["connections"] * 5
+    assert any(r["gated_rules"] and not r["hard"] for r in doc["rows"])
+
+
+def test_main_gates_writes_gzip(tmp_path):
+    rec = tmp_path / "rec-db1.jsonl"
+    rec.write_text("".join(json.dumps(r) + "\n" for r in rows(200)))
+    params = tmp_path / "params.json"
+    params.write_text(json.dumps({**PARAMS, "rules": {"scale": 9.0, "hold": 9}}))
+    out = tmp_path / "g.json.gz"
+    assert main(["--gates", str(rec), str(params), str(out), "--seconds", "150"]) == 0
+    doc = json.loads(gzip.decompress(out.read_bytes()))
+    assert len(doc["rows"]) == 150 and doc["source"]["recording"] == "rec-db1.jsonl"
+    assert doc["params"]["rules"] == {"scale": 1.0, "hold": 2, "confirm": 10}
+    assert "gated_rules" in doc["rows"][0] and "rules" not in doc["rows"][0]

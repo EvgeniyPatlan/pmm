@@ -188,7 +188,7 @@ def test_new_rows_carry_gate_inputs():
     r = row(T0, Threads_running=3.0)
     r.update(max_connections=200, disk_busy=0.4)
     *_, aux = features([r], Normals())
-    assert aux[0] == Aux(aux[0].values, 200, 0.4)
+    assert aux[0] == Aux(aux[0].values, 200, 0.4, T0)
 
 
 def test_missing_row_aux():
