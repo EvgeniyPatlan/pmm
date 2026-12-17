@@ -67,7 +67,18 @@ var (
 	engineOnly   = regexp.MustCompile(`\{engine="[^"]*"\}`)
 	engineFirst  = regexp.MustCompile(`\{engine="[^"]*",`)
 	engineInside = regexp.MustCompile(`,engine="[^"]*"`)
+	triggerLabel = regexp.MustCompile(`,trigger="([^"]*)"`)
+	versionLabel = regexp.MustCompile(`,version="[^"]*"`)
 )
+
+// maskNewLabels removes what the recorded trace has no column for: the trigger of an incident and the version of the model.
+func maskNewLabels(line string) string {
+	line = triggerLabel.ReplaceAllString(line, "")
+	if strings.HasPrefix(line, "atc_model_info") {
+		line = versionLabel.ReplaceAllString(line, "")
+	}
+	return line
+}
 
 // normalizeEngine drops the engine label from one exposition line, whatever its position among the labels.
 func normalizeEngine(line string) string {
@@ -104,7 +115,13 @@ type traceSecond struct {
 type trace struct {
 	Seconds    []traceSecond `json:"seconds"`
 	Exposition string        `json:"exposition"`
+	// Starts are the atc_policy_starts_total lines the exposition leaves out; they are not recorded.
+	Starts []string `json:"-"`
+	// Triggers are the trigger labels of the atc_incident_info lines, which the exposition masks.
+	Triggers []string `json:"-"`
 }
+
+const startsMetric = "atc_policy_starts_total"
 
 func goldenSamples(t *testing.T) []sample.Sample {
 	t.Helper()
@@ -161,7 +178,9 @@ func goldenSamples(t *testing.T) []sample.Sample {
 	return out
 }
 
-func traceExposition(t *testing.T, c prometheus.Collector) string {
+// traceExposition returns the normalized atc_* lines of c, apart from them the lines of startsMetric and the
+// trigger label of each incident.
+func traceExposition(t *testing.T, c prometheus.Collector) (string, []string, []string) {
 	t.Helper()
 	reg := prometheus.NewRegistry()
 	require.NoError(t, reg.Register(c))
@@ -172,15 +191,21 @@ func traceExposition(t *testing.T, c prometheus.Collector) string {
 	for _, mf := range mfs {
 		require.NoError(t, enc.Encode(mf))
 	}
-	var lines []string
+	var lines, starts, triggers []string
 	for line := range strings.SplitSeq(buf.String(), "\n") {
-		if !strings.HasPrefix(line, "atc_") {
-			continue
+		switch {
+		case strings.HasPrefix(line, startsMetric):
+			starts = append(starts, normalizeEngine(line))
+		case strings.Contains(line, `policy="assist"`):
+		case strings.HasPrefix(line, "atc_"):
+			if strings.HasPrefix(line, "atc_incident_info") {
+				triggers = append(triggers, triggerLabel.FindStringSubmatch(line)[1])
+			}
+			lines = append(lines, maskNewLabels(normalizeEngine(line)))
 		}
-		lines = append(lines, normalizeEngine(line))
 	}
 	slices.Sort(lines)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), starts, triggers
 }
 
 // traceEvent names what happened to the open capture between two steps: its kind, the incident type and reason it carries and its id.
@@ -223,10 +248,23 @@ func hardOf(reason string) string {
 }
 
 // recordMySQLTrace replays samples through one shadow-mode service and records each second.
+func round3Model(t *testing.T) detect.Model {
+	t.Helper()
+	data, err := os.ReadFile("engine/mysql/testdata/classifier_mysql_round3.json")
+	require.NoError(t, err)
+	model, err := detect.LoadModel(data, "mysql", mysql.New().Signals())
+	require.NoError(t, err)
+	return model
+}
+
 func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 	t.Helper()
 	idx := 0
-	st := newStepper(t, config.ATCModeShadow, func(float64) sample.Sample { return samples[idx] })
+	// The frozen trace was recorded with the round-3 weights and shadow cut; round 4 ships a different shadow cut,
+	// so the trace replays the round-3 file kept in testdata.
+	h := newHarness(t, config.ATCModeShadow)
+	h.d.engines[0] = testEngine{Engine: modelEngine{Engine: mysql.New(), model: round3Model(t), built: new([]detect.RuleParams)}, h: h}
+	st := newStepperOn(t, h, func(float64) sample.Sample { return samples[idx] })
 	var tr trace
 	for i := range samples {
 		idx = i
@@ -238,12 +276,14 @@ func recordMySQLTrace(t *testing.T, samples []sample.Sample) trace {
 		st.at(t, i)
 		event, typ, reason, id := traceEvent(prev, st.s.capture)
 		actions := maps.Clone(st.s.view.Actions)
+		// The recorded seconds carry the rules and classifier actions only; the assist action is masked.
+		delete(actions, "assist")
 		tr.Seconds = append(tr.Seconds, traceSecond{
 			T: samples[i].Time, Fire: actions["rules"], Hard: hardOf(reason), Event: event, ID: normalizeID(id, st.t0.Unix()), Type: typ, Reason: reason,
 			Risk: st.s.view.Risk, Actions: actions,
 		})
 	}
-	tr.Exposition = traceExposition(t, st.m.metrics)
+	tr.Exposition, tr.Starts, tr.Triggers = traceExposition(t, st.m.metrics)
 	return tr
 }
 
@@ -322,6 +362,37 @@ func sameSecond(w, g traceSecond) bool {
 	return w.T == g.T && w.Fire == g.Fire && w.Hard == g.Hard && w.Event == g.Event && w.ID == g.ID &&
 		w.Type == g.Type && w.Reason == g.Reason && maps.Equal(w.Actions, g.Actions) &&
 		math.Abs(w.Risk-g.Risk) <= riskTolerance
+}
+
+// TestTraceStartsCounter checks the rules counter against the 0 to 1 edges of the rules action in the trace; captures
+// merge fire runs, so it is not the number of start events.
+func TestTraceStartsCounter(t *testing.T) {
+	got := recordMySQLTrace(t, goldenSamples(t))
+	edges, prev := 0, false
+	for _, s := range got.Seconds {
+		if s.Fire && !prev {
+			edges++
+		}
+		prev = s.Fire
+	}
+	require.Positive(t, edges)
+	var rules string
+	for _, line := range got.Starts {
+		if strings.Contains(line, `policy="rules"`) {
+			rules = line
+		}
+	}
+	require.NotEmpty(t, rules, "no rules series in %v", got.Starts)
+	assert.True(t, strings.HasSuffix(rules, " "+strconv.Itoa(edges)), "want %d edges in %s", edges, rules)
+}
+
+// TestTraceTriggerIsRules checks that every incident the rules trace opens was started by the rules.
+func TestTraceTriggerIsRules(t *testing.T) {
+	got := recordMySQLTrace(t, goldenSamples(t))
+	require.NotEmpty(t, got.Triggers)
+	for _, trigger := range got.Triggers {
+		assert.Equal(t, "rules", trigger)
+	}
 }
 
 func TestNormalizeEngine(t *testing.T) {

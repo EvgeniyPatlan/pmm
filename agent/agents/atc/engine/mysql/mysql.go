@@ -33,13 +33,12 @@ import (
 )
 
 const (
-	name         = "mysql"
-	modelVersion = "round3-cba454d"
-	procRoot     = "/proc"
+	name     = "mysql"
+	procRoot = "/proc"
 )
 
-//go:embed classifier_round3.json
-var classifierRound3 []byte
+//go:embed classifier_mysql_round4.json
+var modelRound4 []byte
 
 type adapter struct{}
 
@@ -73,20 +72,16 @@ func (adapter) NewSource(cred string) (engine.Source, error) {
 	return sampler.New(sampler.MySQLDialer(c), unixNow, procRoot), nil
 }
 
-func (adapter) NewDetector() engine.Detector {
-	return &detector{rules: newRules(round3Rules)}
+func (adapter) NewDetector(p detect.RuleParams) engine.Detector {
+	return &detector{p: p, rules: newRules(p)}
 }
 
-func (adapter) Classifier() detect.Classifier {
-	c, err := detect.LoadClassifier(classifierRound3, len(signals))
-	if err != nil {
-		panic("embedded classifier: " + err.Error())
-	}
-	return c
+func (adapter) Rules() detect.RuleParams {
+	return round3Rules
 }
 
-func (adapter) ModelVersion() string {
-	return modelVersion
+func (adapter) Model() (detect.Model, error) {
+	return detect.LoadModel(modelRound4, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {
@@ -107,6 +102,7 @@ func unixNow() float64 {
 
 // detector is the MySQL decision state of one service.
 type detector struct {
+	p     detect.RuleParams
 	carry carry
 	rules *rules
 	lat   latCarry
@@ -125,7 +121,7 @@ func (d *detector) TypeOf(s sample.Sample, ratios []float64, disk detect.DiskWri
 }
 
 func (d *detector) Thresholds() []float64 {
-	return detect.Thresholds(ruleSigns, round3Rules, len(signals))
+	return detect.Thresholds(ruleSigns, d.p, len(signals))
 }
 
 func (d *detector) Latency(s sample.Sample) (*float64, *float64) {

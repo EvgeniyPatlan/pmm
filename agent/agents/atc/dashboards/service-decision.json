@@ -236,7 +236,7 @@
       "id": 3,
       "type": "state-timeline",
       "title": "Would start a capture",
-      "description": "",
+      "description": "1 while the policy would start a capture. rules is the shipped rules, classifier the shadow score, assist the rules plus the model.",
       "gridPos": {
         "x": 12,
         "y": 9,
@@ -253,20 +253,70 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (policy) (atc_policy_action{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (policy) (atc_policy_action{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"policy\", \"rules\", \"\", \"\") or label_replace(vector(0), \"policy\", \"classifier\", \"\", \"\") or label_replace(vector(0), \"policy\", \"assist\", \"\", \"\")",
           "legendFormat": "{{policy}}",
           "refId": "A",
           "format": "time_series"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "off",
+                  "color": "transparent"
+                },
+                "1": {
+                  "text": "on",
+                  "color": "red"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     },
     {
       "id": 4,
+      "type": "stat",
+      "title": "Capture starts by policy",
+      "description": "How many times each policy would have started a capture in the time range.",
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 12,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (policy) (increase(atc_policy_starts_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "legendFormat": "{{policy}}",
+          "refId": "A",
+          "format": "time_series",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 5,
       "type": "state-timeline",
       "title": "Guards",
       "description": "A guard is on while it blocks or stops bursts; it clears 30 s after its cause.",
       "gridPos": {
-        "x": 0,
+        "x": 12,
         "y": 17,
         "w": 12,
         "h": 8
@@ -309,13 +359,13 @@
       }
     },
     {
-      "id": 5,
+      "id": 6,
       "type": "table",
       "title": "Mode and model",
       "description": "Capture mode of each service and the classifier version of its agent.",
       "gridPos": {
-        "x": 12,
-        "y": 17,
+        "x": 0,
+        "y": 25,
         "w": 12,
         "h": 8
       },

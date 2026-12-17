@@ -25,6 +25,8 @@ class FakeCursor:
             raise pymysql.err.OperationalError(2013, "Lost connection")
         if "global_status" in sql:
             self.rows = [{"name": k, "val": str(v)} for k, v in self.conn.status.items()]
+        elif "@@max_connections" in sql:
+            self.rows = [{"v": self.conn.world.max_connections}]
         elif "histogram" in sql:
             self.rows = [{"hi": hi, "n": n} for hi, n in self.conn.hist.items()]
         else:
@@ -69,6 +71,8 @@ class World:
         self.sqls = []
         self.status = {n: 0 for n in GAUGES + COUNTERS}
         self.hist = {}
+        self.max_connections = 151
+        self.diskstats = ""
         self.fail_next = False
         self.open = 0
         self.max_open = 0
@@ -91,7 +95,7 @@ class Clock:
 
 def make():
     w, c = World(), Clock()
-    return w, c, Recorder(w.factory, "db1", clock=c, sleep=lambda s: None)
+    return w, c, Recorder(w.factory, "db1", clock=c, sleep=lambda s: None, diskstats=lambda: w.diskstats)
 
 
 def test_row_has_rates_from_two_ticks():
@@ -185,3 +189,57 @@ def test_run_writes_jsonl_until_stopped(tmp_path):
     rec.run(out, stop)
     lines = [json.loads(x) for x in out.read_text().splitlines()]
     assert len(lines) >= 3 and all(x["svc"] == "db1" for x in lines)
+
+
+def diskstats(sda_busy_ms, nvme_busy_ms=0, part_busy_ms=0):
+    def line(name, busy):
+        return f"   8       0 {name} 100 0 800 50 200 0 1600 70 0 {busy} 120 0 0 0 0 0 0"
+    return "\n".join([line("sda", sda_busy_ms), line("sda1", part_busy_ms), line("loop0", 99999),
+                      line("nvme0n1", nvme_busy_ms)]) + "\n"
+
+
+def test_recorder_row_has_gate_inputs():
+    w, c, rec = make()
+    w.max_connections = 200
+    w.diskstats = diskstats(1000)
+    first = rec.tick()
+    assert first["max_connections"] == 200 and first["disk_busy"] is None  # no earlier reading to difference
+    c.t += 1
+    w.diskstats = diskstats(1400)
+    row = rec.tick()
+    assert row["max_connections"] == 200
+    assert row["disk_busy"] == pytest.approx(0.4)
+
+
+def test_disk_busy_is_the_busiest_whole_disk_and_skips_a_backwards_counter():
+    w, c, rec = make()
+    w.diskstats = diskstats(1000, nvme_busy_ms=5000, part_busy_ms=0)
+    rec.tick()
+    c.t += 2
+    # sda 0.1, nvme0n1 0.75, the sda1 partition (900 ms/s) and loop0 are not disks the agent reads
+    w.diskstats = diskstats(1200, nvme_busy_ms=6500, part_busy_ms=1800)
+    assert rec.tick()["disk_busy"] == pytest.approx(0.75)
+    c.t += 1
+    w.diskstats = diskstats(1300, nvme_busy_ms=10)  # nvme counter went backwards: that disk is left out
+    assert rec.tick()["disk_busy"] == pytest.approx(0.1)
+
+
+def test_max_connections_is_read_once_per_connection():
+    w, c, rec = make()
+    for _ in range(3):
+        rec.tick()
+        c.t += 1
+    assert sum("@@max_connections" in s for s in w.sqls) == 1
+    w.fail_next = True
+    rec.tick()                      # lost connection: a missing row without the new fields
+    c.t += 60
+    w.max_connections = 300
+    assert rec.tick()["max_connections"] == 300
+    assert sum("@@max_connections" in s for s in w.sqls) >= 2
+
+
+def test_no_diskstats_gives_no_disk_busy():
+    w, c, rec = make()
+    rec.tick()
+    c.t += 1
+    assert rec.tick()["disk_busy"] is None

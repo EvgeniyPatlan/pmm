@@ -62,8 +62,8 @@ add_mysql() {
 
 # Replaces only the client, in another capture mode; PMM Server, MySQL and every other container and volume stay.
 client() {
-  [ "${1:-}" = --atc ] || die "usage: lab/lab.sh client --atc off|record|rules|shadow"
-  case "${2:-}" in off|record|rules|shadow) ;; *) die "usage: lab/lab.sh client --atc off|record|rules|shadow" ;; esac
+  [ "${1:-}" = --atc ] || die "usage: lab/lab.sh client --atc off|record|rules|shadow|assist"
+  case "${2:-}" in off|record|rules|shadow|assist) ;; *) die "usage: lab/lab.sh client --atc off|record|rules|shadow|assist" ;; esac
   docker image inspect atc-client:dev >/dev/null 2>&1 || die "no atc-client:dev; run lab/lab.sh client-image"
   load_env
   docker container inspect atc-client >/dev/null 2>&1 && {
@@ -82,7 +82,7 @@ client() {
 up() {
   local root free need=$((MIN_FREE_GB * 1024 * 1024 * 1024)) client_img=$CLIENT_IMG atc_env=()
   if [ "${1:-}" = --atc ]; then
-    case "${2:-}" in off|record|rules|shadow) ;; *) die "usage: lab/lab.sh up [--atc off|record|rules|shadow]" ;; esac
+    case "${2:-}" in off|record|rules|shadow|assist) ;; *) die "usage: lab/lab.sh up [--atc off|record|rules|shadow|assist]" ;; esac
     docker image inspect atc-client:dev >/dev/null 2>&1 || die "no atc-client:dev; run lab/lab.sh client-image"
     client_img=atc-client:dev atc_env=(-e PMM_AGENT_ATC_MODE="$2")
   fi
@@ -151,7 +151,8 @@ ensure_tool() { docker image inspect atc-tool:dev >/dev/null 2>&1 || build_tool;
 
 # Only what the tool needs is mounted: no .env, no .git, no lab/.
 MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests:/work/tests:ro"
-        -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results")
+        -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results"
+        -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-round3.json.gz:/work/golden-mysql/golden-round3.json.gz:ro")  # round-3 golden, read-only
 prep_results() { mkdir -p results; chmod 2775 results; }
 
 # No lab, no shared namespaces: for unit tests of the spike code. Runs as the host user.
@@ -387,6 +388,12 @@ overhead() { with_broker scenarios overhead "$@"; }
 calibrate() { with_broker scenarios calibrate "$@"; }
 stage2() { with_broker stage2 "$@"; }
 
+# Round 4's 24 h check (ruling R6): starts of each policy over <from>..<to> (Unix seconds or ISO-8601 UTC).
+starts() {
+  [ $# -eq 2 ] || die "usage: lab/lab.sh starts <from> <to>"
+  tool python -m spike.starts "$1" "$2"
+}
+
 # Dashboard demo (lab/demo.sh): light load, then lock, plan and conn faults one at a time; its log feeds demo-report.
 demo() { [ -f .env ] || die "no .env; run 'lab/lab.sh up' first"; exec lab/demo.sh "$@"; }
 demo_report() {  # [log]; default: the newest results/demo/demo-*.log
@@ -409,10 +416,11 @@ case "${1:-}" in
   fault) shift; fault "$@" ;;
   quick) shift; quick "$@" ;;
   stage2) shift; stage2 "$@" ;;
+  starts) shift; starts "$@" ;;
   demo) shift; demo "$@" ;;
   demo-report) shift; demo_report "$@" ;;
   retest) shift; retest "$@" ;;
   overhead) shift; overhead "$@" ;;
   calibrate) shift; calibrate "$@" ;;
-  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
+  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|starts <from> <to>|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
 esac

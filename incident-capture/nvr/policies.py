@@ -1,5 +1,6 @@
 """Policies compared on identical inputs (design section 6). Each sees one input row per second:
-13 recording columns (nvr.features) plus 2 state columns added by replay (in a capture, time since change).
+13 recording columns (nvr.features) plus 2 state columns added by replay (in a capture, time since change). `a` is the second's
+nvr.features.Aux (max_connections, disk busy); the round-3 policies ignore it.
 """
 import numpy as np
 
@@ -20,7 +21,7 @@ class NeverPolicy:
     def reset(self) -> None:
         pass
 
-    def decide(self, x: np.ndarray) -> bool:
+    def decide(self, x: np.ndarray, a=None) -> bool:
         return False
 
 
@@ -41,7 +42,7 @@ class RulesPolicy:
     def reset(self) -> None:
         self.runs = [0] * len(RULE_SIGNS)
 
-    def decide(self, x: np.ndarray) -> bool:
+    def decide(self, x: np.ndarray, a=None) -> bool:
         scale, hold, confirm = self.params["scale"], self.params["hold"], self.params["confirm"]
         for i, (name, limit) in enumerate(RULE_SIGNS):
             self.runs[i] = self.runs[i] + 1 if x[_IX[name]] > limit * scale else 0
@@ -59,7 +60,7 @@ class ClassifierPolicy:
     def score(self, x: np.ndarray) -> float:
         return float(1.0 / (1.0 + np.exp(-(prep(x) @ self.w + self.b))))
 
-    def decide(self, x: np.ndarray) -> bool:
+    def decide(self, x: np.ndarray, a=None) -> bool:
         return self.score(x) > self.cut
 
 
@@ -77,7 +78,7 @@ class DQNPolicy:
         q = np.mean([n.forward(z)[0] for n in self.nets], axis=0)
         return float(q[1] - q[0])
 
-    def decide(self, x: np.ndarray) -> bool:
+    def decide(self, x: np.ndarray, a=None) -> bool:
         return self.margin(x) > self.bias
 
 
@@ -92,7 +93,7 @@ class EitherPolicy:
         self.first.reset()
         self.second.reset()
 
-    def decide(self, x: np.ndarray) -> bool:
-        a = self.first.decide(x)
-        b = self.second.decide(x)
-        return a or b
+    def decide(self, x: np.ndarray, a=None) -> bool:
+        fired_first = self.first.decide(x, a)
+        fired_second = self.second.decide(x, a)
+        return fired_first or fired_second

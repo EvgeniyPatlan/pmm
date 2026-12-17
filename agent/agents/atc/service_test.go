@@ -15,6 +15,8 @@
 package atc
 
 import (
+	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +45,12 @@ type stepper struct {
 
 func newStepper(t *testing.T, mode string, p pattern) *stepper {
 	t.Helper()
-	h := newHarness(t, mode)
+	return newStepperOn(t, newHarness(t, mode), p)
+}
+
+// newStepperOn is newStepper on a harness the caller has set up, for example with another model.
+func newStepperOn(t *testing.T, h *harness, p pattern) *stepper {
+	t.Helper()
 	st := &stepper{h: h, t0: time.Unix(1_800_000_000, 0)}
 	st.now = st.t0
 	h.d.clock = func() time.Time { return st.now }
@@ -140,6 +147,51 @@ func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
 	assert.Positive(t, st.s.view.Risk)
 }
 
+// stubDetector decides what *fire says, whatever the row.
+type stubDetector struct {
+	engine.Detector
+	fire *bool
+}
+
+func (d stubDetector) Decide([]float64, []*float64, sample.Sample) (bool, string) {
+	return *d.fire, ""
+}
+
+func TestShadowExportsAssistAction(t *testing.T) {
+	st := newStepper(t, config.ATCModeShadow, func(t float64) sample.Sample { return calm(t) })
+	require.NotNil(t, st.s.assist, "shadow with a valid model holds an assist detector")
+	rules, assist := false, false
+	st.s.det = stubDetector{Detector: st.s.det, fire: &rules}
+	st.s.assist = stubDetector{Detector: st.s.assist, fire: &assist}
+	// A constant score: zero weights and a bias of logit(score).
+	st.s.model.Classifier.W = make([]float64, len(st.s.model.Classifier.W))
+	st.s.model.Classifier.Cut = 0.6
+	st.s.model.Assist.Cut = 0.7
+	logit := func(p float64) float64 { return math.Log(p / (1 - p)) }
+
+	for name, c := range map[string]struct {
+		rules, assist bool
+		score         float64
+		want          map[string]bool
+	}{
+		"only the assist rules fire": {false, true, 0.1, map[string]bool{"rules": false, "assist": true, "classifier": false}},
+		"score above the assist cut": {false, false, 0.8, map[string]bool{"rules": false, "assist": true, "classifier": true}},
+		"score between the cuts":     {false, false, 0.65, map[string]bool{"rules": false, "assist": false, "classifier": true}},
+	} {
+		rules, assist = c.rules, c.assist
+		st.s.model.Classifier.B = logit(c.score)
+		st.at(t, 0)
+		assert.Equal(t, c.want, st.s.view.Actions, name)
+	}
+}
+
+func TestShadowWithoutModelHasNoAssist(t *testing.T) {
+	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample { return calm(t) })
+	assert.Nil(t, st.s.assist)
+	st.at(t, 0)
+	assert.NotContains(t, st.s.view.Actions, "assist")
+}
+
 func TestRecordModeOnlyRecords(t *testing.T) {
 	st := newStepper(t, config.ATCModeRecord, locks(1_800_000_010, 1e12))
 	for sec := 0; sec < 60; sec++ {
@@ -234,21 +286,33 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 	}
 }
 
-// shortEngine is an engine whose signal list disagrees with its detector and classifier.
+// shortEngine is an engine whose signal list disagrees with its detector.
 type shortEngine struct {
 	engine.Engine
 	signals []string
-	weights int
 }
 
 func (e shortEngine) Signals() []string {
 	return e.signals
 }
 
-func (e shortEngine) Classifier() detect.Classifier {
-	c := e.Engine.Classifier()
-	c.W = c.W[:e.weights]
-	return c
+// badModelEngine is an engine whose model file is invalid.
+type badModelEngine struct {
+	engine.Engine
+}
+
+func (badModelEngine) Model() (detect.Model, error) {
+	return detect.Model{}, errors.New("invalid model")
+}
+
+func TestNewServiceSurvivesInvalidModel(t *testing.T) {
+	h := newHarness(t, config.ATCModeRules)
+	m := newManager(h.cfg, h.in, h.l, h.d)
+	s, err := m.newService(scrape.Target{ServiceName: "db1"}, badModelEngine{mysql.New()}, newSource(calm))
+	require.NoError(t, err)
+	assert.Nil(t, s.assist)
+	assert.Equal(t, "none", modelLabel(badModelEngine{mysql.New()}))
+	assert.Equal(t, "round4-59ac988", modelLabel(mysql.New()))
 }
 
 func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
@@ -257,15 +321,10 @@ func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
 	base := mysql.New()
 	target := scrape.Target{ServiceName: "db1"}
 	n := len(base.Signals())
-	full := len(base.Classifier().W)
 
-	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1], weights: full}, newSource(calm))
+	_, err := m.newService(target, shortEngine{Engine: base, signals: base.Signals()[:n-1]}, newSource(calm))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "thresholds")
-
-	_, err = m.newService(target, shortEngine{Engine: base, signals: base.Signals(), weights: full - 1}, newSource(calm))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "classifier weights")
 
 	_, err = m.newService(target, base, newSource(calm))
 	require.NoError(t, err)

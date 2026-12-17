@@ -19,7 +19,7 @@ from nvr.record import Recorder, connect
 from nvr.schedule import HARMFUL, HARMLESS, Event, draw_events
 
 SERVICES = (1, 2, 3)
-TABLES = {"dev": 10, "test": 4, "test2": 6, "test3": 8}
+TABLES = {"dev": 10, "test": 4, "test2": 6, "test3": 8, "test4": 6}
 LOAD_MIN, LOAD_MAX = 20, 70
 
 

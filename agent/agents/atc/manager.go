@@ -194,7 +194,7 @@ type manager struct {
 func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager {
 	models := make(map[string]string, len(d.engines))
 	for _, e := range d.engines {
-		models[e.Name()] = e.ModelVersion()
+		models[e.Name()] = modelLabel(e)
 	}
 	return &manager{
 		cfg: cfg, in: in, l: l, d: d,
@@ -588,4 +588,13 @@ func (c *cpuMeter) share() float64 {
 	}
 	c.at, c.used = now, used
 	return s
+}
+
+// modelLabel is the version label of an engine's model, or none when the model is invalid.
+func modelLabel(e engine.Engine) string {
+	m, err := e.Model()
+	if err != nil {
+		return "none"
+	}
+	return m.Version
 }

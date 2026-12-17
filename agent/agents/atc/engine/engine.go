@@ -51,9 +51,10 @@ type Engine interface {
 	Targets(scrapeConfig string) ([]scrape.Target, error)
 	Credential(in supervisor.ATCInputs, agentID string) (string, bool)
 	NewSource(cred string) (Source, error)
-	NewDetector() Detector
-	Classifier() detect.Classifier
-	ModelVersion() string
+	NewDetector(p detect.RuleParams) Detector
+	// Rules are the stand-alone rule parameters of the engine.
+	Rules() detect.RuleParams
+	Model() (detect.Model, error)
 	Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation
 	Burst(kind scrape.Kind) ([]string, int, bool)
 }

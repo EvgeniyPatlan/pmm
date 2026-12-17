@@ -13,7 +13,8 @@ from nvr.truth import labels, parse_truth
 
 RESULTS = Path(os.environ.get("NVR_RESULTS", "/work/results/nvr"))
 CODE_DIR = Path(__file__).resolve().parent
-TEST_SETS = ("test", "test2", "test3")
+TEST_SETS = ("test", "test2", "test3", "test4")
+FREEZE_FILES = {"test4": "freeze-round4.json"}   # every other test set is sealed by freeze.json
 SERVICES = (1, 2, 3)
 KIND_AFTER_S = 60
 
@@ -33,6 +34,7 @@ class ServiceData:
     kinds: dict = field(default_factory=dict)
     onsets: dict = field(default_factory=dict)    # (svc, label start) -> injected fault start (design 16)
     faults: list = field(default_factory=list)    # (start, stop, kind) of every injected fault
+    aux: list | None = None                       # one nvr.features.Aux per row; None when not loaded
 
 
 def sha256(path: Path) -> str:
@@ -49,10 +51,15 @@ def code_hashes() -> dict:
             if "__pycache__" not in p.parts}
 
 
-def check_freeze() -> dict:
-    path = RESULTS / "freeze.json"
+def freeze_path(test_set: str) -> Path:
+    return RESULTS / FREEZE_FILES.get(test_set, "freeze.json")
+
+
+def check_freeze(path: Path | None = None) -> dict:
+    """`path` is the freeze file (default freeze.json); frozen artifact paths are relative to RESULTS."""
+    path = Path(path) if path is not None else RESULTS / "freeze.json"
     if not path.exists():
-        raise Refused("no freeze.json: the test set stays sealed until everything is frozen")
+        raise Refused(f"no {path.name}: the test set stays sealed until everything is frozen")
     doc = json.loads(path.read_text())
     for rel, want in doc["hashes"].items():
         p = RESULTS / rel
@@ -102,7 +109,7 @@ def _explain(windows: list[tuple], incidents: list) -> tuple[dict, dict]:
 
 def load_run(run_dir: Path, frozen_normals: bool = False) -> list[ServiceData]:
     if Path(run_dir).parent.name in TEST_SETS:
-        check_freeze()
+        check_freeze(freeze_path(Path(run_dir).parent.name))
     out = []
     for n in SERVICES:
         svc = f"db{n}"
@@ -110,17 +117,17 @@ def load_run(run_dir: Path, frozen_normals: bool = False) -> list[ServiceData]:
         truth_path = run_dir / f"truth-{svc}.log"
         if not rows or not truth_path.exists():
             continue
-        t, X, missing = features(rows, Normals(frozen=frozen_normals))
+        t, X, missing, aux = features(rows, Normals(frozen=frozen_normals))
         incs = labels(parse_truth(truth_path), svc)
         windows = fault_windows(_jsonl(run_dir / f"inject-{svc}.jsonl"))
         kinds, onsets = _explain(windows, incs)
-        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows))
+        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows, aux))
     return out
 
 
 def load_set(name: str, frozen_normals: bool = False) -> list[ServiceData]:
     if name in TEST_SETS:
-        check_freeze()
+        check_freeze(freeze_path(name))
     base = RESULTS / name
     if not base.is_dir():
         return []
