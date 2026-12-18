@@ -17,20 +17,23 @@ inside pmm-agent, next to the database:
 
 It explains and suggests. It never changes the database.
 
+PostgreSQL 13 to 17 services monitored by PMM's postgres_exporter are watched too, with the same guards and
+dashboards; see [PostgreSQL](#postgresql).
+
 Demo video (4:53): see the `incident-capture-demo` release of this fork, or build it from `video/`.
 
 ## What is in this folder
 
 | Path | What it is |
 |---|---|
-| `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (engine-neutral core: detect, classifier, guards, burst, metrics; MySQL adapter with sampler, my.cnf reader, rules, gates and explain under `engine/mysql/`) |
+| `../agent/agents/atc/` | The feature itself, in Go, inside pmm-agent (engine-neutral core: detect, classifier, guards, burst, metrics; MySQL adapter with sampler, my.cnf reader, rules, gates and explain under `engine/mysql/`; PostgreSQL adapter with sampler, DSN checks, rules and explain under `engine/postgresql/`) |
 | `../agent/agents/atc/dashboards/` | The three Grafana dashboards and their import script |
 | `build.sh` | Builds and tests pmm-agent in a Go container (no local Go needed), downloads the prebuilt one, packages a release |
 | `INSTALL.md` | Installing on your own PMM 3.11 client host or pmm-client container |
 | `lab/lab.sh` | A local lab on plain Docker: PMM Server 3.11.0, Percona Server 8.4.13, pmm-client with the new pmm-agent, load and fault injection |
 | `spike/`, `tests/` | Lab tooling (Python) and its tests |
 | `nvr/`, `lab/nvr.sh` | How the models were trained and compared with rules (perceptron and a DQN network ensemble) |
-| `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass) and `NET-VS-RULES.md` (rules vs network vs classifier) |
+| `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass), `stage2-pg/REPORT.md` (PostgreSQL) and `NET-VS-RULES.md` (rules vs network vs classifier) |
 | `docs/` | Design (`design.md`), multi-engine design (`multi-engine-design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
 | `video/` | Sources of the demo video (scenes, recorded footage, build scripts) |
 
@@ -139,6 +142,47 @@ lab/lab.sh load stop; lab/lab.sh fault none
 lab/lab.sh down                  # removes every container, volume and network labelled atc-lab
 ```
 
+## PostgreSQL
+
+PostgreSQL 13 to 17 services that PMM monitors with postgres_exporter are watched like MySQL ones: one sampler
+connection, a trailing 10-minute median per signal, rules, guards, a burst and an explanation. Only `rules` mode is
+implemented. `shadow` and `assist` fall back to `rules` and the agent log gives the reason, until a PostgreSQL model
+exists (E3). The rule values are untuned placeholders until then.
+
+Requirements, which [INSTALL.md](INSTALL.md) repeats with the log messages:
+
+- The exporter's DSN points at a local server (loopback or a Unix socket) with `sslmode=disable`. Anything else, such
+  as a TLS parameter, a remote host, a host list, `hostaddr` or `service`, `PGHOSTADDR` in the agent's environment, or
+  control characters in the credentials, makes Incident Capture refuse the service. The reason is logged once per
+  credential change; the DSN is never logged.
+- The sampler session is read-only (`statement_timeout` 200 ms, `lock_timeout` 100 ms, `application_name` `pmm-atc`).
+  No new grants: `pg_monitor`, which PMM already requires, is enough.
+- `pg_stat_statements` in `shared_preload_libraries` gives statement evidence. Without it everything else works and
+  `query_mean_ms` stays empty.
+- `compute_query_id` on (or `auto` with `pg_stat_statements`) gives wait events a query id. PostgreSQL 13 has none.
+
+The 11 signals: `active`, `connections`, `lock_waiters`, `idle_in_xact`, `oldest_xact_age_s`, `xact_per_s`,
+`blks_read_per_s`, `tup_returned_per_s`, `temp_files_per_s`, `deadlocks_conflicts_per_s` and `query_mean_ms`. Incident
+types are locks, connections, disk, query plan, replication, memory, long transaction (a session idle in transaction
+with the oldest transaction at least 300 s old, a hard limit) and unknown. Causes include `long_transaction` and
+`temp_files`. PostgreSQL has no latency percentiles, so the p50 and p99 panels are empty for it.
+
+A burst scrapes the `postgres`, `exporter` and `custom_query.hr` or `custom_query.mr` collectors of the exporter,
+chosen by incident type; they were measured on postgres_exporter 0.15.0 from pmm-client 3.11.0.
+
+On the dashboards, the `engine` variable selects MySQL or PostgreSQL, and Incident detail has a PostgreSQL row.
+
+PostgreSQL in the lab:
+
+```bash
+lab/lab.sh pg up                 # primary atc-pg and a streaming replica, registered in PMM as lab-pg-1 and lab-pg-replica-1
+lab/lab.sh pg max                # measure the pgbench maximum
+lab/lab.sh pg load 16            # pgbench at 16% of it; lab/lab.sh pg load stop
+lab/lab.sh pg fault lock         # also: conn, plan, idle_xact, temp, replica; then fault none
+lab/lab.sh pg down
+lab/stage2-run.sh --engine postgresql   # the end-to-end scenarios, results/stage2-pg/
+```
+
 ## Tests
 
 ```bash
@@ -147,13 +191,20 @@ lab/lab.sh unit pytest -q tests  # lab tooling and model code (about 800 tests, 
 ./build.sh vmagent               # vmagent from the pmm-client image, used by burst tests
 ./build.sh test                  # go test -race on ./agent/agents/atc/...
 ./build.sh mysql down
+./build.sh postgres up [--replica]  # PostgreSQL 17 on 127.0.0.1:35432 (replica on 35433) for the PostgreSQL Go tests
+./build.sh postgres down
 ```
 
-The lab's own end-to-end scenarios (`lab/stage2-run.sh`, about 3 hours) produced `results/stage2/REPORT.md`.
+`build.sh test` passes the PostgreSQL connection strings to the tests as `ATC_TEST_PG_DSN` and, with `--replica`,
+`ATC_TEST_PG_REPLICA_DSN`; without a running server the integration tests are skipped.
+
+The lab's own end-to-end scenarios (`lab/stage2-run.sh`, about 3 hours) produced `results/stage2/REPORT.md`. The
+PostgreSQL run (`lab/stage2-run.sh --engine postgresql`) writes `results/stage2-pg/`; results: see
+`results/stage2-pg/REPORT.md`.
 
 ## How it decides
 
-Every second, per MySQL service:
+Every second, per service (MySQL; PostgreSQL has its own signals and rules, above):
 
 1. Sample: threads running and connected, row-lock waits, query latency p99, statement counters, disk latency and
    others, over one connection (connect timeout 2 s, read and write 1 s). It reuses the credentials of the
