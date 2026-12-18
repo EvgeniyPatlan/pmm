@@ -3,6 +3,7 @@
 #   build.sh test [pkg...] [-- go test flags]   go test -race -p 1 (default ./agent/agents/atc/...)
 #   build.sh build                               bin/pmm-agent (linux/amd64)
 #   build.sh mysql up|down                       Percona Server 8.4 for tests on 127.0.0.1:33306
+#   build.sh postgres up|down                    Percona Distribution for PostgreSQL 17 for tests on 127.0.0.1:35432
 #   build.sh download                            the prebuilt bin/pmm-agent from the fork's release, checked by sha256
 #   build.sh package                             dist/ tarball of bin/pmm-agent, dashboards and INSTALL.md for a release
 #   build.sh vmagent                             bin/vmagent from the pmm-client 3.11.0 image (ATC_TEST_VMAGENT)
@@ -13,12 +14,16 @@ repo=$(cd "$here/.." && pwd)   # the pmm repository this folder lives in
 label=atc-lab
 go_img=golang:1.27.4
 mysql_img=percona/percona-server:8.4
+pg_img=percona/percona-distribution-postgresql:17
 envfile=$here/.build.env
 
 secret() {
   if [ ! -f "$envfile" ]; then
     umask 077
     printf 'ATC_TEST_MYSQL_PASS=%s\n' "$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" > "$envfile"
+  fi
+  if ! grep -q '^ATC_TEST_PG_PASS=' "$envfile"; then
+    printf 'ATC_TEST_PG_PASS=%s\n' "$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" >> "$envfile"
   fi
   # shellcheck disable=SC1090
   . "$envfile"
@@ -32,6 +37,7 @@ gorun() {
   docker run --rm --label "$label" --network host --user "$(id -u):$(id -g)" \
     -e HOME=/tmp -e GOMODCACHE=/gomod -e GOCACHE=/gocache -e GOFLAGS=-mod=mod -e GOTOOLCHAIN=local \
     -e ATC_TEST_MYSQL_DSN="root:${ATC_TEST_MYSQL_PASS}@tcp(127.0.0.1:33306)/" \
+    -e ATC_TEST_PG_DSN="postgres://pmm:${ATC_TEST_PG_PASS}@127.0.0.1:35432/postgres?sslmode=disable" \
     -v "$here/bin:/bin-atc:ro" -e ATC_TEST_VMAGENT=/bin-atc/vmagent \
     -v atc-gomod:/gomod -v atc-gocache:/gocache -v "$repo:/src" -w /src "$go_img" "$@"
 }
@@ -77,6 +83,31 @@ case "$cmd" in
       down) docker rm -f atc-gotest-mysql >/dev/null; echo down ;;
       *) echo "usage: build.sh mysql up|down" >&2; exit 2 ;;
     esac ;;
+  postgres)
+    secret
+    case "${1:-}" in
+      up)
+        docker rm -f atc-gotest-pg >/dev/null 2>&1 || true
+        docker run -d --name atc-gotest-pg --label "$label" -p 127.0.0.1:35432:5432 \
+          -e POSTGRES_PASSWORD="$ATC_TEST_PG_PASS" "$pg_img" \
+          -c shared_preload_libraries=pg_stat_statements -c compute_query_id=on >/dev/null
+        for _ in $(seq 1 60); do
+          if docker exec atc-gotest-pg psql -U postgres -h 127.0.0.1 -tAc 'SELECT 1' >/dev/null 2>&1; then
+            docker exec -i atc-gotest-pg psql -U postgres -v ON_ERROR_STOP=1 -q -v pass="$ATC_TEST_PG_PASS" >/dev/null <<'SQL'
+SELECT format('CREATE USER pmm PASSWORD %L', :'pass') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'pmm') \gexec
+GRANT pg_monitor TO pmm;
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+SQL
+            echo up
+            echo "export ATC_TEST_PG_DSN=\"postgres://pmm:\$(sed -n 's/^ATC_TEST_PG_PASS=//p' $envfile)@127.0.0.1:35432/postgres?sslmode=disable\""
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "postgres did not come up" >&2; exit 1 ;;
+      down) docker rm -f atc-gotest-pg >/dev/null; echo down ;;
+      *) echo "usage: build.sh postgres up|down" >&2; exit 2 ;;
+    esac ;;
   vmagent)
     mkdir -p "$here/bin"
     id=$(docker create percona/pmm-client:3.11.0)
@@ -107,5 +138,5 @@ case "$cmd" in
     tar -czf "$here/dist/$tgz" -C "$stage" pmm-incident-capture
     (cd "$here/dist" && sha256sum "$tgz" > "$tgz.sha256" && cat "$tgz.sha256") ;;
   shell) fix_volumes; gorun "$@" ;;
-  *) echo "usage: build.sh test [pkg...] [-- flags] | build | download | package | mysql up|down | vmagent | shell <cmd>" >&2; exit 2 ;;
+  *) echo "usage: build.sh test [pkg...] [-- flags] | build | download | package | mysql up|down | postgres up|down | vmagent | shell <cmd>" >&2; exit 2 ;;
 esac
