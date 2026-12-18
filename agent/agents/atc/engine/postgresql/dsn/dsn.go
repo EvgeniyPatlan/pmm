@@ -38,6 +38,7 @@ var (
 	errInvalidPort = errors.New("invalid port")
 	errNotLocal    = errors.New("not a local host")
 	errTLS         = errors.New("TLS is not supported")
+	errCredentials = errors.New("invalid character in credentials")
 	errUnsupported = errors.New("unsupported connection parameter")
 )
 
@@ -78,7 +79,7 @@ func Parse(raw string) (Conn, error) {
 		host = h
 	}
 	socket := strings.HasPrefix(host, "/")
-	if !socket && !isLoopback(host) || strings.ContainsFunc(host, isHostBreaker) {
+	if (!socket && !isLoopback(host)) || strings.ContainsFunc(host, isHostBreaker) {
 		return Conn{}, errNotLocal
 	}
 
@@ -94,8 +95,15 @@ func Parse(raw string) (Conn, error) {
 
 	password, _ := u.User.Password()
 
+	user := u.User.Username()
+	for _, v := range []string{user, password, database} {
+		if strings.ContainsFunc(v, unicode.IsControl) {
+			return Conn{}, errCredentials
+		}
+	}
+
 	c := Conn{
-		User:     u.User.Username(),
+		User:     user,
 		Password: password,
 		Host:     host,
 		Port:     port,
