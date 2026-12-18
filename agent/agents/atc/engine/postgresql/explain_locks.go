@@ -26,7 +26,8 @@ import (
 // blocker is what the window's lock waits show of one blocking session.
 type blocker struct {
 	pid         int32
-	rows, seen  int
+	rows        int
+	maxWaiters  int
 	waiters     map[int32]bool
 	queryID     string
 	state       string
@@ -39,11 +40,16 @@ func (b *blocker) idle() bool {
 	return strings.HasPrefix(b.state, "idle in transaction")
 }
 
+// heldS is how long the blocker was known to hold its transaction: its age, or the span its lock waits were seen.
+func (b *blocker) heldS() float64 {
+	return max(b.ageS, b.last-b.first)
+}
+
 // findBlocker returns the blocking session named in the most lock wait rows of the window, nil when there are none.
 func findBlocker(window []sample.Sample) *blocker {
 	byPID := make(map[int32]*blocker)
 	for _, s := range window {
-		inSample := make(map[int32]bool)
+		inSample := make(map[int32]int)
 		for _, w := range readings(s).Waits {
 			b, ok := byPID[w.BlockingPID]
 			if !ok {
@@ -59,10 +65,8 @@ func findBlocker(window []sample.Sample) *blocker {
 			if w.BlockingXactAgeS != nil {
 				b.ageS = max(b.ageS, *w.BlockingXactAgeS)
 			}
-			if !inSample[w.BlockingPID] {
-				inSample[w.BlockingPID] = true
-				b.seen++
-			}
+			inSample[w.BlockingPID]++
+			b.maxWaiters = max(b.maxWaiters, inSample[w.BlockingPID])
 		}
 	}
 	var top *blocker
@@ -82,8 +86,7 @@ func explainLocks(e *explain.Explanation, window []sample.Sample) {
 	}
 	texts := statementTexts(window)
 	waiters, longest := waiterQueries(window, top.pid, texts)
-	e.Evidence = append(e.Evidence, fmt.Sprintf("%d sessions waited on locks held by one session", len(top.waiters)),
-		blockerEvidence(top, texts[top.queryID]))
+	e.Evidence = append(e.Evidence, waitersEvidence(len(top.waiters)), blockerEvidence(top, texts[top.queryID]))
 	if longest >= 0 {
 		e.Evidence = append(e.Evidence, fmt.Sprintf("the longest wait was up to %.0f s", longest))
 	}
@@ -95,7 +98,17 @@ func explainLocks(e *explain.Explanation, window []sample.Sample) {
 	if top.pid > 0 {
 		e.BlockingSessions = []uint64{uint64(top.pid)}
 	}
-	e.Confidence = confidence(top.seen, len(window))
+	e.Confidence = explain.Likely
+	if top.maxWaiters >= 2 && top.heldS() >= clearLockSeconds {
+		e.Confidence = explain.Clear
+	}
+}
+
+func waitersEvidence(n int) string {
+	if n == 1 {
+		return "1 session waited on locks held by one session"
+	}
+	return fmt.Sprintf("%d sessions waited on locks held by one session", n)
 }
 
 func blockerEvidence(top *blocker, text string) string {
@@ -113,7 +126,7 @@ func blockerEvidence(top *blocker, text string) string {
 
 // blockerQuery names the blocker's statement; a blocker without a query id is named only when idle in transaction.
 func blockerQuery(top *blocker, text string) (explain.Query, bool) {
-	seconds := max(top.ageS, top.last-top.first)
+	seconds := top.heldS()
 	switch {
 	case top.queryID != "":
 		return explain.Query{Role: explain.Blocker, Digest: top.queryID, Text: text, Seconds: seconds}, true

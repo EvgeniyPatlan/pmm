@@ -51,10 +51,21 @@ var suggestions = map[explain.Cause]string{
 		"of active sessions, and other processes on the host.",
 }
 
+// Confidence thresholds, as MySQL's.
 const (
-	maxDigests       = 10
-	maxQueries       = 10
-	maxWaiterQueries = 3
+	maxDigests        = 10
+	maxQueries        = 10
+	maxWaiterQueries  = 3
+	clearLockSeconds  = 10.0
+	diskClear         = 0.9
+	diskLikely        = 0.7
+	diskWriteClearN   = 2
+	digestShareClear  = 0.5
+	digestShareLikely = 0.25
+	memClear          = 0.05
+	memLikely         = 0.10
+	tempFilesClearX   = 4.0
+	tempFilesLikelyX  = 2.0
 )
 
 // Explain explains an incident of the given type from the samples of its window and the service's normals.
@@ -93,17 +104,6 @@ func Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) ex
 		e.Suggestion = suggestions[e.Cause]
 	}
 	return e
-}
-
-// confidence is clear when the type's evidence was present in at least half the window, likely when present at all.
-func confidence(present, n int) explain.Confidence {
-	switch {
-	case present > 0 && 2*present >= n:
-		return explain.Clear
-	case present > 0:
-		return explain.Likely
-	}
-	return explain.Unclear
 }
 
 type statementTotal struct {
@@ -158,7 +158,7 @@ func statementTexts(window []sample.Sample) map[string]string {
 }
 
 func explainConnections(e *explain.Explanation, window []sample.Sample) {
-	peak, peakTotal, usable, first, present := 0, 0, 0, -1, 0
+	peak, peakTotal, usable, first, full := 0, 0, 0, -1, false
 	for _, s := range window {
 		db := readings(s)
 		a := db.Activity
@@ -172,9 +172,7 @@ func explainConnections(e *explain.Explanation, window []sample.Sample) {
 		if db.Settings != nil {
 			usable = max(usable, db.Settings.MaxConnections-db.Settings.Reserved)
 		}
-		if connectionsFull(db) || (first > 0 && float64(a.Total) >= connectionsRatio*float64(first)) {
-			present++
-		}
+		full = full || connectionsFull(db)
 	}
 	if first < 0 {
 		e.Evidence = append(e.Evidence, "no connection count in the record")
@@ -183,11 +181,17 @@ func explainConnections(e *explain.Explanation, window []sample.Sample) {
 	e.Evidence = append(e.Evidence,
 		fmt.Sprintf("client connections peaked at %d of the %d that max_connections leaves to clients", peak, usable),
 		fmt.Sprintf("application connections went from %d to %d at peak", first, peakTotal))
-	e.Confidence = confidence(present, len(window))
+	switch {
+	case full:
+		e.Confidence = explain.Clear
+	case first > 0 && float64(peakTotal) >= connectionsRatio*float64(first):
+		e.Confidence = explain.Likely
+	}
 }
 
+// explainLongTransaction is clear when the latest activity reading shows the long transaction, likely when any did.
 func explainLongTransaction(e *explain.Explanation, window []sample.Sample) {
-	oldest, idle, present := -1.0, 0, 0
+	oldest, idle, seen, latest := -1.0, 0, false, false
 	for _, s := range window {
 		a := readings(s).Activity
 		if a == nil {
@@ -197,16 +201,20 @@ func explainLongTransaction(e *explain.Explanation, window []sample.Sample) {
 			oldest = max(oldest, *a.OldestXactAgeS)
 		}
 		idle = max(idle, a.IdleInXact)
-		if longTransaction(a) {
-			present++
-		}
+		latest = longTransaction(a)
+		seen = seen || latest
 	}
 	if oldest < 0 {
 		e.Evidence = append(e.Evidence, "no open transaction was seen in the record")
 		return
 	}
 	e.Evidence = append(e.Evidence, fmt.Sprintf("oldest transaction open %.0f s, %d sessions idle in transaction", oldest, idle))
-	e.Confidence = confidence(present, len(window))
+	switch {
+	case latest:
+		e.Confidence = explain.Clear
+	case seen:
+		e.Confidence = explain.Likely
+	}
 }
 
 // explainDisk names temporary files when they rose, then slow writes against their normal, then busy time.
@@ -214,16 +222,13 @@ func explainDisk(e *explain.Explanation, window []sample.Sample, base explain.Ba
 	if explainTempFiles(e, window, stmts) {
 		return
 	}
-	peak, busy, slow, slowPeak := -1.0, 0, 0, 0.0
+	peak, slow, slowPeak := -1.0, 0, 0.0
 	for _, s := range window {
 		if s.Host == nil {
 			continue
 		}
 		if s.Host.DiskBusy != nil {
 			peak = max(peak, *s.Host.DiskBusy)
-			if *s.Host.DiskBusy > diskBusy {
-				busy++
-			}
 		}
 		if (detect.DiskWrite{Ms: s.Host.DiskWriteLatencyMs, NormalMs: base.DiskWriteMs}).Slow() {
 			slow++
@@ -231,13 +236,7 @@ func explainDisk(e *explain.Explanation, window []sample.Sample, base explain.Ba
 		}
 	}
 	if slow > 0 {
-		e.Cause = explain.SlowDiskWrites
-		e.Evidence = append(e.Evidence, fmt.Sprintf("disk writes took %.1f ms at peak against a normal of %.1f ms; "+
-			"commits wait on fsync", slowPeak, *base.DiskWriteMs))
-		if peak >= 0 {
-			e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*peak))
-		}
-		e.Confidence = confidence(slow, len(window))
+		explainSlowWrites(e, slow, slowPeak, *base.DiskWriteMs, peak)
 		return
 	}
 	if peak < 0 {
@@ -245,13 +244,31 @@ func explainDisk(e *explain.Explanation, window []sample.Sample, base explain.Ba
 		return
 	}
 	e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*peak))
-	e.Confidence = confidence(busy, len(window))
+	switch {
+	case peak > diskClear:
+		e.Confidence = explain.Clear
+	case peak > diskLikely:
+		e.Confidence = explain.Likely
+	}
+}
+
+func explainSlowWrites(e *explain.Explanation, slow int, peakMs, normalMs, busy float64) {
+	e.Cause = explain.SlowDiskWrites
+	e.Evidence = append(e.Evidence, fmt.Sprintf("disk writes took %.1f ms at peak against a normal of %.1f ms; "+
+		"commits wait on fsync", peakMs, normalMs))
+	if busy >= 0 {
+		e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*busy))
+	}
+	e.Confidence = explain.Likely
+	if slow >= diskWriteClearN {
+		e.Confidence = explain.Clear
+	}
 }
 
 // explainTempFiles reports temporary files rising over the window's first rate, which stands for their normal.
 func explainTempFiles(e *explain.Explanation, window []sample.Sample, stmts []statementTotal) bool {
 	var normal *float64
-	peak, present := 0.0, 0
+	peak := 0.0
 	for _, s := range window {
 		r := readings(s).Rates["temp_files"]
 		if r == nil {
@@ -261,11 +278,12 @@ func explainTempFiles(e *explain.Explanation, window []sample.Sample, stmts []st
 			normal = r
 		}
 		peak = max(peak, *r)
-		if tempFilesRose(*r, *normal) {
-			present++
-		}
 	}
-	if present == 0 {
+	if normal == nil {
+		return false
+	}
+	rise := (peak + eps) / (*normal + eps)
+	if rise < tempFilesLikelyX {
 		return false
 	}
 	e.Cause = explain.TempFiles
@@ -273,36 +291,33 @@ func explainTempFiles(e *explain.Explanation, window []sample.Sample, stmts []st
 	if len(stmts) > 0 {
 		e.Evidence = append(e.Evidence, "the statement with the most time: "+stmts[0].text)
 	}
-	e.Confidence = confidence(present, len(window))
+	e.Confidence = explain.Likely
+	if rise >= tempFilesClearX {
+		e.Confidence = explain.Clear
+	}
 	return true
 }
 
-// tempFilesRose reports a temporary file rate over tempFilesRatio times its normal, both floored like the ratios.
-func tempFilesRose(rate, normal float64) bool {
-	return (rate+eps)/(normal+eps) > tempFilesRatio
-}
-
+// explainPlan rates the top statement's share of the statement time; tuples per transaction are evidence only.
 func explainPlan(e *explain.Explanation, window []sample.Sample, stmts []statementTotal) {
-	peak, present := -1.0, 0
+	peak := -1.0
 	for _, s := range window {
 		perXact, ok := tuplesPerXact(values(s))
-		if !ok {
-			continue
-		}
-		peak = max(peak, perXact)
-		if perXact >= planMinTuplesPerXact {
-			present++
+		if ok {
+			peak = max(peak, perXact)
 		}
 	}
 	total := 0.0
 	for _, st := range stmts {
 		total += st.seconds
 	}
+	share := 0.0
 	if total == 0 {
 		e.Evidence = append(e.Evidence, "no statement took database time in the record")
 	} else {
 		top := stmts[0]
-		e.Evidence = append(e.Evidence, fmt.Sprintf("one statement took %.0f%% of the statement time: %s", 100*top.seconds/total, top.text))
+		share = top.seconds / total
+		e.Evidence = append(e.Evidence, fmt.Sprintf("one statement took %.0f%% of the statement time: %s", 100*share, top.text))
 		if top.calls > 0 {
 			e.Evidence = append(e.Evidence, fmt.Sprintf("it ran %d times, %.3f s each on average", top.calls, top.seconds/float64(top.calls)))
 		}
@@ -310,54 +325,54 @@ func explainPlan(e *explain.Explanation, window []sample.Sample, stmts []stateme
 	if peak >= 0 {
 		e.Evidence = append(e.Evidence, fmt.Sprintf("tuples returned per transaction peaked at %.0f, a sign of sequential scans", peak))
 	}
-	e.Confidence = confidence(present, len(window))
+	switch {
+	case share > digestShareClear:
+		e.Confidence = explain.Clear
+	case share > digestShareLikely:
+		e.Confidence = explain.Likely
+	}
 }
 
 func explainReplication(e *explain.Explanation, window []sample.Sample) {
-	stopped, present, firstLag, lastLag := 0, 0, math.NaN(), math.NaN()
+	stopped, firstLag, lastLag := false, math.NaN(), math.NaN()
 	for _, s := range window {
 		r := readings(s).Replication
 		if r == nil || !r.InRecovery {
 			continue
 		}
-		if !r.Streaming {
-			stopped++
-		}
+		stopped = stopped || !r.Streaming
 		if r.LagS != nil {
 			if math.IsNaN(firstLag) {
 				firstLag = *r.LagS
 			}
 			lastLag = *r.LagS
 		}
-		if !r.Streaming || (r.LagS != nil && *r.LagS > replicaLagS) {
-			present++
-		}
 	}
-	if stopped > 0 {
+	switch {
+	case stopped:
 		e.Evidence = append(e.Evidence, "the standby was not streaming WAL from the primary")
-	}
-	if !math.IsNaN(lastLag) {
+		e.Confidence = explain.Clear
+	case !math.IsNaN(lastLag):
 		e.Evidence = append(e.Evidence, fmt.Sprintf("replay lag went from %.0f s to %.0f s", firstLag, lastLag))
-	}
-	if len(e.Evidence) == 0 {
+		if lastLag > replicaLagS {
+			e.Confidence = explain.Clear
+		} else if lastLag > firstLag {
+			e.Confidence = explain.Likely
+		}
+	default:
 		e.Evidence = append(e.Evidence, "no standby status in the record")
 	}
-	e.Confidence = confidence(present, len(window))
 }
 
 func explainMemory(e *explain.Explanation, window []sample.Sample) {
-	low, swap, present := math.Inf(1), 0.0, 0
+	low, swap := math.Inf(1), 0.0
 	for _, s := range window {
 		h := s.Host
 		if h == nil {
 			continue
 		}
 		if h.MemAvailableBytes != nil && h.MemTotalBytes != nil && *h.MemTotalBytes > 0 {
-			share := *h.MemAvailableBytes / *h.MemTotalBytes
-			low = min(low, share)
-			if share < memAvailableShare {
-				present++
-			}
+			low = min(low, *h.MemAvailableBytes / *h.MemTotalBytes)
 		}
 		if h.SwapUsedBytes != nil {
 			swap = max(swap, *h.SwapUsedBytes)
@@ -371,7 +386,12 @@ func explainMemory(e *explain.Explanation, window []sample.Sample) {
 	if swap > 0 {
 		e.Evidence = append(e.Evidence, fmt.Sprintf("swap in use: %.0f MiB", swap/(1<<20)))
 	}
-	e.Confidence = confidence(present, len(window))
+	switch {
+	case low < memClear:
+		e.Confidence = explain.Clear
+	case low < memLikely:
+		e.Confidence = explain.Likely
+	}
 }
 
 func explainUnknown(e *explain.Explanation, window []sample.Sample, stmts []statementTotal) {

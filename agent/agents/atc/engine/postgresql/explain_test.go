@@ -16,6 +16,7 @@ package postgresql
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -32,12 +33,6 @@ const (
 	updateText = "UPDATE accounts SET balance = balance - $1 WHERE id = $2"
 	selectText = "SELECT * FROM orders WHERE customer = $1"
 )
-
-// activityQueries are pg_stat_activity.query values with literals; no explanation may carry any part of them.
-var activityQueries = []string{
-	"UPDATE accounts SET balance = balance - 250 WHERE id = 7311",
-	"SELECT * FROM orders WHERE customer = 'alice@example.com'",
-}
 
 // pgWindow is n seconds of a quiet server, each edited by edit.
 func pgWindow(n int, edit func(i int, s *sample.Sample)) []sample.Sample {
@@ -101,7 +96,7 @@ func TestExplain(t *testing.T) {
 		{
 			name: "locks idle blocker", kind: scrape.Locks, edit: idleBlocker,
 			cause: explain.LockContention, confidence: explain.Likely,
-			evidence: "1 sessions waited on locks held by one session",
+			evidence: "1 session waited on locks held by one session",
 		},
 		{
 			name: "connections", kind: scrape.Connections,
@@ -139,14 +134,31 @@ func TestExplain(t *testing.T) {
 					db(s).Statements = []sampler.Statement{stmt("44", selectText, 3, 2)}
 				}
 			},
-			cause: explain.TempFiles, confidence: explain.Likely,
+			cause: explain.TempFiles, confidence: explain.Clear,
 			evidence: "12.0 temporary files per second, normal 0.5",
+		},
+		{
+			name: "temp files doubled", kind: scrape.Disk,
+			edit: func(i int, s *sample.Sample) {
+				setRate(s, "temp_files", 2)
+				if i == 19 {
+					setRate(s, "temp_files", 5)
+				}
+			},
+			cause: explain.TempFiles, confidence: explain.Likely,
+			evidence: "5.0 temporary files per second, normal 2.0",
 		},
 		{
 			name: "disk saturation", kind: scrape.Disk,
 			edit:  func(_ int, s *sample.Sample) { s.Host = &sample.Host{DiskBusy: new(0.95)} },
 			cause: explain.DiskSaturation, confidence: explain.Clear,
 			evidence: "disk busy peaked at 95%",
+		},
+		{
+			name: "disk busy", kind: scrape.Disk,
+			edit:  func(_ int, s *sample.Sample) { s.Host = &sample.Host{DiskBusy: new(0.8)} },
+			cause: explain.DiskSaturation, confidence: explain.Likely,
+			evidence: "disk busy peaked at 80%",
 		},
 		{
 			name: "slow disk writes", kind: scrape.Disk, base: explain.Baseline{DiskWriteMs: new(1.0)},
@@ -156,8 +168,19 @@ func TestExplain(t *testing.T) {
 					s.Host.DiskWriteLatencyMs = new(9.0)
 				}
 			},
-			cause: explain.SlowDiskWrites, confidence: explain.Likely,
+			cause: explain.SlowDiskWrites, confidence: explain.Clear,
 			evidence: "disk writes took 9.0 ms at peak against a normal of 1.0 ms; commits wait on fsync",
+		},
+		{
+			name: "one slow disk write", kind: scrape.Disk, base: explain.Baseline{DiskWriteMs: new(1.0)},
+			edit: func(i int, s *sample.Sample) {
+				s.Host = &sample.Host{DiskWriteLatencyMs: new(1.0)}
+				if i == 19 {
+					s.Host.DiskWriteLatencyMs = new(6.0)
+				}
+			},
+			cause: explain.SlowDiskWrites, confidence: explain.Likely,
+			evidence: "disk writes took 6.0 ms at peak against a normal of 1.0 ms; commits wait on fsync",
 		},
 		{
 			name: "query plan", kind: scrape.QueryPlan,
@@ -172,6 +195,16 @@ func TestExplain(t *testing.T) {
 			evidence: "one statement took 80% of the statement time: " + selectText,
 		},
 		{
+			name: "query plan shared", kind: scrape.QueryPlan,
+			edit: func(i int, s *sample.Sample) {
+				if i%5 == 0 {
+					db(s).Statements = []sampler.Statement{stmt("45", selectText, 2, 4), stmt("46", updateText, 1.5, 40), stmt("47", "SELECT $1", 1.5, 1)}
+				}
+			},
+			cause: explain.PlanRegression, confidence: explain.Likely,
+			evidence: "one statement took 40% of the statement time: " + selectText,
+		},
+		{
 			name: "replication", kind: scrape.Replication,
 			edit: func(i int, s *sample.Sample) {
 				db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(float64(10 * i))}
@@ -184,8 +217,16 @@ func TestExplain(t *testing.T) {
 			edit: func(i int, s *sample.Sample) {
 				db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: i < 18, LagS: new(1.0)}
 			},
-			cause: explain.ReplicationLag, confidence: explain.Likely,
+			cause: explain.ReplicationLag, confidence: explain.Clear,
 			evidence: "the standby was not streaming WAL from the primary",
+		},
+		{
+			name: "replication lag rising", kind: scrape.Replication,
+			edit: func(i int, s *sample.Sample) {
+				db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(float64(i))}
+			},
+			cause: explain.ReplicationLag, confidence: explain.Likely,
+			evidence: "replay lag went from 0 s to 19 s",
 		},
 		{
 			name: "memory", kind: scrape.Memory,
@@ -194,6 +235,25 @@ func TestExplain(t *testing.T) {
 			},
 			cause: explain.MemoryPressure, confidence: explain.Clear,
 			evidence: "available memory fell to 3.0% of the host",
+		},
+		{
+			name: "memory low", kind: scrape.Memory,
+			edit: func(_ int, s *sample.Sample) {
+				s.Host = &sample.Host{MemAvailableBytes: new(8.0), MemTotalBytes: new(100.0)}
+			},
+			cause: explain.MemoryPressure, confidence: explain.Likely,
+			evidence: "available memory fell to 8.0% of the host",
+		},
+		{
+			name: "long transaction ended", kind: scrape.LongTransaction,
+			edit: func(i int, s *sample.Sample) {
+				if i < 10 {
+					db(s).Activity.IdleInXact = 1
+					db(s).Activity.OldestXactAgeS = new(350.0)
+				}
+			},
+			cause: explain.LongTransaction, confidence: explain.Likely,
+			evidence: "oldest transaction open 350 s, 1 sessions idle in transaction",
 		},
 		{
 			name: "unknown", kind: scrape.Unknown, edit: quiet,
@@ -214,6 +274,40 @@ func TestExplain(t *testing.T) {
 				assert.NotEmpty(t, e.Suggestion)
 			}
 		})
+	}
+}
+
+// TestExplainClearAtOpen has the evidence fill only the last 5 s of a 60 s window, as when an incident opens.
+func TestExplainClearAtOpen(t *testing.T) {
+	for _, tc := range []struct {
+		kind  scrape.Kind
+		cause explain.Cause
+		edit  func(s *sample.Sample)
+	}{
+		{scrape.Replication, explain.ReplicationLag, func(s *sample.Sample) {
+			db(s).Replication = &sampler.Replication{InRecovery: true, LagS: new(2.0)}
+		}},
+		{scrape.Disk, explain.DiskSaturation, func(s *sample.Sample) { s.Host = &sample.Host{DiskBusy: new(0.95)} }},
+		{scrape.LongTransaction, explain.LongTransaction, func(s *sample.Sample) {
+			db(s).Activity.IdleInXact = 1
+			db(s).Activity.OldestXactAgeS = new(400.0)
+		}},
+		{scrape.Locks, explain.LockContention, func(s *sample.Sample) {
+			db(s).Activity.LockWaiters = 2
+			for _, pid := range []int32{201, 202} {
+				db(s).Waits = append(db(s).Waits, sampler.Wait{
+					WaitingPID: pid, BlockingPID: 101, BlockingQueryID: "42", BlockingState: "active", BlockingXactAgeS: new(30.0),
+				})
+			}
+		}},
+	} {
+		e := Explain(tc.kind, pgWindow(60, func(i int, s *sample.Sample) {
+			if i >= 55 {
+				tc.edit(s)
+			}
+		}), explain.Baseline{})
+		assert.Equal(t, tc.cause, e.Cause, tc.kind)
+		assert.Equal(t, explain.Clear, e.Confidence, tc.kind)
 	}
 }
 
@@ -327,34 +421,45 @@ func TestSuggestionsArePostgreSQL(t *testing.T) {
 	}
 }
 
+// TestExplainHasNoLiterals guards that pg_stat_activity.query has no path into an explanation: the only free text
+// in the readings is the normalized pg_stat_statements text, and the only query fields are query ids.
 func TestExplainHasNoLiterals(t *testing.T) {
-	everything := func(i int, s *sample.Sample) {
-		blocked(i, s)
-		db(s).Activity.IdleInXact = 1
-		db(s).Activity.OldestXactAgeS = new(600.0)
-		setRate(s, "temp_files", 20)
-		setRate(s, "xact", 10)
-		setRate(s, "tup_returned", 50000)
-	}
-	var literals []string
-	for _, q := range activityQueries {
-		literals = append(literals, q)
-		for _, w := range strings.Fields(q) {
-			if strings.ContainsAny(w, "0123456789'@") {
-				literals = append(literals, strings.Trim(w, "'"))
+	var strs, queries []string
+	var walk func(typ reflect.Type)
+	seen := make(map[reflect.Type]bool)
+	walk = func(typ reflect.Type) {
+		switch typ.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+			walk(typ.Elem())
+			return
+		case reflect.Interface:
+			t.Errorf("free-form field of type %s", typ)
+			return
+		case reflect.Struct:
+		default:
+			return
+		}
+		if seen[typ] {
+			return
+		}
+		seen[typ] = true
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			name := typ.Name() + "." + f.Name
+			if f.Type.Kind() == reflect.String {
+				strs = append(strs, name)
 			}
-		}
-	}
-	for _, k := range kinds {
-		e := Explain(k, pgWindow(20, everything), explain.Baseline{})
-		texts := append([]string{e.Suggestion}, e.Evidence...)
-		for _, q := range e.Queries {
-			texts = append(texts, q.Text)
-		}
-		for _, text := range texts {
-			for _, lit := range literals {
-				assert.NotContains(t, text, lit, k)
+			if strings.Contains(f.Name, "Query") {
+				queries = append(queries, name)
 			}
+			walk(f.Type)
 		}
 	}
+	for _, typ := range []reflect.Type{reflect.TypeFor[sampler.Readings](), reflect.TypeFor[sampler.Activity](), reflect.TypeFor[sampler.Wait]()} {
+		walk(typ)
+	}
+	assert.ElementsMatch(t, []string{"Wait.WaitingQueryID", "Wait.BlockingQueryID", "Statement.QueryID"}, queries)
+	assert.ElementsMatch(t, []string{
+		"Wait.WaitingQueryID", "Wait.BlockingQueryID", "Wait.BlockingState", "Statement.QueryID", "Statement.Text",
+	}, strs)
 }
