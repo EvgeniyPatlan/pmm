@@ -42,6 +42,9 @@ BURST_MAX_S = 300                                     # the agent's length guard
 OFF_WINDOW_S = 90
 # These need a burst from a storm; pmm-agent restarts before each run, outside run_one's measured window.
 FRESH_BEFORE = {"lock_capture", "up_unchanged", "guards_hold", "shadow_logs"}
+AGENT_WARMUP_S = 1800         # the agent's trigger warm-up (manager.go triggerWarmup, spec 7.5): only hard limits fire in it
+# These need the ratio signs to fire, so the first run starts after the warm-up a restart leaves.
+WARM_BEFORE = {"types_capture"}
 PG_SERVICE = "lab-pg-1"
 PG_REPLICA = "lab-pg-replica-1"
 # types_capture, in order: fault kind of lab.sh pg fault, the cause it must give, the service, due seconds from its start.
@@ -139,6 +142,12 @@ def _fresh(env):
     """Restart pmm-agent: its guards (15 min cooldown, 2 bursts an hour) live in memory, so the next storm may burst."""
     env.host("agent", "restart")
     env.sleep(FRESH_SETTLE_S)
+
+
+def _warm(env):
+    """Restart pmm-agent and wait out its trigger warm-up, so ratio signs (not only hard limits) can start a capture."""
+    _fresh(env)
+    env.sleep(AGENT_WARMUP_S)
 
 
 def _storm(env, kind="lock", fresh=False):
@@ -555,11 +564,13 @@ def types_capture(env):
 
 
 SCENARIOS = [lock_capture, up_unchanged, guards_hold, kill_tests, shadow_logs, off_is_off]
+# With max_connections 100 and 3 reserved, 80 waiters plus the holder and PMM's own sessions reach the agent's connections
+# hard limit (80% of 97 usable = 78 client backends) and leave more than the connection guard's 4 free, as MySQL's 200 do.
 ENGINES = {
     "mysql": Engine("mysql", "", ("fault",), ("200",),
                     "count(last_over_time(atc_burst_mysql_global_status_threads_running[{w}s]))", 60, OUT_DIR,
                     tuple(SCENARIOS)),
-    "postgresql": Engine("postgresql", PG_SERVICE, ("pg", "fault"), (),
+    "postgresql": Engine("postgresql", PG_SERVICE, ("pg", "fault"), ("80",),
                          'count(last_over_time({{__name__=~"atc_burst_pg_.+",service_name="%s"}}[{w}s]))' % PG_SERVICE,
                          PG_HOST_S,
                          OUT_DIR.with_name("stage2-pg"),
@@ -575,7 +586,9 @@ def repeat(env, fn, path, runs=RUNS, run=None):
         from spike.scenarios import run_one
         run = run_one
     entries = []
-    for _ in range(runs):
+    for i in range(runs):
+        if i == 0 and fn.__name__ in WARM_BEFORE:
+            _warm(env)
         if fn.__name__ in FRESH_BEFORE:
             _fresh(env)
         entries.append(run(env, fn, limit=LIMITS_S.get(fn.__name__)))

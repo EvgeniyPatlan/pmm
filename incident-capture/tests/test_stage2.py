@@ -229,6 +229,50 @@ def test_repeat_restarts_the_agent_before_each_run_of_a_burst_scenario(name, fre
     assert order == (["agent", "run"] * 3 if fresh else ["run"] * 3)
 
 
+def test_pg_storm_fills_connections():
+    assert S.ENGINES["postgresql"].storm_args == ("80",)
+    env = FakeEnv()
+    env.engine = S.ENGINES["postgresql"]
+    S._storm(env)
+    assert env.calls == [("pg", "fault", "lock", "80")]
+    mysql = FakeEnv()
+    S._storm(mysql)
+    assert mysql.calls == [("fault", "lock", "200")]
+
+
+def _named_fn(name):
+    fn = lambda env: {"name": name, "result": "pass", "evidence": {}}
+    fn.__name__ = name
+    return fn
+
+
+def _repeat_recording(name, tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "FRESH_SETTLE_S", 0)
+    env = FakeEnv()
+    order = []
+    real_host, real_sleep = env.host, env.sleep
+    env.host = lambda *w, **kw: (order.append(w[0]), real_host(*w, **kw))[1]
+    env.sleep = lambda s: (order.append(("sleep", s)), real_sleep(s))[1]
+
+    def run(env, f, limit=None):
+        order.append("run")
+        return f(env)
+    S.repeat(env, _named_fn(name), tmp_path / "x.json", runs=3, run=run)
+    return order
+
+
+def test_types_capture_waits_out_warmup_once(tmp_path, monkeypatch):
+    order = _repeat_recording("types_capture", tmp_path, monkeypatch)
+    assert order == ["agent", ("sleep", 0), ("sleep", S.AGENT_WARMUP_S), "run", "run", "run"]
+    assert S.AGENT_WARMUP_S == 1800
+
+
+def test_lock_capture_still_fresh_each_run(tmp_path, monkeypatch):
+    order = _repeat_recording("lock_capture", tmp_path, monkeypatch)
+    assert order == ["agent", ("sleep", 0), "run"] * 3
+    assert ("sleep", S.AGENT_WARMUP_S) not in order
+
+
 def test_repeat_passes_stage2_limits_long_enough_for_guards_hold(tmp_path):
     seen = {}
     fn = lambda env: {"name": "guards_hold", "result": "pass", "evidence": {}}
@@ -565,7 +609,7 @@ def _pg_env(answers=None):
 
 
 def test_engine_selects_service(monkeypatch):
-    """--engine postgresql: lock_capture storms with `lab.sh pg fault lock` and reads lab-pg-1's series."""
+    """--engine postgresql: lock_capture storms with `lab.sh pg fault lock 80` and reads lab-pg-1's series."""
     env = _pg_env()
     monkeypatch.setattr("spike.labenv.Env", lambda: env)
     ran = []
@@ -577,7 +621,7 @@ def test_engine_selects_service(monkeypatch):
     S.main(["--engine", "postgresql", "lock_capture"])
     assert [n for n, _p in ran] == ["lock_capture"]
     assert "stage2-pg" in ran[0][1]
-    assert ("pg", "fault", "lock") in env.calls and ("pg", "fault", "none") in env.calls
+    assert ("pg", "fault", "lock", "80") in env.calls and ("pg", "fault", "none") in env.calls
     assert not any(w[:1] == ("fault",) for w in env.calls), env.calls
     incident_q = [e for e, _a in env.queries if "atc_incident_start_timestamp_seconds" in e]
     assert incident_q and all(f'service_name="{PG}"' in e for e in incident_q), incident_q
