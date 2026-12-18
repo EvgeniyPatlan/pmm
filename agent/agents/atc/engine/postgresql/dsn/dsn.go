@@ -21,6 +21,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/lib/pq"
 )
 
 const (
@@ -35,6 +38,7 @@ var (
 	errInvalidPort = errors.New("invalid port")
 	errNotLocal    = errors.New("not a local host")
 	errTLS         = errors.New("TLS is not supported")
+	errUnsupported = errors.New("unsupported connection parameter")
 )
 
 // Conn is a validated local PostgreSQL connection target.
@@ -63,12 +67,18 @@ func Parse(raw string) (Conn, error) {
 		return Conn{}, err
 	}
 
+	for _, key := range []string{"hostaddr", "service"} {
+		if query.Has(key) {
+			return Conn{}, errUnsupported
+		}
+	}
+
 	host := u.Hostname()
 	if h := query.Get("host"); h != "" {
 		host = h
 	}
 	socket := strings.HasPrefix(host, "/")
-	if !socket && !isLoopback(host) {
+	if !socket && !isLoopback(host) || strings.ContainsFunc(host, isHostBreaker) {
 		return Conn{}, errNotLocal
 	}
 
@@ -84,14 +94,42 @@ func Parse(raw string) (Conn, error) {
 
 	password, _ := u.User.Password()
 
-	return Conn{
+	c := Conn{
 		User:     u.User.Username(),
 		Password: password,
 		Host:     host,
 		Port:     port,
 		Database: database,
 		Socket:   socket,
-	}, nil
+	}
+	err = c.verify()
+	if err != nil {
+		return Conn{}, err
+	}
+
+	return c, nil
+}
+
+func isHostBreaker(r rune) bool {
+	return r == ',' || unicode.IsSpace(r) || unicode.IsControl(r)
+}
+
+func (c Conn) verify() error {
+	cfg, err := pq.NewConfig(c.ConnString())
+	if err != nil {
+		return errInvalidDSN
+	}
+	if cfg.Hostaddr.IsValid() || len(cfg.Multi) > 0 || cfg.Service != "" || cfg.SSLMode != pq.SSLModeDisable {
+		return errNotLocal
+	}
+	if cfg.Host != c.Host || cfg.User != c.User || cfg.Password != c.Password || cfg.Database != c.Database {
+		return errInvalidDSN
+	}
+	if !c.Socket && !isLoopback(cfg.Host) {
+		return errNotLocal
+	}
+
+	return nil
 }
 
 // ConnString returns a lib/pq key/value connection string for a read-only session.
@@ -151,9 +189,6 @@ func parsePort(s string) (int, error) {
 }
 
 func quote(v string) string {
-	if v != "" && !strings.ContainsAny(v, " '\\\t\n") {
-		return v
-	}
 	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
 
 	return "'" + r.Replace(v) + "'"

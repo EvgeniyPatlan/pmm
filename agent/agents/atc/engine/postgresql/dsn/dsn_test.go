@@ -17,6 +17,7 @@ package dsn
 import (
 	"testing"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -86,6 +87,19 @@ func TestParseRefused(t *testing.T) {
 		{"sslkey", "postgres://pmm:x@127.0.0.1/postgres?sslmode=disable&sslkey=k", "TLS is not supported"},
 		{"sslcert", "postgres://pmm:x@127.0.0.1/postgres?sslmode=disable&sslcert=c", "TLS is not supported"},
 		{"sslpassword", "postgres://pmm:x@127.0.0.1/postgres?sslmode=disable&sslpassword=s", "TLS is not supported"},
+		{
+			"sslrootcert placeholder",
+			"postgres://pmm:x@127.0.0.1:5432/postgres?sslmode=disable&sslrootcert={{.TextFiles.caFilePlaceholder}}",
+			"TLS is not supported",
+		},
+		{"comma socket", "postgres://pmm:x@/postgres?host=/tmp,10.0.0.5&sslmode=disable", "not a local host"},
+		{"comma tcp", "postgres://pmm:x@127.0.0.1,10.0.0.5/postgres?sslmode=disable", "not a local host"},
+		{"comma query host", "postgres://pmm:x@/postgres?host=127.0.0.1,10.0.0.5&sslmode=disable", "not a local host"},
+		{"cr in host", "postgres://pmm:x@/postgres?host=/tmp%0Dhostaddr=10.0.0.5&sslmode=disable", "not a local host"},
+		{"nel in host", "postgres://pmm:x@/postgres?host=/tmp%C2%85x&sslmode=disable", "not a local host"},
+		{"space in host", "postgres://pmm:x@/postgres?host=/tmp%20x&sslmode=disable", "not a local host"},
+		{"hostaddr param", "postgres://pmm:x@127.0.0.1/postgres?sslmode=disable&hostaddr=10.0.0.5", "unsupported"},
+		{"service param", "postgres://pmm:x@127.0.0.1/postgres?sslmode=disable&service=evil", "unsupported"},
 		{"mysql", "mysql://pmm:x@127.0.0.1:3306/db", "not a postgres URL"},
 		{"not a url", "host=127.0.0.1 password=x", "not a postgres URL"},
 		{"bad port", "postgres://pmm:x@127.0.0.1:99999/postgres?sslmode=disable", "invalid port"},
@@ -111,6 +125,8 @@ func TestParseErrorHidesSecret(t *testing.T) {
 		"postgres://pmmuser:hunter2@127.0.0.1:5432/postgres",
 		"postgres://pmmuser:hunter2@127.0.0.1:5432/postgres?sslmode=disable&sslrootcert=/ca.pem",
 		"mysql://pmmuser:hunter2@127.0.0.1:3306/db",
+		"postgres://pmmuser:hunter2@/postgres?host=/tmp,10.0.0.5&sslmode=disable",
+		"postgres://pmmuser:hunter2@127.0.0.1/postgres?sslmode=disable&hostaddr=10.0.0.5",
 		"postgres://pmmuser:hunter2@127.0.0.1:99999/postgres?sslmode=disable",
 		"postgres://pmmuser:hunter2@127.0.0.1:abc/postgres?sslmode=disable",
 	}
@@ -130,13 +146,13 @@ func TestConnString(t *testing.T) {
 	c := Conn{User: "pmm", Password: `a'b\c`, Host: "127.0.0.1", Port: 5432, Database: "postgres"}
 	got := c.ConnString()
 
-	assert.Contains(t, got, "sslmode=disable")
-	assert.Contains(t, got, "connect_timeout=2")
-	assert.Contains(t, got, "application_name=pmm-atc")
-	assert.Contains(t, got, "host=127.0.0.1")
-	assert.Contains(t, got, "port=5432")
-	assert.Contains(t, got, "dbname=postgres")
-	assert.Contains(t, got, "user=pmm")
+	assert.Contains(t, got, "sslmode='disable'")
+	assert.Contains(t, got, "connect_timeout='2'")
+	assert.Contains(t, got, "application_name='pmm-atc'")
+	assert.Contains(t, got, "host='127.0.0.1'")
+	assert.Contains(t, got, "port='5432'")
+	assert.Contains(t, got, "dbname='postgres'")
+	assert.Contains(t, got, "user='pmm'")
 	assert.Contains(t, got, `password='a\'b\\c'`)
 	assert.Contains(t, got, "options='-c default_transaction_read_only=on -c statement_timeout=200 -c lock_timeout=100'")
 }
@@ -145,5 +161,42 @@ func TestConnStringSocket(t *testing.T) {
 	t.Parallel()
 
 	c := Conn{User: "pmm", Host: "/var/run/postgresql", Port: 5432, Database: "postgres", Socket: true}
-	assert.Contains(t, c.ConnString(), "host=/var/run/postgresql")
+	assert.Contains(t, c.ConnString(), "host='/var/run/postgresql'")
+}
+
+func TestParseRefusesInheritedEnvironment(t *testing.T) {
+	t.Setenv("PGHOSTADDR", "10.0.0.5")
+
+	_, err := Parse("postgres://pmm:x@127.0.0.1:5432/postgres?sslmode=disable")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "10.0.0.5")
+}
+
+func TestParseRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	raws := []string{
+		"postgres://pmm:p%40ss@127.0.0.1:5432/postgres?sslmode=disable",
+		"postgres://pmm:x@/postgres?host=/var/run/postgresql&sslmode=disable",
+		"postgres://pmm:x@[::1]:5433/postgres?sslmode=disable",
+		"postgres://pmm:x@localhost/postgres?sslmode=disable",
+		"postgres://us%0Der:pa%0Bss%C2%85%C2%A0w'%5Cd@127.0.0.1/db%0Dhostaddr=10.0.0.5?sslmode=disable",
+		"postgres://pmm:x@127.0.0.1/post%0Bservice=evil?sslmode=disable",
+		"postgres://pmm%0Chostaddr=10.0.0.5:x@127.0.0.1/postgres?sslmode=disable",
+	}
+	for _, raw := range raws {
+		c, err := Parse(raw)
+		require.NoError(t, err, raw)
+
+		cfg, err := pq.NewConfig(c.ConnString())
+		require.NoError(t, err, raw)
+		assert.Equal(t, c.Host, cfg.Host)
+		assert.False(t, cfg.Hostaddr.IsValid())
+		assert.Empty(t, cfg.Multi)
+		assert.Empty(t, cfg.Service)
+		assert.Equal(t, pq.SSLModeDisable, cfg.SSLMode)
+		assert.Equal(t, c.User, cfg.User)
+		assert.Equal(t, c.Password, cfg.Password)
+		assert.Equal(t, c.Database, cfg.Database)
+	}
 }
