@@ -29,6 +29,8 @@ const (
 	ReplicationLag  Cause = "replication_lag"
 	MemoryPressure  Cause = "memory_pressure"
 	Unknown         Cause = "unknown"
+	LongTransaction Cause = "long_transaction"
+	TempFiles       Cause = "temp_files"
 )
 
 // Confidence of an explanation.

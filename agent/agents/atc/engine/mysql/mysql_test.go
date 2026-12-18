@@ -163,3 +163,7 @@ func TestP99CarryBoundary(t *testing.T) {
 	_, p99 = d.Latency(at(16))
 	assert.Nil(t, p99, "dropped at 16 s")
 }
+
+func TestMySQLKindsUnchanged(t *testing.T) {
+	assert.Equal(t, scrape.Kinds, New().Kinds())
+}

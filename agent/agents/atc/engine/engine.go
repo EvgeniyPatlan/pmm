@@ -57,4 +57,6 @@ type Engine interface {
 	Model() (detect.Model, error)
 	Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation
 	Burst(kind scrape.Kind) ([]string, int, bool)
+	// Kinds are the engine's incident types in burst-priority order; the first type's first collector is the burst's required first collector.
+	Kinds() []scrape.Kind
 }

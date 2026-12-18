@@ -26,16 +26,17 @@ type Kind string
 
 // Incident types.
 const (
-	Locks       Kind = "locks"
-	Connections Kind = "connections"
-	Disk        Kind = "disk"
-	QueryPlan   Kind = "query plan"
-	Replication Kind = "replication"
-	Memory      Kind = "memory"
-	Unknown     Kind = "unknown"
+	Locks           Kind = "locks"
+	Connections     Kind = "connections"
+	Disk            Kind = "disk"
+	QueryPlan       Kind = "query plan"
+	Replication     Kind = "replication"
+	Memory          Kind = "memory"
+	Unknown         Kind = "unknown"
+	LongTransaction Kind = "long transaction"
 )
 
-// Kinds are all incident types.
+// Kinds are the MySQL incident types.
 var Kinds = []Kind{Locks, Connections, Disk, QueryPlan, Replication, Memory, Unknown}
 
 const minIntervalS = 2

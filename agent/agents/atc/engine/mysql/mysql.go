@@ -96,6 +96,10 @@ func (adapter) Burst(kind scrape.Kind) ([]string, int, bool) {
 	return slices.Clone(c), intervalS[kind], true
 }
 
+func (adapter) Kinds() []scrape.Kind {
+	return slices.Clone(scrape.Kinds)
+}
+
 func unixNow() float64 {
 	return float64(time.Now().UnixNano()) / 1e9
 }

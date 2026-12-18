@@ -329,3 +329,26 @@ func TestNewServiceRefusesMismatchedLengths(t *testing.T) {
 	_, err = m.newService(target, base, newSource(calm))
 	require.NoError(t, err)
 }
+
+// kindsEngine is an engine with its own incident types and burst collectors.
+type kindsEngine struct {
+	engine.Engine
+}
+
+func (kindsEngine) Kinds() []scrape.Kind {
+	return []scrape.Kind{scrape.LongTransaction, scrape.Locks}
+}
+
+func (kindsEngine) Burst(kind scrape.Kind) ([]string, int, bool) {
+	switch kind {
+	case scrape.LongTransaction:
+		return []string{"a", "b"}, 2, true
+	case scrape.Locks:
+		return []string{"c", "a"}, 2, true
+	}
+	return nil, 0, false
+}
+
+func TestAllowedCollectorsFollowEngineKinds(t *testing.T) {
+	assert.Equal(t, []string{"a", "b", "c"}, allowedCollectors(kindsEngine{}))
+}
