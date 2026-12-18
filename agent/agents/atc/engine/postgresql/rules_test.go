@@ -86,11 +86,11 @@ func TestFloorsSuppressIdleNormal(t *testing.T) {
 
 func TestHardLimitConnections(t *testing.T) {
 	r := newRules(defaultRules)
-	fire, hard := r.decide(calm(), none, pg(0, sampler.Activity{Total: 10, ClientBackends: 76}))
+	fire, hard := r.decide(calm(), none, pg(0, sampler.Activity{Total: 10, ClientBackends: 77}))
 	assert.False(t, fire)
 	assert.Empty(t, hard)
-	fire, hard = r.decide(calm(), none, pg(1, sampler.Activity{Total: 10, ClientBackends: 77}))
-	assert.True(t, fire, "77 of usable 97, during warm-up")
+	fire, hard = r.decide(calm(), none, pg(1, sampler.Activity{Total: 10, ClientBackends: 78}))
+	assert.True(t, fire, "78 of usable 97, during warm-up")
 	assert.Equal(t, HardConnections, hard)
 
 	s := pg(2, sampler.Activity{ClientBackends: 99})

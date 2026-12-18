@@ -15,7 +15,6 @@
 package postgresql
 
 import (
-	"math"
 	"slices"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
@@ -143,14 +142,13 @@ func (r *rules) diskHard(s sample.Sample, active float64, floored []float64) boo
 	return r.diskRun >= r.p.Confirm && rising && dbAboveNormal(floored)
 }
 
-// connectionsFull reports client backends at the connections share of the usable connections, rounded down;
-// false while the settings are unknown.
+// connectionsFull reports client backends at the connections share of the usable connections; false while the settings are unknown.
 func connectionsFull(db *sampler.Readings) bool {
 	if db.Activity == nil || db.Settings == nil {
 		return false
 	}
 	usable := db.Settings.MaxConnections - db.Settings.Reserved
-	return usable > 0 && float64(db.Activity.ClientBackends) >= math.Floor(connectionsShare*float64(usable))
+	return usable > 0 && float64(db.Activity.ClientBackends) >= connectionsShare*float64(usable)
 }
 
 // longTransaction reports a session idle in transaction with the oldest transaction at least longXactS old.
