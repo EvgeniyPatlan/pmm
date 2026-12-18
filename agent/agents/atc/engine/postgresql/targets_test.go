@@ -50,12 +50,6 @@ func TestTargetsPostgres(t *testing.T) {
 	assert.Equal(t, "postgres_exporter", x.Labels["agent_type"])
 }
 
-func TestTargetsBadYAML(t *testing.T) {
-	_, err := targets("scrape_configs: [")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cannot parse the vmagent scrape config")
-}
-
 func TestMalformedPostgresTargetNamesTheJob(t *testing.T) {
 	text := fixture(t)
 	const job = "postgres_exporter_00000000-0000-4000-8000-000000000013_hr"

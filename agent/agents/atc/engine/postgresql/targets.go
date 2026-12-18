@@ -15,10 +15,6 @@
 package postgresql
 
 import (
-	"fmt"
-
-	"gopkg.in/yaml.v3"
-
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
 
@@ -41,66 +37,7 @@ var intervalS = map[scrape.Kind]int{
 	scrape.Replication: 2, scrape.Memory: 10, scrape.Unknown: 5,
 }
 
-type basicAuth struct {
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-}
-
-type staticConfig struct {
-	Targets []string          `yaml:"targets"`
-	Labels  map[string]string `yaml:"labels,omitempty"`
-}
-
-type sourceJob struct {
-	JobName       string         `yaml:"job_name"`
-	Scheme        string         `yaml:"scheme"`
-	MetricsPath   string         `yaml:"metrics_path"`
-	BasicAuth     *basicAuth     `yaml:"basic_auth"`
-	StaticConfigs []staticConfig `yaml:"static_configs"`
-}
-
-// targets returns one Target per postgres_exporter Agent in PMM's scrape config; its hr, mr and lr jobs collapse.
+// targets returns one Target per postgres_exporter Agent in PMM's scrape config.
 func targets(scrapeCfg string) ([]scrape.Target, error) {
-	var cfg struct {
-		ScrapeConfigs []sourceJob `yaml:"scrape_configs"`
-	}
-	err := yaml.Unmarshal([]byte(scrapeCfg), &cfg)
-	if err != nil {
-		return nil, fmt.Errorf("cannot parse the vmagent scrape config: %w", err)
-	}
-	var out []scrape.Target
-	seen := make(map[string]bool)
-	for _, job := range cfg.ScrapeConfigs {
-		for _, sc := range job.StaticConfigs {
-			if sc.Labels["agent_type"] != "postgres_exporter" || len(sc.Targets) == 0 {
-				continue
-			}
-			if job.BasicAuth == nil || job.BasicAuth.Password == "" || sc.Labels["service_name"] == "" || sc.Labels["agent_id"] == "" {
-				return nil, fmt.Errorf("malformed postgres_exporter job %s: needs a basic_auth password, service_name and agent_id", job.JobName)
-			}
-			id := sc.Labels["agent_id"]
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			out = append(out, scrape.Target{
-				AgentID:     id,
-				ServiceName: sc.Labels["service_name"],
-				Address:     sc.Targets[0],
-				Scheme:      orDefault(job.Scheme, "http"),
-				MetricsPath: orDefault(job.MetricsPath, "/metrics"),
-				Username:    job.BasicAuth.Username,
-				Password:    job.BasicAuth.Password,
-				Labels:      sc.Labels,
-			})
-		}
-	}
-	return out, nil
-}
-
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
+	return scrape.ExporterTargets(scrapeCfg, "postgres_exporter")
 }

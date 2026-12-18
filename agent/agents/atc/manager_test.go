@@ -303,11 +303,10 @@ func TestOnlyEngineFailingReconcilesNothing(t *testing.T) {
 	assert.Zero(t, h.vmStart.Load())
 }
 
-// pgEngine is the PostgreSQL engine with one fixed target, pg1; fake marks a source made without dialing.
+// pgEngine is the PostgreSQL engine with one fixed target, pg1, whose accepted credentials get fake sources.
 type pgEngine struct {
 	engine.Engine
-	h    *harness
-	fake bool
+	h *harness
 }
 
 func (pgEngine) Targets(string) ([]scrape.Target, error) {
@@ -318,9 +317,11 @@ func (pgEngine) Targets(string) ([]scrape.Target, error) {
 }
 
 func (e pgEngine) NewSource(cred string) (engine.Source, error) {
-	if !e.fake {
-		return e.Engine.NewSource(cred)
+	real, err := e.Engine.NewSource(cred)
+	if err != nil {
+		return nil, err
 	}
+	real.Close()
 	e.h.mu.Lock()
 	defer e.h.mu.Unlock()
 	s := newSource(func(t float64) sample.Sample { return sample.Sample{Time: t} })
@@ -344,16 +345,38 @@ func TestCredentialRefusedIsLogged(t *testing.T) {
 	again.PostgresDSN = in.PostgresDSN
 	h.send(again)
 	eventually(t, "db2 sampled", func() bool { return h.source("db2") != nil })
+	settled := h.inputs("db1", "db2", "db3")
+	settled.PostgresDSN = in.PostgresDSN
+	h.send(settled)
+	eventually(t, "the pass after db2's is reached", func() bool { return h.source("db3") != nil })
 	assert.Equal(t, 1, h.logged("not a local host"), "the same credential is refused silently")
 
-	changed := h.inputs("db1", "db2")
-	changed.PostgresDSN = map[string]string{"agent-pg1": "postgres://pmm:" + password + "@10.0.0.6:5432/postgres?sslmode=disable"}
+	changed := h.inputs("db1", "db2", "db3")
+	otherRemote := "postgres://pmm:" + password + "@10.0.0.6:5432/postgres?sslmode=disable"
+	changed.PostgresDSN = map[string]string{"agent-pg1": otherRemote}
 	h.send(changed)
 	eventually(t, "changed credential refused again", func() bool { return h.logged("not a local host") == 2 })
 
 	m := h.mgr.Load()
 	eventually(t, "only the MySQL services run", func() bool {
-		return slices.Equal([]string{"db1", "db2"}, modeServices(t, m))
+		return slices.Equal([]string{"db1", "db2", "db3"}, modeServices(t, m))
+	})
+
+	local := "postgres://pmm:" + password + "@127.0.0.1:1/postgres?sslmode=disable"
+	accepted := h.inputs("db1", "db2", "db3")
+	accepted.PostgresDSN = map[string]string{"agent-pg1": local}
+	h.send(accepted)
+	eventually(t, "pg1 runs with a local credential", func() bool {
+		return slices.Equal([]string{"db1", "db2", "db3", "pg1"}, modeServices(t, m))
+	})
+	refusedAgain := h.inputs("db1", "db2", "db3")
+	refusedAgain.PostgresDSN = changed.PostgresDSN
+	h.send(refusedAgain)
+	eventually(t, "a credential refused before an accepted one is logged again", func() bool { return h.logged("not a local host") == 3 })
+	eventually(t, "pg1 stops", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.sources[local].closed.Load()
 	})
 	for _, e := range h.hook.AllEntries() {
 		text, err := e.String()
@@ -374,13 +397,14 @@ func TestPostgresRunsRulesWithoutModel(t *testing.T) {
 	assert.Contains(t, why, "no PostgreSQL model in this release")
 
 	h := newHarness(t, config.ATCModeShadow)
-	h.d.engines = []engine.Engine{pgEngine{Engine: postgresql.New(), h: h, fake: true}}
+	h.d.engines = []engine.Engine{pgEngine{Engine: postgresql.New(), h: h}}
 	h.run()
-	h.send(supervisor.ATCInputs{Standalone: true, PostgresDSN: map[string]string{"agent-pg1": "dsn-pg1"}})
+	local := "postgres://pmm@127.0.0.1:1/postgres?sslmode=disable"
+	h.send(supervisor.ATCInputs{Standalone: true, PostgresDSN: map[string]string{"agent-pg1": local}})
 	eventually(t, "pg1 sampled", func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		s := h.sources["dsn-pg1"]
+		s := h.sources[local]
 		return s != nil && s.calls.Load() > 0
 	})
 	eventually(t, "mode fallback logged", func() bool {
