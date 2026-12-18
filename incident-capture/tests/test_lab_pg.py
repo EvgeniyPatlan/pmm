@@ -30,7 +30,11 @@ FAKE_DOCKER = textwrap.dedent("""\
         [ -z "$name" ] || echo "$name" >> "$FAKE_STATE"
         [ -n "$detached" ] && echo "cid-$name" || printf '%s\\n' "${FAKE_RUN_OUT:-}" ;;
       ps)
-        for a in "$@"; do case "$a" in name=^/*) n=${a#name=^/}; n=${n%\\$}; grep -qx "$n" "$FAKE_STATE" && echo "id-$n" ;; esac; done ;;
+        # FAKE_EXITED names containers that exist but are not running: only `ps -a` lists them.
+        all_=; for a in "$@"; do case "$a" in -a|-aq) all_=1 ;; esac; done
+        for a in "$@"; do case "$a" in name=^/*) n=${a#name=^/}; n=${n%\\$}
+          [ -z "$all_" ] && [[ " ${FAKE_EXITED:-} " == *" $n "* ]] && continue
+          grep -qx "$n" "$FAKE_STATE" && echo "id-$n" ;; esac; done ;;
       rm)
         for a in "$@"; do case "$a" in id-*) grep -vx "${a#id-}" "$FAKE_STATE" > "$FAKE_STATE.new"; mv "$FAKE_STATE.new" "$FAKE_STATE" ;; esac; done ;;
       exec)
@@ -44,7 +48,7 @@ FAKE_DOCKER = textwrap.dedent("""\
 """)
 
 
-def lab(tmp_path, *words, env_vars=PASSWORDS, running=("atc-net", "atc-client"), run_out=""):
+def lab(tmp_path, *words, env_vars=PASSWORDS, running=("atc-net", "atc-client"), run_out="", exited=""):
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     for name, text in (("docker", FAKE_DOCKER), ("sleep", "#!/bin/sh\nexit 0\n")):
@@ -64,7 +68,7 @@ def lab(tmp_path, *words, env_vars=PASSWORDS, running=("atc-net", "atc-client"),
     log = tmp_path / "docker.log"
     log.touch()
     env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "FAKE_LOG": str(log),
-           "FAKE_STATE": str(state), "FAKE_RUN_OUT": run_out}
+           "FAKE_STATE": str(state), "FAKE_RUN_OUT": run_out, "FAKE_EXITED": exited}
     done = subprocess.run(["bash", str(work / "lab" / "lab.sh"), *words], cwd=tmp_path, env=env,
                           capture_output=True, text=True, timeout=60)
     return done, log.read_text().splitlines()
@@ -130,6 +134,29 @@ def test_pg_fault_idle_xact_runs_exactly_one_container(tmp_path):
     done, calls = lab(tmp_path, "pg", "fault", "idle_xact", running=("atc-net", "atc-client", "atc-pg"))
     assert done.returncode == 0, done.stderr
     assert len(runs_named(calls, "atc-pg-fault")) == 1
+
+
+def test_pg_fault_that_dies_at_start_fails(tmp_path):
+    done, calls = lab(tmp_path, "pg", "fault", "lock", running=("atc-net", "atc-pg"), exited="atc-pg-fault")
+    assert done.returncode != 0 and "atc-pg-fault is not running" in done.stderr
+    assert len(runs_named(calls, "atc-pg-fault")) == 1
+
+
+def test_pg_load_that_dies_at_start_fails(tmp_path):
+    results = tmp_path / "work" / "results"
+    results.mkdir(parents=True)
+    (results / "pg_max_rate.json").write_text('{"tps": 1000.0, "clients": 16}\n')
+    done, calls = lab(tmp_path, "pg", "load", "30", running=("atc-net", "atc-pg"), exited="atc-pg-load")
+    assert done.returncode != 0 and "atc-pg-load is not running" in done.stderr
+    assert "tps" not in done.stdout
+
+
+def test_final_repair_waits_longer_for_the_lock_than_the_fault(tmp_path):
+    done, calls = lab(tmp_path, "pg", "fault", "none", running=("atc-net", "atc-pg"))
+    assert done.returncode == 0, done.stderr
+    [repair] = [c for c in calls if c.startswith("docker exec -i") and "-f -" in c]
+    assert "lock_timeout=10s" in repair
+    assert "-v lock_timeout=2s -f /lab-pg/repair.sql" in (LAB / "pg" / "fault.sh").read_text()
 
 
 def test_pg_fault_replaces_a_running_fault(tmp_path):

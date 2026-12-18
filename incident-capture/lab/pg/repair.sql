@@ -1,5 +1,6 @@
 -- Undoes what an interrupted plan fault leaves behind: recreates pgbench_accounts_pkey when the table has none.
-SET lock_timeout = '2s';
+-- Callers set lock_timeout (psql -v): short for fault.sh's retries, longer for lab.sh's last-resort repair.
+SET lock_timeout = :'lock_timeout';
 DO $$
 BEGIN
   IF to_regclass('public.pgbench_accounts') IS NOT NULL

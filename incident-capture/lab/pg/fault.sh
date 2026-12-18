@@ -10,7 +10,7 @@ q() { psql -X -q -v ON_ERROR_STOP=1 "$@"; }
 log() { echo "fault $kind: $*"; }
 
 restore_pkey() {
-  for _ in $(seq 1 60); do q -f /lab-pg/repair.sql >/dev/null && return 0; sleep 1; done
+  for _ in $(seq 1 60); do q -v lock_timeout=2s -f /lab-pg/repair.sql >/dev/null && return 0; sleep 1; done
   log "could not recreate pgbench_accounts_pkey"; return 1
 }
 resume_replay() {

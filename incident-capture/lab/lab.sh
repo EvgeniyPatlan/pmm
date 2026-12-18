@@ -427,6 +427,12 @@ pg_root() {  # container, port, then psql arguments; superuser over loopback; st
   [ "${*: -2}" != "-f -" ] || in=(-i)
   PGPASSWORD=$PG_ROOT_PASS docker exec "${in[@]}" -e PGPASSWORD "$c" psql -X -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p "$port" "$@"
 }
+pg_running() { docker ps -q --filter "label=$LABEL" --filter "name=^/$1\$"; }
+pg_alive() {  # container that must still be running a few seconds after its start
+  [ -n "$(pg_running "$1")" ] && return 0
+  docker logs "$1" 2>&1 | tail -3 >&2
+  echo "error: $1 is not running" >&2; return 1
+}
 pg_ready() { pg_root "$1" "$2" -tAc 'SELECT 1'; }
 pg_streaming() { [ "$(pg_root atc-pg-replica 5433 -tAc 'SELECT status FROM pg_stat_wal_receiver')" = streaming ]; }
 
@@ -510,12 +516,12 @@ pg_load_start() {  # percent of the measured max; detached in container atc-pg-l
   rm_ours atc-pg-load
   pgb atc-pg-load -n -c "$PG_CLIENTS" -j 4 -R "$rate" -T 86400 -P 1 >/dev/null
   sleep 3
-  [ -n "$(ours atc-pg-load)" ] || { docker logs atc-pg-load 2>&1 | tail -3 >&2; return 1; }
+  pg_alive atc-pg-load || return 1
   echo "pg load $pct percent = $rate tps"
 }
 
 # A stopped plan fault has its pkey back and a stopped replica fault its replay running, even after a kill.
-pg_repair_pkey() { pg_root atc-pg 5432 -d app -f - < lab/pg/repair.sql; }
+pg_repair_pkey() { pg_root atc-pg 5432 -d app -v lock_timeout=10s -f - < lab/pg/repair.sql; }
 pg_repair() {
   [ -z "$(ours atc-pg)" ] || wait_for "pgbench_accounts_pkey" 60 pg_repair_pkey
   [ -z "$(ours atc-pg-replica)" ] || pg_root atc-pg-replica 5433 -d postgres -tAc 'SELECT pg_wal_replay_resume()' >/dev/null ||
@@ -533,14 +539,14 @@ pg_fault_start() {  # kind, n (0 = the fault's default)
   local kind=$1 n=$2 root=()
   [ -n "$(ours atc-pg)" ] || die "no atc-pg; run 'lab/lab.sh pg up' first"
   pg_fault_stop
-  [ "$kind" != plan ] || [ -n "$(ours atc-pg-load)" ] || echo "note: plan shows only with 'lab/lab.sh pg load' running" >&2
+  [ "$kind" != plan ] || [ -n "$(pg_running atc-pg-load)" ] || echo "note: plan shows only with 'lab/lab.sh pg load' running" >&2
   [ "$kind" != replica ] || { [ -n "$(ours atc-pg-replica)" ] || die "no atc-pg-replica"; root=(-e PG_ROOT_PASS); }
   PGPASSWORD=$PG_APP_PASS docker run -d --name atc-pg-fault --label "$LABEL" --network container:atc-net --cpus 1 --memory 1g \
     -e PGPASSWORD -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER=app -e PGDATABASE=app "${root[@]}" \
     -v "$PWD/lab/pg:/lab-pg:ro" --entrypoint bash "$PG_IMG" /lab-pg/fault.sh "$kind" "$n" >/dev/null
   sleep 4
   docker logs atc-pg-fault 2>&1 | tail -2
-  [ -n "$(ours atc-pg-fault)" ] || return 1
+  pg_alive atc-pg-fault
 }
 
 pg_fault() {
