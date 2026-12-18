@@ -57,10 +57,31 @@ class CheckTest(unittest.TestCase):
 
     def test_allows_incident_evidence_metrics(self):
         dash = load(FILES[0])
-        first_target(dash)["expr"] = ('max by (digest, text) (last_over_time(atc_incident_query_seconds{id="$incident"}[$__range]))'
-                                      ' or atc_incident_signal_value')
+        first_target(dash)["expr"] = ('max by (digest, text) (last_over_time(atc_incident_query_seconds{id="$incident", engine=~"$engine"}[$__range]))'
+                                      ' or atc_incident_signal_value{engine=~"$engine"}')
         self.assertEqual([], check.problems(dash))
 
+    def test_every_atc_selector_has_engine(self):
+        for name in FILES:
+            self.assertEqual([], check.problems(load(name)), name)
+        dash = load(FILES[1])
+        target = first_target(dash)
+        target["expr"] = 'max by (signal) (atc_signal_value{service_name=~"$service_name"})'
+        self.assertTrue(any("engine" in p and "atc_signal_value" in p for p in check.problems(dash)))
+        target["expr"] = 'max by (signal) (atc_signal_value)'
+        self.assertTrue(any("engine" in p and "atc_signal_value" in p for p in check.problems(dash)))
+        target["expr"] = 'max by (signal) (atc_signal_value{engine=~"$engine", service_name=~"$service_name"})'
+        self.assertEqual([], check.problems(dash))
+
+    def test_burst_threads_running_is_exempt_from_engine(self):
+        dash = load(FILES[0])
+        first_target(dash)["expr"] = 'max by (service_name) (atc_burst_mysql_global_status_threads_running{service_name=~"$service_name"})'
+        self.assertEqual([], check.problems(dash))
+
+    def test_rejects_missing_engine_variable(self):
+        dash = load(FILES[2])
+        dash["templating"]["list"] = [v for v in dash["templating"]["list"] if v["name"] != "engine"]
+        self.assertTrue(any("engine" in p for p in check.problems(dash)))
 
     def test_rejects_time_panel_fed_only_by_instant_queries(self):
         dash = load(FILES[2])
@@ -111,12 +132,36 @@ class PanelDataTest(unittest.TestCase):
             self.assertIn("vector(0)", panel["targets"][0]["expr"], title)
 
 
+class EngineVariableTest(unittest.TestCase):
+    def test_engine_variable_precedes_service_and_filters_it(self):
+        for name in FILES:
+            variables = load(name)["templating"]["list"]
+            names = [v["name"] for v in variables]
+            self.assertLess(names.index("engine"), names.index("service_name"), name)
+            engine = variables[names.index("engine")]
+            self.assertEqual("label_values(atc_mode, engine)", engine["definition"], name)
+            self.assertTrue(engine["includeAll"], name)
+            self.assertEqual({"text": "All", "value": "$__all"}, engine["current"], name)
+            service = variables[names.index("service_name")]
+            self.assertIn('engine=~"$engine"', service["definition"], name)
+
+
 class IncidentDetailTest(unittest.TestCase):
     EVIDENCE = {"Blocking statement": "blocker", "Waiting statements": "waiter", "Top statements": "top"}
 
     def setUp(self):
         self.dash = load(FILES[0])
         self.panels = {p["title"]: p for p in check.panels(self.dash)}
+
+    def test_postgresql_panel_sits_in_a_collapsed_row(self):
+        row = self.panels["PostgreSQL"]
+        self.assertEqual("row", row["type"])
+        self.assertTrue(row["collapsed"])
+        panel = next(p for p in row["panels"] if p["title"] == "Lock waiters and idle in transaction")
+        expr = panel["targets"][0]["expr"]
+        self.assertIn('atc_signal_value{signal=~"lock_waiters|idle_in_xact|oldest_xact_age_s"', expr)
+        self.assertIn('engine="postgresql"', expr)
+        self.assertIn('engine=~"$engine"', expr)
 
     def test_has_incident_variable(self):
         incident = [v for v in self.dash["templating"]["list"] if v["name"] == "incident"]
