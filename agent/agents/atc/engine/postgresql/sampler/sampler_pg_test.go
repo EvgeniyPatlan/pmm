@@ -85,6 +85,20 @@ func backendPID(t *testing.T, c *sql.Conn) int32 {
 	return pid
 }
 
+// statementsLater returns the statements of the next statements read, which follows the sampler's own queries.
+func statementsLater(t *testing.T, s *Sampler, clock func() float64) []Statement {
+	t.Helper()
+	for clock() < 5 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	smp, ok := s.Sample(t.Context(), clock())
+	require.True(t, ok)
+	r := Of(smp)
+	require.NotNil(t, r)
+	require.NotEmpty(t, r.Statements)
+	return r.Statements
+}
+
 func TestRealServerLockWait(t *testing.T) {
 	dial := realDialer(t)
 	holder, waiter := loadSession(t), loadSession(t)
@@ -192,6 +206,11 @@ func TestRealServerSample(t *testing.T) {
 	assert.Positive(t, s.OwnDBSeconds())
 	assert.Nil(t, got[0].Replication)
 	assert.NotNil(t, got[0].Statements)
+	for _, st := range append(got[0].Statements, statementsLater(t, s, clock)...) {
+		for _, own := range []string{"AS client_backends", "AS deadlocks_conflicts", "rolname = current_user"} {
+			assert.NotContains(t, st.Text, own, "the sampler's own statement %s is not excluded", st.QueryID)
+		}
+	}
 	require.NotNil(t, got[2].Settings)
 	assert.GreaterOrEqual(t, got[2].Settings.Version, 130000)
 

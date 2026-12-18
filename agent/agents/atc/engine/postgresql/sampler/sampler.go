@@ -506,14 +506,20 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 		}
 		return err
 	}
-	ids, cur := statementCounters(rows)
-	stmts := make([]Statement, 0, len(ids))
+	stmts := make([]Statement, 0, len(rows))
+	cur := make(map[string]stmtCounters, len(rows))
 	var calls int64
 	var seconds float64
-	for _, qid := range ids {
-		st := Statement{QueryID: qid, Text: cur[qid].text}
+	for _, r := range rows {
+		qid := id(r["queryid"])
+		if qid == "" {
+			continue
+		}
+		ms, _ := num(r["total_exec_time"])
+		c := stmtCounters{calls: int64(integer(r["calls"])), rows: int64(integer(r["rows"])), ms: ms}
+		cur[qid] = c
+		st := Statement{QueryID: qid, Text: text(r["query"])}
 		p, ok := s.prevStmts[qid]
-		c := cur[qid].stmtCounters
 		if ok && c.calls >= p.calls && c.ms >= p.ms && c.rows >= p.rows {
 			st.CallsDelta = new(c.calls - p.calls)
 			st.SecondsDelta = new((c.ms - p.ms) / 1000)
@@ -523,43 +529,12 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 		}
 		stmts = append(stmts, st)
 	}
-	s.prevStmts = make(map[string]stmtCounters, len(cur))
-	for qid, c := range cur {
-		s.prevStmts[qid] = c.stmtCounters
-	}
+	s.prevStmts = cur
 	out.db.Statements = stmts
 	if calls > 0 {
 		out.db.MeanMs = new(seconds * 1000 / float64(calls))
 	}
 	return nil
-}
-
-type statementRead struct {
-	stmtCounters
-	text string
-}
-
-// statementCounters sums the rows of each query id, in first-seen order, and skips rows without a query id.
-func statementCounters(rows []Row) ([]string, map[string]statementRead) {
-	var ids []string
-	cur := make(map[string]statementRead, len(rows))
-	for _, r := range rows {
-		qid := id(r["queryid"])
-		if qid == "" {
-			continue
-		}
-		ms, _ := num(r["total_exec_time"])
-		c, seen := cur[qid]
-		if !seen {
-			ids = append(ids, qid)
-			c.text = text(r["query"])
-		}
-		c.calls += int64(integer(r["calls"]))
-		c.rows += int64(integer(r["rows"]))
-		c.ms += ms
-		cur[qid] = c
-	}
-	return ids, cur
 }
 
 func (s *Sampler) readReplication(ctx context.Context, _ float64, out *frame) error {

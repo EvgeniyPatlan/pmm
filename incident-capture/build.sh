@@ -51,10 +51,6 @@ gorun() {
 fix_volumes() {  # fresh named volumes are root-owned
   docker volume create --label "$label" atc-gomod >/dev/null
   docker volume create --label "$label" atc-gocache >/dev/null
-  local replica_dsn=
-  if [ -n "$(docker ps -q -f name='^atc-gotest-pg-replica$')" ]; then
-    replica_dsn="postgres://pmm:${ATC_TEST_PG_PASS}@127.0.0.1:35433/postgres?sslmode=disable"
-  fi
   docker run --rm --label "$label" -v atc-gomod:/a -v atc-gocache:/b alpine:3.22 chown "$(id -u):$(id -g)" /a /b
 }
 

@@ -505,9 +505,17 @@ func TestLargeQueryIDIsExact(t *testing.T) {
 	assert.Empty(t, id(nil))
 }
 
+func TestStatementWithoutQueryIDIsSkipped(t *testing.T) {
+	e := setup(t)
+	e.db.statements = []Row{{"queryid": nil, "query": "<insufficient privilege>"}, statementRow(42, 10, 50, 100)}
+	s := e.run(t, 1, 0)[0]
+	require.Len(t, s.Statements, 1)
+	assert.Equal(t, "42", s.Statements[0].QueryID)
+}
+
 func TestStatementsExcludeOwnUser(t *testing.T) {
 	assert.Contains(t, statementsQuery, "userid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)")
-	assert.Contains(t, statementsQuery, "ORDER BY total_exec_time DESC LIMIT 50")
+	assert.Contains(t, statementsQuery, "GROUP BY queryid ORDER BY total_exec_time DESC LIMIT 50")
 }
 
 func TestStatementsMissingDisablesGroup(t *testing.T) {

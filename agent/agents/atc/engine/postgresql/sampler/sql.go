@@ -41,10 +41,12 @@ FROM pg_stat_database`,
             ELSE extract(epoch FROM now() - pg_last_xact_replay_timestamp()) END AS lag_s`,
 }
 
-// statementsQuery reads the top 50 statements by total time, leaving out the sampler's user; the text is normalized.
-const statementsQuery = `SELECT queryid, query, calls, total_exec_time, rows FROM pg_stat_statements
+// statementsQuery reads the top 50 query ids by total time over all other users and databases; the text is normalized.
+const statementsQuery = `SELECT queryid, min(query) AS query, sum(calls) AS calls, sum(total_exec_time) AS total_exec_time,
+       sum(rows) AS rows
+FROM pg_stat_statements
 WHERE userid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
-ORDER BY total_exec_time DESC LIMIT 50`
+GROUP BY queryid ORDER BY total_exec_time DESC LIMIT 50`
 
 // locksQuery returns the lock waits query for a server of the given major version; query_id is selected from 14.
 func locksQuery(version int) string {
