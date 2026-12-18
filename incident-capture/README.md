@@ -164,7 +164,9 @@ Requirements, which [INSTALL.md](INSTALL.md) repeats with the log messages:
 The 11 signals: `active`, `connections`, `lock_waiters`, `idle_in_xact`, `oldest_xact_age_s`, `xact_per_s`,
 `blks_read_per_s`, `tup_returned_per_s`, `temp_files_per_s`, `deadlocks_conflicts_per_s` and `query_mean_ms`. Incident
 types are locks, connections, disk, query plan, replication, memory, long transaction (a session idle in transaction
-with the oldest transaction at least 300 s old, a hard limit) and unknown. Causes include `long_transaction` and
+with the oldest transaction at least 300 s old, a hard limit) and unknown. Replication lag over 60 s, or a stopped WAL
+receiver on a standby, held for 10 s is also a hard limit. `lock_waiters` is floored at 6: a ratio against a normal below
+6 waiters is measured as if the normal were 6, so 14 or more waiters on a quiet normal fire. Causes include `long_transaction` and
 `temp_files`. PostgreSQL has no latency percentiles, so the p50 and p99 panels are empty for it.
 
 A burst scrapes the `postgres`, `exporter` and `custom_query.hr` or `custom_query.mr` collectors of the exporter,

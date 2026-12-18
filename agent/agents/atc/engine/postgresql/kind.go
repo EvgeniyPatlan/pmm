@@ -43,7 +43,6 @@ func typeOf(s sample.Sample, ratios []float64, disk detect.DiskWrite) scrape.Kin
 	a := db.Activity
 	floored := floor(ratios, vals)
 	ratio := func(name string) float64 { return floored[signalIndex(name)] }
-	rep := db.Replication
 	switch {
 	case a != nil && a.LockWaiters >= 1 && ratio("lock_waiters") > lockRatio:
 		return scrape.Locks
@@ -56,7 +55,7 @@ func typeOf(s sample.Sample, ratios []float64, disk detect.DiskWrite) scrape.Kin
 		return scrape.Disk
 	case planShift(floored, vals):
 		return scrape.QueryPlan
-	case rep != nil && rep.InRecovery && (!rep.Streaming || (rep.LagS != nil && *rep.LagS > replicaLagS)):
+	case replicationBehind(db):
 		return scrape.Replication
 	case s.Host != nil && s.Host.MemAvailableBytes != nil && s.Host.MemTotalBytes != nil && *s.Host.MemTotalBytes > 0 &&
 		*s.Host.MemAvailableBytes / *s.Host.MemTotalBytes < memAvailableShare:

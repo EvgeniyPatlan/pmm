@@ -22,12 +22,13 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/sample"
 )
 
-// Hard limits that fire alone, also during warm-up. The disk and long transaction limits must hold for the
-// rules' confirm time; the disk limit also needs a database sign above normal (diskSigns).
+// Hard limits that fire alone, also during warm-up. The disk, long transaction and replication limits must hold
+// for the rules' confirm time; the disk limit also needs a database sign above normal (diskSigns).
 const (
 	HardDisk            = "disk"
 	HardConnections     = "connections"
 	HardLongTransaction = "long_transaction"
+	HardReplication     = "replication"
 )
 
 // Gates outside the ratio decision (RatioRules.Fire). Untuned.
@@ -42,6 +43,8 @@ const (
 	activeFloor      = 2.0
 	connectionsFloor = 20.0
 	meanFloorMs      = 1.0
+	// Untuned; above the lab load's waves of up to 12 lock waiters, so 14 or more waiters on a quiet normal fire.
+	lockWaitersFloor = 6.0
 	// The plan sign: tuples returned per transaction at least planTuplesPerXactX times its normal and at least
 	// planMinTuplesPerXact, with active sessions at least planActiveX times their floored normal, for planHoldS.
 	planTuplesPerXactX   = 4.0
@@ -50,7 +53,12 @@ const (
 	planHoldS            = 10
 )
 
-var floors = map[string]float64{"active": activeFloor, "connections": connectionsFloor, "query_mean_ms": meanFloorMs}
+var floors = map[string]float64{
+	"active":        activeFloor,
+	"connections":   connectionsFloor,
+	"query_mean_ms": meanFloorMs,
+	"lock_waiters":  lockWaitersFloor,
+}
 
 // diskSigns are the database signs, one of which must be above normal (floored ratio over shareAbove)
 // for the disk hard limit to fire.
@@ -76,6 +84,7 @@ type rules struct {
 	disk    *point
 	diskRun int
 	longRun int
+	replRun int
 }
 
 func newRules(p detect.RuleParams) *rules {
@@ -101,10 +110,14 @@ func (r *rules) decide(x []float64, v []*float64, s sample.Sample) (bool, string
 
 func (r *rules) hard(s sample.Sample, floored []float64) string {
 	db := readings(s)
+	r.replRun++
+	if !replicationBehind(db) {
+		r.replRun = 0
+	}
 	a := db.Activity
 	if a == nil {
 		r.longRun = 0
-		return ""
+		return r.replicationHard()
 	}
 	r.longRun++
 	if !longTransaction(a) {
@@ -116,8 +129,18 @@ func (r *rules) hard(s sample.Sample, floored []float64) string {
 		return HardConnections
 	case r.longRun >= r.p.Confirm:
 		return HardLongTransaction
+	case r.replRun >= r.p.Confirm:
+		return HardReplication
 	case disk:
 		return HardDisk
+	}
+	return ""
+}
+
+// replicationHard names the replication limit once replication has been behind for the confirm time.
+func (r *rules) replicationHard() string {
+	if r.replRun >= r.p.Confirm {
+		return HardReplication
 	}
 	return ""
 }
@@ -154,6 +177,12 @@ func connectionsFull(db *sampler.Readings) bool {
 // longTransaction reports a session idle in transaction with the oldest transaction at least longXactS old.
 func longTransaction(a *sampler.Activity) bool {
 	return a != nil && a.IdleInXact >= 1 && a.OldestXactAgeS != nil && *a.OldestXactAgeS >= longXactS
+}
+
+// replicationBehind reports a standby whose WAL receiver is not streaming or whose replay lag is over replicaLagS.
+func replicationBehind(db *sampler.Readings) bool {
+	rep := db.Replication
+	return rep != nil && rep.InRecovery && (!rep.Streaming || (rep.LagS != nil && *rep.LagS > replicaLagS))
 }
 
 func dbAboveNormal(floored []float64) bool {

@@ -31,8 +31,11 @@ func TestTypeOf(t *testing.T) {
 	none := detect.DiskWrite{}
 
 	s, r := base(), ones(len(signals))
-	db(s).Activity.LockWaiters = 3
-	r[signalIndex("lock_waiters")] = 4
+	db(s).Activity.LockWaiters = 12
+	r[signalIndex("lock_waiters")] = 13
+	assert.Equal(t, scrape.Unknown, typeOf(s, r, none), "12 waiters are below the floor")
+	db(s).Activity.LockWaiters = 20
+	r[signalIndex("lock_waiters")] = 21
 	assert.Equal(t, scrape.Locks, typeOf(s, r, none))
 	db(s).Activity.LockWaiters = 0
 	assert.Equal(t, scrape.Unknown, typeOf(s, r, none), "no lock waiter now")
@@ -94,9 +97,9 @@ func TestTypeOf(t *testing.T) {
 }
 
 func TestTypeOfOrder(t *testing.T) {
-	s := pg(0, sampler.Activity{Active: 2, Total: 20, LockWaiters: 3, IdleInXact: 1, OldestXactAgeS: new(600.0)})
+	s := pg(0, sampler.Activity{Active: 2, Total: 20, LockWaiters: 20, IdleInXact: 1, OldestXactAgeS: new(600.0)})
 	r := ones(len(signals))
-	r[signalIndex("lock_waiters")] = 4
+	r[signalIndex("lock_waiters")] = 21
 	assert.Equal(t, scrape.Locks, typeOf(s, r, detect.DiskWrite{}), "lock waiters before the long transaction")
 }
 

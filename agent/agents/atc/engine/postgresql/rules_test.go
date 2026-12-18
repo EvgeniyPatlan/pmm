@@ -186,3 +186,91 @@ func TestPlanSign(t *testing.T) {
 		assert.False(t, fire, "900 tuples per transaction; second %d", i)
 	}
 }
+
+// lockWaitersHeld runs seconds of the given lock waiters over a normal of 0 and reports whether any second fired.
+func lockWaitersHeld(waiters float64, seconds int) bool {
+	x := calm()
+	x[signalIndex("lock_waiters")] = waiters + 1
+	v := make([]*float64, len(signals))
+	v[signalIndex("lock_waiters")] = new(waiters)
+	r := newRules(defaultRules)
+	fired := false
+	for range seconds {
+		fire, _ := r.decide(x, v, sample.Sample{})
+		fired = fired || fire
+	}
+	return fired
+}
+
+func TestLockWaitersFloorIgnoresLoadWaves(t *testing.T) {
+	assert.False(t, lockWaitersHeld(12, 15), "12 waiters on a normal of 0")
+}
+
+func TestLockWaitersFloorStillFiresOnStorm(t *testing.T) {
+	assert.True(t, lockWaitersHeld(20, 15), "20 waiters on a normal of 0")
+}
+
+// standby is one second on a standby with the given receiver state and replay lag.
+func standby(t float64, streaming bool, lag *float64) sample.Sample {
+	s := pg(t, sampler.Activity{Total: 10, ClientBackends: 10})
+	sampler.Of(s).Replication = &sampler.Replication{InRecovery: true, Streaming: streaming, LagS: lag}
+	return s
+}
+
+func TestReplicationHardLimitHoldsConfirm(t *testing.T) {
+	r := newRules(defaultRules)
+	for i := range defaultRules.Confirm - 1 {
+		fire, hard := r.decide(calm(), none, standby(float64(i), true, new(75.0)))
+		assert.False(t, fire, "second %d", i)
+		assert.Empty(t, hard, "second %d", i)
+	}
+	fire, hard := r.decide(calm(), none, standby(9, true, new(75.0)))
+	assert.True(t, fire, "10th second")
+	assert.Equal(t, HardReplication, hard)
+
+	r = newRules(defaultRules)
+	for i := range 30 {
+		lag := new(75.0)
+		if i%8 == 7 {
+			lag = new(5.0)
+		}
+		_, hard = r.decide(calm(), none, standby(float64(i), true, lag))
+		assert.Empty(t, hard, "lag drops every 8 s; second %d", i)
+	}
+}
+
+func TestReplicationReceiverDown(t *testing.T) {
+	r := newRules(defaultRules)
+	var hard string
+	for i := range defaultRules.Confirm {
+		_, hard = r.decide(calm(), none, standby(float64(i), false, nil))
+	}
+	assert.Equal(t, HardReplication, hard)
+}
+
+func TestReplicationCaughtUp(t *testing.T) {
+	r := newRules(defaultRules)
+	for i := range 30 {
+		fire, hard := r.decide(calm(), none, standby(float64(i), true, new(0.0)))
+		assert.False(t, fire, "second %d", i)
+		assert.Empty(t, hard, "second %d", i)
+	}
+
+	r = newRules(defaultRules)
+	for i := range 30 {
+		fire, hard := r.decide(calm(), none, pg(float64(i), sampler.Activity{Total: 10, ClientBackends: 10}))
+		assert.False(t, fire, "primary; second %d", i)
+		assert.Empty(t, hard, "primary; second %d", i)
+	}
+}
+
+func TestReplicationIndependentOfActivity(t *testing.T) {
+	r := newRules(defaultRules)
+	var hard string
+	for i := range defaultRules.Confirm {
+		s := standby(float64(i), true, new(75.0))
+		sampler.Of(s).Activity = nil
+		_, hard = r.decide(calm(), none, s)
+	}
+	assert.Equal(t, HardReplication, hard)
+}

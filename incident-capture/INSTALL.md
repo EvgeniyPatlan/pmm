@@ -116,7 +116,8 @@ journalctl -u pmm-agent --since -10min | grep -i 'incident capture\|warm-up\|cap
 ```
 
 - You should see `Warm-up: only hard limits trigger until <time>` for each MySQL or PostgreSQL service. Normal captures start
-  30 minutes after that, while it learns what normal looks like. Hard limits on disk and connections fire at once.
+  30 minutes after that, while it learns what normal looks like. Hard limits fire at once: disk and connections on MySQL;
+  disk, connections, long transactions and replication on PostgreSQL.
 - A service it cannot watch is logged as `Incident capture skips the service: <reason>`.
 - In PMM, Explore: `atc_mode` shows the mode for each service, and `atc_model_info` shows `round3-cba454d`.
 - Captures are logged as `Capture <id> started: type ..., cause ...` and appear on Incident detail.
