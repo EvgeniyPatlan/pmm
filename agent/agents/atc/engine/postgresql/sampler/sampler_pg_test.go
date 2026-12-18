@@ -15,6 +15,9 @@
 package sampler
 
 import (
+	"context"
+	"database/sql"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -27,16 +30,133 @@ import (
 
 func realDialer(t *testing.T) Dialer {
 	t.Helper()
+	return dialerFor(t, "ATC_TEST_PG_DSN")
+}
+
+func dialerFor(t *testing.T, env string) Dialer {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("real PostgreSQL test skipped in short mode")
 	}
-	raw := os.Getenv("ATC_TEST_PG_DSN")
+	raw := os.Getenv(env)
 	if raw == "" {
-		t.Skip("ATC_TEST_PG_DSN is not set")
+		t.Skip(env + " is not set")
 	}
 	c, err := dsn.Parse(raw)
 	require.NoError(t, err)
 	return PostgresDialer(c)
+}
+
+// sampleFor samples s once per second for n seconds of a real clock.
+func sampleFor(t *testing.T, s *Sampler, clock func() float64, n int, each func(i int, v view) bool) {
+	t.Helper()
+	for i := range n {
+		for clock() < float64(i) {
+			time.Sleep(10 * time.Millisecond)
+		}
+		smp, ok := s.Sample(t.Context(), clock())
+		require.True(t, ok, "sample %d", i)
+		if each(i, view{Sample: smp, Readings: Of(smp)}) {
+			return
+		}
+	}
+}
+
+// loadSession opens one session as the test container's superuser, which build.sh gives the pmm user's password.
+func loadSession(t *testing.T) *sql.Conn {
+	t.Helper()
+	u, err := url.Parse(os.Getenv("ATC_TEST_PG_DSN"))
+	require.NoError(t, err)
+	pass, _ := u.User.Password()
+	u.User = url.UserPassword("postgres", pass)
+	db, err := sql.Open("postgres", u.String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	conn, err := db.Conn(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func backendPID(t *testing.T, c *sql.Conn) int32 {
+	t.Helper()
+	var pid int32
+	require.NoError(t, c.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&pid))
+	return pid
+}
+
+func TestRealServerLockWait(t *testing.T) {
+	dial := realDialer(t)
+	holder, waiter := loadSession(t), loadSession(t)
+	ctx := t.Context()
+	_, err := holder.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS atc_lock_test (id int PRIMARY KEY)")
+	require.NoError(t, err)
+	_, err = holder.ExecContext(ctx, "INSERT INTO atc_lock_test VALUES (1) ON CONFLICT DO NOTHING")
+	require.NoError(t, err)
+	holderPID, waiterPID := backendPID(t, holder), backendPID(t, waiter)
+
+	tx, err := holder.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = tx.ExecContext(ctx, "SELECT id FROM atc_lock_test WHERE id = 1 FOR UPDATE")
+	require.NoError(t, err)
+	waitCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := waiter.ExecContext(waitCtx, "SELECT id FROM atc_lock_test WHERE id = 1 FOR UPDATE")
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+
+	start := time.Now()
+	clock := func() float64 { return time.Since(start).Seconds() }
+	s := New(dial, clock, "/proc")
+	t.Cleanup(s.Close)
+	var found *Wait
+	sampleFor(t, s, clock, 3, func(i int, v view) bool {
+		assert.Empty(t, v.Errors, "sample %d", i)
+		require.NotNil(t, v.Readings, "sample %d", i)
+		for _, w := range v.Waits {
+			if w.WaitingPID == waiterPID && w.BlockingPID == holderPID {
+				found = &w
+				return true
+			}
+		}
+		return false
+	})
+	require.NotNil(t, found, "no wait of %d on %d", waiterPID, holderPID)
+	assert.Equal(t, "idle in transaction", found.BlockingState)
+	assert.NotEmpty(t, found.WaitingQueryID)
+	require.NotNil(t, found.WaitS)
+	require.NotNil(t, found.BlockingXactAgeS)
+	assert.Positive(t, *found.BlockingXactAgeS)
+
+	require.NoError(t, tx.Rollback())
+	require.NoError(t, <-done)
+}
+
+func TestRealServerStandby(t *testing.T) {
+	dial := dialerFor(t, "ATC_TEST_PG_REPLICA_DSN")
+	start := time.Now()
+	clock := func() float64 { return time.Since(start).Seconds() }
+	s := New(dial, clock, "/proc")
+	t.Cleanup(s.Close)
+	var replications []*Replication
+	sampleFor(t, s, clock, 10, func(i int, v view) bool {
+		assert.Empty(t, v.Errors, "sample %d", i)
+		require.NotNil(t, v.Readings, "sample %d", i)
+		if v.Replication != nil {
+			replications = append(replications, v.Replication)
+		}
+		return false
+	})
+	require.Len(t, replications, 2)
+	for _, r := range replications {
+		assert.True(t, r.InRecovery)
+		assert.True(t, r.Streaming)
+		require.NotNil(t, r.LagS)
+	}
 }
 
 func TestRealServerSample(t *testing.T) {
@@ -70,6 +190,10 @@ func TestRealServerSample(t *testing.T) {
 	assert.GreaterOrEqual(t, got[2].Activity.ClientBackends, got[2].Activity.Total+1)
 	assert.Positive(t, got[0].MaxConnections)
 	assert.Positive(t, s.OwnDBSeconds())
+	assert.Nil(t, got[0].Replication)
+	assert.NotNil(t, got[0].Statements)
+	require.NotNil(t, got[2].Settings)
+	assert.GreaterOrEqual(t, got[2].Settings.Version, 130000)
 
 	rows, err := s.conn.Query(t.Context(), "SHOW transaction_read_only")
 	require.NoError(t, err)

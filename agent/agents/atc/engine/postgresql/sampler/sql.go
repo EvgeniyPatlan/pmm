@@ -14,10 +14,12 @@
 
 package sampler
 
+import "strings"
+
 // Counters are the pg_stat_database sums, over all databases, that are turned into per-second rates.
 var Counters = []string{"xact", "blks_read", "tup_returned", "temp_files", "deadlocks_conflicts"}
 
-// queries holds every statement the sampler runs; none reads pg_stat_activity.query.
+// queries holds the statements the sampler runs every time with the same text; none reads a query text.
 // The activity counts leave out this session and every session of the sampler's user; client_backends counts them all.
 var queries = map[string]string{
 	"activity": `SELECT count(*) FILTER (WHERE state = 'active') AS active,
@@ -32,5 +34,32 @@ WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND usename <>
        sum(temp_files) AS temp_files, sum(deadlocks + conflicts) AS deadlocks_conflicts
 FROM pg_stat_database`,
 	"settings": `SELECT current_setting('max_connections')::int AS max_connections, ` +
-		`current_setting('superuser_reserved_connections')::int AS reserved`,
+		`current_setting('superuser_reserved_connections')::int AS reserved, ` +
+		`current_setting('server_version_num')::int AS server_version_num`,
+	"replication": `SELECT pg_is_in_recovery() AS in_recovery, (SELECT status FROM pg_stat_wal_receiver) AS receiver_status,
+       CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
+            ELSE extract(epoch FROM now() - pg_last_xact_replay_timestamp()) END AS lag_s`,
+}
+
+// statementsQuery reads the top 50 statements by total time, leaving out the sampler's user; the text is normalized.
+const statementsQuery = `SELECT queryid, query, calls, total_exec_time, rows FROM pg_stat_statements
+WHERE userid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+ORDER BY total_exec_time DESC LIMIT 50`
+
+// locksQuery returns the lock waits query for a server of the given major version; query_id is selected from 14.
+func locksQuery(version int) string {
+	ids := ""
+	if version >= 14 {
+		ids = " w.query_id AS waiting_query_id, b.query_id AS blocking_query_id,"
+	}
+	return strings.Join([]string{
+		"SELECT w.pid AS waiting_pid, bp.pid AS blocking_pid," + ids,
+		"       b.state AS blocking_state, extract(epoch FROM now() - w.query_start) AS wait_s,",
+		"       extract(epoch FROM now() - b.xact_start) AS blocking_xact_age_s",
+		"FROM pg_stat_activity w",
+		"CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS bp(pid)",
+		"LEFT JOIN pg_stat_activity b ON b.pid = bp.pid",
+		"WHERE w.wait_event_type = 'Lock' AND w.backend_type = 'client backend' AND w.usename <> current_user",
+		"LIMIT 100",
+	}, "\n")
 }

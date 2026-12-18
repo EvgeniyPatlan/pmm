@@ -44,6 +44,10 @@ type fakeDB struct {
 	connects, open   int
 	conn             *fakeConn
 	settingsFailures int
+	waits            []Row
+	statements       []Row
+	statementsErr    error
+	replication      Row
 }
 
 func newFakeDB(c *fakeClock) *fakeDB {
@@ -57,7 +61,8 @@ func newFakeDB(c *fakeClock) *fakeDB {
 			"xact": []byte("100"), "blks_read": []byte("5"), "tup_returned": []byte("1000"),
 			"temp_files": []byte("0"), "deadlocks_conflicts": []byte("0"),
 		},
-		settings: Row{"max_connections": int64(100), "reserved": int64(3)},
+		settings:    Row{"max_connections": int64(100), "reserved": int64(3), "server_version_num": int64(170012)},
+		replication: Row{"in_recovery": false, "receiver_status": nil, "lag_s": nil},
 	}
 }
 
@@ -70,6 +75,15 @@ func (db *fakeDB) dial(context.Context) (Conn, error) {
 
 func (db *fakeDB) answer(q string) ([]Row, error) {
 	switch {
+	case strings.Contains(q, "pg_blocking_pids"):
+		return db.waits, nil
+	case strings.Contains(q, "pg_stat_statements"):
+		if db.statementsErr != nil {
+			return nil, db.statementsErr
+		}
+		return db.statements, nil
+	case strings.Contains(q, "pg_is_in_recovery"):
+		return []Row{db.replication}, nil
 	case strings.Contains(q, "pg_stat_activity"):
 		return []Row{db.activity}, nil
 	case strings.Contains(q, "pg_stat_database"):
@@ -237,7 +251,7 @@ func TestFreeConnections(t *testing.T) {
 	assert.Equal(t, 44, s.Activity.ClientBackends)
 	assert.Equal(t, 100, s.MaxConnections)
 	require.NotNil(t, s.Settings)
-	assert.Equal(t, Settings{MaxConnections: 100, Reserved: 3}, *s.Settings)
+	assert.Equal(t, Settings{MaxConnections: 100, Reserved: 3, Version: 170012}, *s.Settings)
 }
 
 func TestFreeConnectionsUnknownBeforeSettings(t *testing.T) {
@@ -381,8 +395,171 @@ func TestCloseClosesTheConnection(t *testing.T) {
 }
 
 func TestStatementTextNeverRead(t *testing.T) {
+	all := []string{locksQuery(13), locksQuery(17)}
 	for _, q := range queries {
-		assert.NotContains(t, q, ".query")
+		all = append(all, q)
+	}
+	for _, q := range all {
+		assert.NotRegexp(t, `\.query\b`, q)
 		assert.NotRegexp(t, `\bquery\b`, q)
 	}
+	assert.Contains(t, statementsQuery, "FROM pg_stat_statements")
+	assert.NotContains(t, statementsQuery, "pg_stat_activity")
+}
+
+func TestLocksQueryOnlyWithWaiters(t *testing.T) {
+	e := setup(t)
+	e.db.waits = []Row{{
+		"waiting_pid": int64(101), "blocking_pid": int64(202), "waiting_query_id": int64(-7), "blocking_query_id": nil,
+		"blocking_state": "idle in transaction", "wait_s": []byte("3.5"), "blocking_xact_age_s": 12.0,
+	}}
+	s := e.run(t, 3, 0)
+	assert.Zero(t, count(e.db.queries, "pg_blocking_pids"))
+	assert.Nil(t, s[2].Waits)
+	e.db.activity["lock_waiters"] = int64(2)
+	s = e.run(t, 1, 3)
+	require.Equal(t, 1, count(e.db.queries, "pg_blocking_pids"))
+	for _, q := range e.db.queries {
+		if strings.Contains(q, "pg_blocking_pids") {
+			assert.Contains(t, q, "LIMIT 100")
+		}
+	}
+	require.Len(t, s[0].Waits, 1)
+	w := s[0].Waits[0]
+	assert.Equal(t, int32(101), w.WaitingPID)
+	assert.Equal(t, int32(202), w.BlockingPID)
+	assert.Equal(t, "-7", w.WaitingQueryID)
+	assert.Empty(t, w.BlockingQueryID)
+	assert.Equal(t, "idle in transaction", w.BlockingState)
+	require.NotNil(t, w.WaitS)
+	assert.InDelta(t, 3.5, *w.WaitS, 1e-9)
+	require.NotNil(t, w.BlockingXactAgeS)
+	assert.InDelta(t, 12.0, *w.BlockingXactAgeS, 1e-9)
+}
+
+func TestLocksQuerySkippedBeforeVersionIsKnown(t *testing.T) {
+	e := setup(t)
+	e.db.settingsFailures = 1
+	e.db.activity["lock_waiters"] = int64(2)
+	e.run(t, 1, 0)
+	assert.Zero(t, count(e.db.queries, "pg_blocking_pids"))
+}
+
+func TestLocksQueryVersion(t *testing.T) {
+	assert.NotContains(t, locksQuery(13), "query_id")
+	assert.Contains(t, locksQuery(14), "query_id")
+	assert.Contains(t, locksQuery(17), "query_id")
+	assert.Contains(t, locksQuery(13), "LIMIT 100")
+}
+
+func statementRow(id int64, calls int64, ms float64, rows int64) Row {
+	return Row{"queryid": id, "query": "SELECT $1", "calls": calls, "total_exec_time": ms, "rows": rows}
+}
+
+func TestStatementDeltasAndMean(t *testing.T) {
+	e := setup(t)
+	e.db.statements = []Row{statementRow(42, 10, 50, 100)}
+	first := e.run(t, 1, 0)[0]
+	require.Len(t, first.Statements, 1)
+	assert.Equal(t, "42", first.Statements[0].QueryID)
+	assert.Equal(t, "SELECT $1", first.Statements[0].Text)
+	assert.Nil(t, first.Statements[0].CallsDelta)
+	assert.Nil(t, first.Statements[0].SecondsDelta)
+	assert.Nil(t, first.MeanMs)
+	between := e.run(t, 4, 1)
+	for _, s := range between {
+		assert.Nil(t, s.Statements)
+	}
+	e.db.statements = []Row{statementRow(42, 30, 250, 160), statementRow(43, 5, 10, 5)}
+	s := e.run(t, 1, 5)[0]
+	require.Len(t, s.Statements, 2)
+	st := s.Statements[0]
+	require.NotNil(t, st.CallsDelta)
+	assert.Equal(t, int64(20), *st.CallsDelta)
+	require.NotNil(t, st.SecondsDelta)
+	assert.InDelta(t, 0.2, *st.SecondsDelta, 1e-9)
+	require.NotNil(t, st.RowsDelta)
+	assert.Equal(t, int64(60), *st.RowsDelta)
+	assert.Nil(t, s.Statements[1].CallsDelta)
+	require.NotNil(t, s.MeanMs)
+	assert.InDelta(t, 10.0, *s.MeanMs, 1e-9)
+	assert.Equal(t, 2, count(e.db.queries, "pg_stat_statements"))
+}
+
+func TestStatementCountersBackwardsGiveNilDeltas(t *testing.T) {
+	e := setup(t)
+	e.db.statements = []Row{statementRow(42, 10, 50, 100)}
+	e.run(t, 5, 0)
+	e.db.statements = []Row{statementRow(42, 3, 5, 1)}
+	s := e.run(t, 1, 5)[0]
+	require.Len(t, s.Statements, 1)
+	assert.Nil(t, s.Statements[0].CallsDelta)
+	assert.Nil(t, s.Statements[0].SecondsDelta)
+	assert.Nil(t, s.Statements[0].RowsDelta)
+	assert.Nil(t, s.MeanMs)
+}
+
+func TestLargeQueryIDIsExact(t *testing.T) {
+	assert.Equal(t, "-8817232417238476153", id(int64(-8817232417238476153)))
+	assert.Equal(t, "9007199254740993", id([]byte("9007199254740993")))
+	assert.Empty(t, id(nil))
+}
+
+func TestStatementsExcludeOwnUser(t *testing.T) {
+	assert.Contains(t, statementsQuery, "userid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)")
+	assert.Contains(t, statementsQuery, "ORDER BY total_exec_time DESC LIMIT 50")
+}
+
+func TestStatementsMissingDisablesGroup(t *testing.T) {
+	for _, code := range []string{"42P01", "55000"} {
+		t.Run(code, func(t *testing.T) {
+			e := setup(t)
+			e.db.statementsErr = &pq.Error{Code: pq.ErrorCode(code), Message: "pg_stat_statements is missing"}
+			logged := 0
+			for _, s := range e.run(t, 9*60+1, 0) {
+				require.NotNil(t, s)
+				for _, msg := range s.Errors {
+					if strings.HasPrefix(msg, "statements: ") {
+						logged++
+					}
+				}
+			}
+			assert.Equal(t, 1, count(e.db.queries, "pg_stat_statements"))
+			assert.Equal(t, 1, logged)
+			assert.Equal(t, 1, e.db.connects)
+			e.db.statementsErr = nil
+			e.run(t, 60, 9*60+1)
+			assert.Equal(t, 2, count(e.db.queries, "pg_stat_statements"))
+		})
+	}
+}
+
+func TestStatementsOtherErrorIsNotDisabling(t *testing.T) {
+	e := setup(t)
+	e.db.statementsErr = &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
+	e.run(t, 11, 0)
+	assert.Equal(t, 3, count(e.db.queries, "pg_stat_statements"))
+}
+
+func TestReplicationOnPrimaryIsNil(t *testing.T) {
+	e := setup(t)
+	s := e.run(t, 1, 0)[0]
+	assert.Empty(t, s.Errors)
+	assert.Nil(t, s.Replication)
+	assert.Equal(t, 1, count(e.db.queries, "pg_is_in_recovery"))
+}
+
+func TestReplicationLag(t *testing.T) {
+	e := setup(t)
+	e.db.replication = Row{"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte("75")}
+	s := e.run(t, 1, 0)[0]
+	require.NotNil(t, s.Replication)
+	assert.True(t, s.Replication.InRecovery)
+	assert.True(t, s.Replication.Streaming)
+	require.NotNil(t, s.Replication.LagS)
+	assert.InDelta(t, 75.0, *s.Replication.LagS, 1e-9)
+	e.db.replication = Row{"in_recovery": true, "receiver_status": nil, "lag_s": nil}
+	s = e.run(t, 5, 1)[4]
+	require.NotNil(t, s.Replication)
+	assert.Equal(t, Replication{InRecovery: true}, *s.Replication)
 }

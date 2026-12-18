@@ -14,7 +14,8 @@
 
 // Package sampler reads one local PostgreSQL service every second over one read-only connection (spec 7.3).
 //
-// The 1 s sample is two queries; settings are read every 60 s. The sampler slows to every 10 s for 5 minutes
+// The 1 s sample is two queries, plus a lock waits query on a tick with lock waiters; settings are read every 60 s,
+// pg_stat_statements and replication every 5 s. The sampler slows to every 10 s for 5 minutes
 // when three samples in a row are late or its own query time is over 1% of one core over a minute.
 package sampler
 
@@ -23,10 +24,12 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
@@ -55,6 +58,7 @@ const (
 	backoffFirstS = 1.0
 	backoffMaxS   = 30.0
 	eps           = 1e-6
+	statementsOff = 10 * time.Minute
 )
 
 // Activity is the client backends of other users, from pg_stat_activity; ClientBackends counts every client backend.
@@ -64,21 +68,51 @@ type Activity struct {
 	ClientBackends                         int
 }
 
-// Settings are the connection limits of the server.
+// Settings are the connection limits and the server_version_num of the server.
 type Settings struct {
 	MaxConnections, Reserved int
+	Version                  int
 }
 
-// Readings are the PostgreSQL readings of one tick; a field is nil when its group failed or has no valid value.
+// Wait is one session waiting for a lock and one session it waits on; a query id is "" when unknown.
+type Wait struct {
+	WaitingPID, BlockingPID                        int32
+	WaitingQueryID, BlockingQueryID, BlockingState string
+	WaitS, BlockingXactAgeS                        *float64
+}
+
+// Statement is one pg_stat_statements entry with its change since the previous read; deltas are nil when unknown.
+type Statement struct {
+	QueryID, Text string
+	CallsDelta    *int64
+	SecondsDelta  *float64
+	RowsDelta     *int64
+}
+
+// Replication is the standby state of the server.
+type Replication struct {
+	InRecovery, Streaming bool
+	LagS                  *float64
+}
+
+// Readings are the PostgreSQL readings of one tick; a field is nil when its group failed, was not due or has no value.
 type Readings struct {
-	Activity *Activity
-	Rates    map[string]*float64
-	Settings *Settings
+	Activity    *Activity
+	Rates       map[string]*float64
+	Settings    *Settings
+	Waits       []Wait
+	Statements  []Statement
+	MeanMs      *float64
+	Replication *Replication
 }
 
 // Size estimates the bytes the readings take in memory.
 func (r *Readings) Size() int {
-	return 96 + 48*len(r.Rates)
+	n := 160 + 48*len(r.Rates) + 96*len(r.Waits)
+	for _, st := range r.Statements {
+		n += 112 + len(st.QueryID) + len(st.Text)
+	}
+	return n
 }
 
 // Of returns the PostgreSQL readings of s, or nil when it has none.
@@ -119,6 +153,14 @@ type Sampler struct {
 	ownWindow    []timed[float64]
 	lastRun      map[string]float64
 	prevCounters *timed[map[string]float64]
+	prevStmts    map[string]stmtCounters
+	stmtsOff     float64
+}
+
+// stmtCounters are the cumulative pg_stat_statements counters of one query id.
+type stmtCounters struct {
+	calls, rows int64
+	ms          float64
 }
 
 // New returns a sampler that connects with dial, reads time from clock (seconds) and host signals under procRoot.
@@ -131,6 +173,7 @@ func New(dial Dialer, clock func() float64, procRoot string) *Sampler {
 func (s *Sampler) resetState() {
 	s.lastRun = make(map[string]float64)
 	s.prevCounters = nil
+	s.prevStmts = nil
 	s.settings, s.backends = nil, nil
 }
 
@@ -197,12 +240,12 @@ func (s *Sampler) drop() {
 	}
 }
 
-func (s *Sampler) q(ctx context.Context, label string) ([]Row, error) {
+func (s *Sampler) q(ctx context.Context, stmt string) ([]Row, error) {
 	if s.conn == nil {
 		return nil, errNotConnected
 	}
 	t0 := s.clock()
-	rows, err := s.conn.Query(ctx, queries[label])
+	rows, err := s.conn.Query(ctx, stmt)
 	s.own += max(0, s.clock()-t0)
 	if err != nil && lost(err) {
 		s.drop()
@@ -280,7 +323,10 @@ func (s *Sampler) measure(ctx context.Context, now float64) sample.Sample {
 	steps := []step{
 		{"settings", every60S, s.readSettings},
 		{"activity", normalS, s.readActivity},
+		{"locks", normalS, s.readLocks},
 		{"database", normalS, s.readDatabase},
+		{"statements", every5S, s.readStatements},
+		{"replication", every5S, s.readReplication},
 		{"host", every5S, s.readHost},
 	}
 	for _, st := range steps {
@@ -350,7 +396,7 @@ func (s *Sampler) ownOverLimit(now float64) bool {
 }
 
 func (s *Sampler) readSettings(ctx context.Context, _ float64, _ *frame) error {
-	rows, err := s.q(ctx, "settings")
+	rows, err := s.q(ctx, queries["settings"])
 	if err != nil {
 		return err
 	}
@@ -362,12 +408,16 @@ func (s *Sampler) readSettings(ctx context.Context, _ float64, _ *frame) error {
 	if !ok1 || !ok2 {
 		return errors.New("unreadable settings")
 	}
-	s.settings = &Settings{MaxConnections: int(maxConns), Reserved: int(reserved)}
+	version, ok := num(rows[0]["server_version_num"])
+	if !ok {
+		return errors.New("unreadable server version")
+	}
+	s.settings = &Settings{MaxConnections: int(maxConns), Reserved: int(reserved), Version: int(version)}
 	return nil
 }
 
 func (s *Sampler) readActivity(ctx context.Context, _ float64, out *frame) error {
-	rows, err := s.q(ctx, "activity")
+	rows, err := s.q(ctx, queries["activity"])
 	if err != nil {
 		return err
 	}
@@ -390,7 +440,7 @@ func (s *Sampler) readActivity(ctx context.Context, _ float64, out *frame) error
 }
 
 func (s *Sampler) readDatabase(ctx context.Context, now float64, out *frame) error {
-	rows, err := s.q(ctx, "database")
+	rows, err := s.q(ctx, queries["database"])
 	if err != nil {
 		return err
 	}
@@ -419,6 +469,115 @@ func (s *Sampler) readDatabase(ctx context.Context, now float64, out *frame) err
 		}
 	}
 	out.db.Rates = rates
+	return nil
+}
+
+func (s *Sampler) readLocks(ctx context.Context, _ float64, out *frame) error {
+	if out.db.Activity == nil || out.db.Activity.LockWaiters == 0 || s.settings == nil {
+		return nil
+	}
+	rows, err := s.q(ctx, locksQuery(s.settings.Version/10000))
+	if err != nil {
+		return err
+	}
+	waits := make([]Wait, 0, len(rows))
+	for _, r := range rows {
+		waits = append(waits, Wait{
+			WaitingPID: int32(integer(r["waiting_pid"])), BlockingPID: int32(integer(r["blocking_pid"])),
+			WaitingQueryID: id(r["waiting_query_id"]), BlockingQueryID: id(r["blocking_query_id"]),
+			BlockingState: text(r["blocking_state"]),
+			WaitS:         nonNegative(r["wait_s"]), BlockingXactAgeS: nonNegative(r["blocking_xact_age_s"]),
+		})
+	}
+	out.db.Waits = waits
+	return nil
+}
+
+func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) error {
+	if now < s.stmtsOff {
+		return nil
+	}
+	rows, err := s.q(ctx, statementsQuery)
+	if err != nil {
+		pe, ok := errors.AsType[*pq.Error](err)
+		if ok && (pe.Code == "42P01" || pe.Code == "55000") {
+			s.stmtsOff = now + statementsOff.Seconds()
+			return fmt.Errorf("pg_stat_statements is not available, not read for %s: %w", statementsOff, err)
+		}
+		return err
+	}
+	ids, cur := statementCounters(rows)
+	stmts := make([]Statement, 0, len(ids))
+	var calls int64
+	var seconds float64
+	for _, qid := range ids {
+		st := Statement{QueryID: qid, Text: cur[qid].text}
+		p, ok := s.prevStmts[qid]
+		c := cur[qid].stmtCounters
+		if ok && c.calls >= p.calls && c.ms >= p.ms && c.rows >= p.rows {
+			st.CallsDelta = new(c.calls - p.calls)
+			st.SecondsDelta = new((c.ms - p.ms) / 1000)
+			st.RowsDelta = new(c.rows - p.rows)
+			calls += *st.CallsDelta
+			seconds += *st.SecondsDelta
+		}
+		stmts = append(stmts, st)
+	}
+	s.prevStmts = make(map[string]stmtCounters, len(cur))
+	for qid, c := range cur {
+		s.prevStmts[qid] = c.stmtCounters
+	}
+	out.db.Statements = stmts
+	if calls > 0 {
+		out.db.MeanMs = new(seconds * 1000 / float64(calls))
+	}
+	return nil
+}
+
+type statementRead struct {
+	stmtCounters
+	text string
+}
+
+// statementCounters sums the rows of each query id, in first-seen order, and skips rows without a query id.
+func statementCounters(rows []Row) ([]string, map[string]statementRead) {
+	var ids []string
+	cur := make(map[string]statementRead, len(rows))
+	for _, r := range rows {
+		qid := id(r["queryid"])
+		if qid == "" {
+			continue
+		}
+		ms, _ := num(r["total_exec_time"])
+		c, seen := cur[qid]
+		if !seen {
+			ids = append(ids, qid)
+			c.text = text(r["query"])
+		}
+		c.calls += int64(integer(r["calls"]))
+		c.rows += int64(integer(r["rows"]))
+		c.ms += ms
+		cur[qid] = c
+	}
+	return ids, cur
+}
+
+func (s *Sampler) readReplication(ctx context.Context, _ float64, out *frame) error {
+	rows, err := s.q(ctx, queries["replication"])
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return errors.New("no recovery state")
+	}
+	r := rows[0]
+	inRecovery, _ := r["in_recovery"].(bool)
+	if !inRecovery {
+		return nil
+	}
+	out.db.Replication = &Replication{
+		InRecovery: true, Streaming: text(r["receiver_status"]) == "streaming", LagS: nonNegative(r["lag_s"]),
+	}
 	return nil
 }
 
@@ -452,6 +611,43 @@ func num(v any) (float64, bool) {
 func parse(s string) (float64, bool) {
 	f, err := strconv.ParseFloat(s, 64)
 	return f, err == nil
+}
+
+// id formats a bigint identifier column as text without going through float64; "" for NULL.
+func id(v any) string {
+	switch x := v.(type) {
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case int32:
+		return strconv.FormatInt(int64(x), 10)
+	case int:
+		return strconv.Itoa(x)
+	case []byte, string:
+		n, err := strconv.ParseInt(text(x), 10, 64)
+		if err == nil {
+			return strconv.FormatInt(n, 10)
+		}
+	}
+	return ""
+}
+
+// text returns a text column as a string; "" for NULL.
+func text(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	}
+	return ""
+}
+
+func nonNegative(v any) *float64 {
+	f, ok := num(v)
+	if !ok {
+		return nil
+	}
+	return new(max(0, f))
 }
 
 func integer(v any) int {
