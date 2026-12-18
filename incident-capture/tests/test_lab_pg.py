@@ -43,6 +43,8 @@ FAKE_DOCKER = textwrap.dedent("""\
           *to_regclass*) echo t ;;
         esac ;;
       logs) echo "fault started" ;;
+      inspect) case "$*" in *State.Running*) echo false ;; *) echo 4242 ;; esac ;;
+      top) printf 'PID ARGS\\n4242 %s\\n' "${FAKE_MAIN:-postgres -c port=5432}" ;;
     esac
     exit 0
 """)
@@ -240,3 +242,146 @@ def test_mysql_commands_do_not_touch_postgresql(tmp_path):
     done, calls = lab(tmp_path, "fault", "bogus")
     assert done.returncode == 1 and "usage: lab/lab.sh fault lock|conn|plan|none" in done.stderr
     assert not calls
+
+
+# --- the broker words stage2 sends for PostgreSQL (lab/lab.sh stage2 --engine postgresql) ---
+
+PG_LAB = ("atc-net", "atc-client", "atc-pg", "atc-pg-replica")
+
+
+def broker(tmp_path, *words, running=PG_LAB, main=None, func="broker_handle"):
+    """Runs one broker request (or another lab.sh function) with lab.sh sourced, as with_broker does."""
+    (tmp_path / "state").unlink(missing_ok=True)
+    lab(tmp_path, "pg", "bogus", running=running)          # builds the work dir, .env, fakes and state
+    (tmp_path / "docker.log").write_text("")
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "docker.log"),
+           "FAKE_STATE": str(tmp_path / "state"), "FAKE_RUN_OUT": "", "FAKE_EXITED": ""}
+    if main:
+        env["FAKE_MAIN"] = main
+    lab_sh = tmp_path / "work" / "lab" / "lab.sh"
+    script = f'source <(sed \'/^case "${{1:-}}" in/,$d\' "{lab_sh}"); set -a; . ./.env; set +a; {func} {" ".join(words)}'
+    done = subprocess.run(["bash", "-c", script], cwd=tmp_path / "work" / "lab", env=env,
+                          capture_output=True, text=True, timeout=60)
+    return done, (tmp_path / "docker.log").read_text().splitlines()
+
+
+def changes(calls):
+    return [c for c in calls if c.split()[1:2] in (["run"], ["rm"], ["stop"], ["kill"], ["start"], ["volume"])]
+
+
+@pytest.mark.parametrize("kind", ["lock", "conn", "plan", "idle_xact", "temp", "replica"])
+def test_broker_pg_fault_runs_the_fault(tmp_path, kind):
+    done, calls = broker(tmp_path, "pg", "fault", kind)
+    assert done.returncode == 0, done.stderr
+    [fault] = runs_named(calls, "atc-pg-fault")
+    assert f"fault.sh {kind} 0" in fault
+
+
+def test_broker_pg_fault_passes_the_session_count(tmp_path):
+    done, calls = broker(tmp_path, "pg", "fault", "conn", "88")
+    assert done.returncode == 0, done.stderr
+    [fault] = runs_named(calls, "atc-pg-fault")
+    assert "fault.sh conn 88" in fault
+
+
+def test_broker_pg_fault_none_stops_the_fault(tmp_path):
+    done, calls = broker(tmp_path, "pg", "fault", "none", running=PG_LAB + ("atc-pg-fault",))
+    assert done.returncode == 0 and "stopped" in done.stdout, done.stderr
+    assert any(c.startswith("docker stop") and "id-atc-pg-fault" in c for c in calls)
+    assert not runs_named(calls, "atc-pg-fault")
+
+
+@pytest.mark.parametrize("words", [["pg"], ["pg", "up"], ["pg", "down"], ["pg", "max"], ["pg", "bogus"],
+                                   ["pg", "fault", "bogus"], ["pg", "fault", "lock", "x"], ["pg", "fault", "lock", "201"],
+                                   ["pg", "load", "x"], ["pg", "load"]])
+def test_broker_refuses_other_pg_words(tmp_path, words):
+    done, calls = broker(tmp_path, *words)
+    assert done.returncode != 0
+    assert not changes(calls), calls
+
+
+def test_broker_pg_load_starts_and_stops_only_the_pg_load(tmp_path):
+    results = tmp_path / "work" / "results"
+    results.mkdir(parents=True)
+    (results / "pg_max_rate.json").write_text('{"tps": 1000.0, "clients": 16}\n')
+    done, calls = broker(tmp_path, "pg", "load", "20")
+    assert done.returncode == 0, done.stderr
+    [load] = runs_named(calls, "atc-pg-load")
+    assert "-R 200 " in load
+    done, calls = broker(tmp_path, "pg", "load", "stop", running=PG_LAB + ("atc-pg-load",))
+    assert done.returncode == 0, done.stderr
+    assert changes(calls) and all("id-atc-pg-load" in c for c in changes(calls))
+
+
+def test_broker_pg_kill_kills_only_a_postgres_main_process(tmp_path):
+    done, calls = broker(tmp_path, "pg", "kill")
+    assert done.returncode == 0 and "killed" in done.stdout, done.stderr
+    assert changes(calls) == ["docker kill -s KILL id-atc-pg"]
+    done, calls = broker(tmp_path, "pg", "kill", main="sleep infinity")
+    assert done.returncode != 0 and not changes(calls)
+    done, calls = broker(tmp_path, "pg", "kill", running=("atc-net", "atc-client"))
+    assert done.returncode != 0 and not changes(calls)
+
+
+def test_broker_pg_start_starts_only_atc_pg(tmp_path):
+    done, calls = broker(tmp_path, "pg", "start")
+    assert done.returncode == 0 and "started" in done.stdout, done.stderr
+    assert changes(calls) == ["docker start id-atc-pg"]
+
+
+def test_broker_cleanup_ends_the_pg_fault_and_load_and_starts_postgresql(tmp_path):
+    done, calls = broker(tmp_path, func="quick_cleanup", running=PG_LAB + ("atc-pg-fault", "atc-pg-load"))
+    assert done.returncode == 0, done.stderr
+    assert any(c.startswith("docker stop") and "id-atc-pg-fault" in c for c in calls)
+    assert any(c.startswith("docker rm") and "id-atc-pg-load" in c for c in calls)
+    assert "docker start id-atc-pg" in calls
+
+
+def test_broker_cleanup_without_postgresql_touches_no_pg_container(tmp_path):
+    done, calls = broker(tmp_path, func="quick_cleanup", running=("atc-net", "atc-client", "atc-mysql"))
+    assert done.returncode == 0, done.stderr
+    assert not [c for c in changes(calls) if "atc-pg" in c], calls
+
+
+# --- lab/stage2-run.sh --engine ---
+
+FAKE_LAB_SH = '#!/bin/bash\necho "$*" >> "$FAKE_LAB_LOG"\n'
+
+
+def stage2_run(tmp_path, *args):
+    work = tmp_path / "run"
+    (work / "lab").mkdir(parents=True, exist_ok=True)
+    shutil.copy(LAB / "stage2-run.sh", work / "lab" / "stage2-run.sh")
+    (work / "lab" / "lab.sh").write_text(FAKE_LAB_SH)
+    (work / "lab" / "lab.sh").chmod(0o755)
+    log = tmp_path / "lab.log"
+    log.write_text("")
+    done = subprocess.run(["bash", str(work / "lab" / "stage2-run.sh"), *args], cwd=tmp_path,
+                          env={**os.environ, "FAKE_LAB_LOG": str(log)}, capture_output=True, text=True, timeout=30)
+    return done, log.read_text().splitlines()
+
+
+def test_stage2_run_defaults_to_the_mysql_groups(tmp_path):
+    done, calls = stage2_run(tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert calls == [
+        "client-image",
+        "client --atc rules", "stage2 --engine mysql lock_capture up_unchanged guards_hold kill_tests",
+        "client --atc shadow", "stage2 --engine mysql shadow_logs",
+        "client --atc off", "stage2 --engine mysql off_is_off"]
+
+
+def test_stage2_run_postgresql_registers_postgresql_after_each_client_switch(tmp_path):
+    done, calls = stage2_run(tmp_path, "--engine", "postgresql")
+    assert done.returncode == 0, done.stderr
+    assert calls == [
+        "client-image",
+        "client --atc rules", "pg up",
+        "stage2 --engine postgresql lock_capture types_capture up_unchanged guards_hold kill_tests",
+        "client --atc off", "pg up", "stage2 --engine postgresql off_is_off"]
+
+
+@pytest.mark.parametrize("args", [["--engine"], ["--engine", "oracle"], ["postgresql"]])
+def test_stage2_run_refuses_an_unknown_engine(tmp_path, args):
+    done, calls = stage2_run(tmp_path, *args)
+    assert done.returncode == 2 and "usage: lab/stage2-run.sh" in done.stderr and not calls

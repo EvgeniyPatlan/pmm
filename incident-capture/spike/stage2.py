@@ -4,13 +4,18 @@ The lab client runs atc-client:dev in one mode (`lab/lab.sh up --atc <mode>`); a
 is inconclusive. Each scenario runs 3 times through scenarios.run_one (PMM health before and after, cleanup) and
 passes only 3 of 3; inconclusive is never a pass. Judgments are pure functions of what was observed.
 
-    lab/lab.sh tool python -m spike.stage2 [scenario...]   writes results/stage2/<scenario>.json
+    lab/lab.sh stage2 [--engine mysql|postgresql] [scenario...]
+        writes results/stage2/<scenario>.json (MySQL) or results/stage2-pg/<scenario>.json (PostgreSQL)
+
+With --engine postgresql the storms are `lab/lab.sh pg fault ...` on lab-pg-1 and the scenarios read only the
+series of the PostgreSQL service they drive; MySQL's queries carry no service filter, as in stage 2.
 """
 import argparse
 import faulthandler
 import json
 import signal
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from spike.common import PMM_LAG_S, health, result, wait_healthy
@@ -37,8 +42,50 @@ BURST_MAX_S = 300                                     # the agent's length guard
 OFF_WINDOW_S = 90
 # These need a burst from a storm; pmm-agent restarts before each run, outside run_one's measured window.
 FRESH_BEFORE = {"lock_capture", "up_unchanged", "guards_hold", "shadow_logs"}
+PG_SERVICE = "lab-pg-1"
+PG_REPLICA = "lab-pg-replica-1"
+# types_capture, in order: fault kind of lab.sh pg fault, the cause it must give, the service, due seconds from its start.
+PG_TYPES = (("lock", "lock_contention", PG_SERVICE, 120), ("conn", "connection_storm", PG_SERVICE, 120),
+            ("plan", "plan_regression", PG_SERVICE, 120), ("idle_xact", "long_transaction", PG_SERVICE, 420),
+            ("temp", "temp_files", PG_SERVICE, 120), ("replica", "replication_lag", PG_REPLICA, 120))
+PG_LOAD_PERCENT = 20                                  # pgbench under types_capture: plan_regression needs queries [untuned]
+PG_LOAD_SETTLE_S = 360                                # over half the agent's 10-minute normal window
+PG_HOST_S = 180                                       # a pg fault request may stop the last one (docker stop -t 90) and repair
+PG_LOAD_HOST_S = 300                                  # the first pg load measures the max rate (60 s) first
+TYPES_LIMIT_S = (PG_LOAD_SETTLE_S + sum(due for *_x, due in PG_TYPES)
+                 + len(PG_TYPES) * (PMM_LAG_S + 2 * PG_HOST_S + STORM_GAP_S) + 600)
 LIMITS_S = {"lock_capture": 600, "up_unchanged": 600, "shadow_logs": 1200,
-            "guards_hold": STORMS * (STORM_S + STORM_GAP_S) + COOLDOWN_S + STORM_S + 900, "kill_tests": 4000}
+            "guards_hold": STORMS * (STORM_S + STORM_GAP_S) + COOLDOWN_S + STORM_S + 900, "kill_tests": 4000,
+            "types_capture": TYPES_LIMIT_S}
+
+
+@dataclass(frozen=True)
+class Engine:
+    """What the scenarios need of one engine's lab service; service "" leaves queries unfiltered (MySQL)."""
+    name: str
+    service: str
+    fault: tuple
+    storm_args: tuple
+    burst_series: str
+    host_s: int
+    out_dir: Path
+    scenarios: tuple
+
+
+def _engine(env):
+    return getattr(env, "engine", None) or ENGINES["mysql"]
+
+
+def _selector(metric, **labels):
+    if not labels:
+        return metric
+    return metric + "{" + ",".join(f'{k}="{v}"' for k, v in labels.items()) + "}"
+
+
+def _sel(env, metric, **labels):
+    """metric with labels, and the engine's service when it has one."""
+    service = _engine(env).service
+    return _selector(metric, **({**labels, "service_name": service} if service else labels))
 
 
 # ---- reading PMM ----------------------------------------------------------------------
@@ -57,7 +104,7 @@ def _one(env, expr):
 
 
 def current_mode(env):
-    vals = _values(env, "max by (mode) (last_over_time(atc_mode[1m]))")
+    vals = _values(env, f"max by (mode) (last_over_time({_sel(env, 'atc_mode')}[1m]))")
     return vals[0][0].get("mode", "off") if vals else "off"
 
 
@@ -76,11 +123,12 @@ def burst_vmagents(env):
 def _wait_incident(env, since, cause):
     deadline = env.now() + CAPTURE_WAIT_S
     while env.now() < deadline:
-        starts = [(v, m.get("id")) for m, v in _values(env, "max by (id) (atc_incident_start_timestamp_seconds)") if v >= since - 1]
+        expr = f"max by (id) ({_sel(env, 'atc_incident_start_timestamp_seconds')})"
+        starts = [(v, m.get("id")) for m, v in _values(env, expr) if v >= since - 1]
         if starts:
             start, inc_id = min(starts)
             # Only this incident's info: an earlier run's series stays in PMM's lookback for ~5 min.
-            info = [m for m, _v in _values(env, f'atc_incident_info{{id="{inc_id}"}}')] if inc_id else []
+            info = [m for m, _v in _values(env, _sel(env, "atc_incident_info", id=inc_id))] if inc_id else []
             pick = info[0] if info else {}
             return {"start": start, "id": inc_id, "type": pick.get("type"), "cause": pick.get("cause")}
         env.sleep(2)
@@ -96,13 +144,15 @@ def _fresh(env):
 def _storm(env, kind="lock", fresh=False):
     if fresh:
         _fresh(env)
+    eng = _engine(env)
     at = env.wall()                                    # lab.sh answers ~4 s after the storm began
-    env.host("fault", kind, "200")
+    env.host(*eng.fault, kind, *eng.storm_args, timeout=eng.host_s)
     return at
 
 
 def _calm(env):
-    env.host("fault", "none")
+    eng = _engine(env)
+    env.host(*eng.fault, "none", timeout=eng.host_s)
 
 
 # ---- judgments ------------------------------------------------------------------------
@@ -184,6 +234,26 @@ def judge_shadow(classifier_series, burst_starts, rules_fired):
     return result("shadow_logs", "pass", **ev)
 
 
+def judge_types(steps):
+    """Each step (one fault) needs an incident of its cause on its service within due_s of the fault's start."""
+    failed, unknown, delays = [], [], {}
+    for st in steps:
+        window = [i for i in st["incidents"] if st["fault_at"] - 1 <= i["start"] <= st["fault_at"] + st["due_s"]]
+        hits = [i["start"] - st["fault_at"] for i in window if i["cause"] == st["cause"]]
+        if hits:
+            delays[st["fault"]] = round(min(hits), 1)
+            continue
+        seen = ", ".join(sorted({str(i["cause"]) for i in window})) or "none"
+        what = f"{st['fault']} fault: no {st['cause']} incident on {st['service']} within {st['due_s']} s (saw {seen})"
+        (unknown if any(i["cause"] is None for i in window) else failed).append(what)
+    ev = {"steps": steps, "delays_s": delays}
+    if failed:
+        return result("types_capture", "fail", reason="; ".join(failed), **ev)
+    if unknown:
+        return result("types_capture", "inconclusive", reason="no atc_incident_info: " + "; ".join(unknown), **ev)
+    return result("types_capture", "pass", **ev)
+
+
 def judge_off(atc_series, procs, data_dir_exists):
     ev = {"atc_series": atc_series, "burst_vmagents": procs, "data_dir_exists": data_dir_exists}
     if atc_series:
@@ -206,7 +276,7 @@ def _burst_state(env, since):
     window = int(at - since)
     if window < 1:
         return None
-    vals = _values(env, f"max(max_over_time(atc_burst_active[{window}s]))", at)
+    vals = _values(env, f"max(max_over_time({_sel(env, 'atc_burst_active')}[{window}s]))", at)
     if not vals:
         return None
     return 1 if vals[0][1] >= 1 else 0
@@ -231,7 +301,7 @@ def lock_capture(env):
         incident = _wait_incident(env, fault_at, "lock_contention")
         env.sleep(20 + PMM_LAG_S)                         # let the burst's first samples land in PMM
         burst = _burst_state(env, fault_at)
-        n = int(_landed(env, fault_at, "count(last_over_time(atc_burst_mysql_global_status_threads_running[{w}s]))") or 0)
+        n = int(_landed(env, fault_at, _engine(env).burst_series) or 0)
     finally:
         _calm(env)
     return judge_capture(fault_at, incident, burst, n)
@@ -257,7 +327,7 @@ def up_unchanged(env):
 def _edges(env, start, end):
     from spike.pmmq import export
     starts, ends = [], []
-    for _labels, ts, vals in export("atc_burst_active", start, end):
+    for _labels, ts, vals in export(_sel(env, "atc_burst_active"), start, end):
         prev = 0.0
         for t, v in zip(ts, vals):
             if v >= 1 > prev:
@@ -288,6 +358,8 @@ def _connection_guard_blocks(env):
     """On the fresh budget repeat() gives (after the storms Rate or Cooldown block first and hide it): hold
     connections, storm, and require that the agent saw at most FREE_FOR_BLOCK free, no burst sample is 1, and the
     connection guard was the one active. None when any of that cannot be shown."""
+    if _engine(env).service:
+        return _pg_connection_guard_blocks(env)
     held = [env.connect_pmm() for _ in range(PMM_CONN_LIMIT - FREE_FOR_BLOCK - 1)]
     try:
         env.sleep(PMM_LAG_S + 15)
@@ -306,6 +378,54 @@ def _connection_guard_blocks(env):
     if free is None or free > FREE_FOR_BLOCK or burst is None or not guard:
         return None
     return True
+
+
+def _over(env, expr_of, start, end):
+    """One value of expr_of(window) evaluated at end over (start, end]; None if nothing landed. Waits for end's data."""
+    env.sleep(end + PMM_LAG_S - env.wall())
+    vals = _values(env, expr_of(int(end - start)), end)
+    return vals[0][1] if vals else None
+
+
+def _pg_connection_guard_blocks(env):
+    """PostgreSQL's free connections are the server's, so the conn fault fills them to FREE_FOR_BLOCK - 1 free and is
+    itself the storm. Only the fault's own window counts: after its sessions end a burst may start."""
+    before = _one(env, f"min(last_over_time({_sel(env, 'atc_connections')}[1m]))")
+    if before is None:
+        return None
+    n = int(before) - FREE_FOR_BLOCK + 1
+    if not 1 <= n <= 200:
+        return None
+    eng = _engine(env)
+    at = env.wall()
+    env.host(*eng.fault, "conn", str(n), timeout=eng.host_s)
+    try:
+        held_from, held_to = at + 15, at + STORM_S - 5
+        free = _over(env, lambda w: f"max(max_over_time({_sel(env, 'atc_connections')}[{w}s]))", held_from, held_to)
+        burst = _over(env, lambda w: f"max(max_over_time({_sel(env, 'atc_burst_active')}[{w}s]))", at, held_to)
+        guard = _over(env, lambda w: f"max(max_over_time({_sel(env, 'atc_guard_active', guard='connections')}[{w}s]))",
+                      at, held_to)
+    finally:
+        _calm(env)
+    if burst is not None and burst >= 1:
+        return False
+    if free is None or free > FREE_FOR_BLOCK or burst is None or not guard:
+        return None
+    return True
+
+
+def _kill_postgresql(env):
+    env.host("pg", "kill")
+    try:
+        env.sleep(20)
+    finally:
+        env.host("pg", "start")
+
+
+def _kills(env):
+    if not _engine(env).service:
+        return KILLS
+    return {("postgresql" if k == "mysql" else k): (_kill_postgresql if k == "mysql" else v) for k, v in KILLS.items()}
 
 
 KILLS = {
@@ -333,7 +453,7 @@ def kill_tests(env):
     if skip:
         return skip
     cases = []
-    for target, kill in KILLS.items():
+    for target, kill in _kills(env).items():
         storm_at = _storm(env, fresh=True)
         try:
             env.sleep(30 + PMM_LAG_S)
@@ -387,7 +507,62 @@ def _atc_dir_exists(env):
     return {"exists": True, "absent": False}.get(answer)
 
 
+def _incidents(env, since, service):
+    """Incidents of service that started at or after since, oldest first, each with its own info."""
+    out = []
+    for m, start in _values(env, f"max by (id) ({_selector('atc_incident_start_timestamp_seconds', service_name=service)})"):
+        if start < since - 1:
+            continue
+        inc = m.get("id")
+        info = [lm for lm, _v in _values(env, _selector("atc_incident_info", id=inc, service_name=service))] if inc else []
+        pick = info[0] if info else {}
+        out.append({"start": start, "id": inc, "type": pick.get("type"), "cause": pick.get("cause")})
+    return sorted(out, key=lambda i: i["start"])
+
+
+def _type_step(env, fault, cause, service, due):
+    """One fault alone: start it, watch its service until the cause shows or the due time has landed, end it."""
+    at = env.wall()
+    env.host("pg", "fault", fault, timeout=PG_HOST_S)
+    try:
+        while True:
+            seen = _incidents(env, at, service)
+            if any(i["cause"] == cause for i in seen) or env.wall() >= at + due + PMM_LAG_S:
+                break
+            env.sleep(2)
+    finally:
+        _calm(env)
+    return {"fault": fault, "cause": cause, "service": service, "fault_at": at, "due_s": due, "incidents": seen}
+
+
+def types_capture(env):
+    """PostgreSQL only: the six faults one after another under a light pgbench load, each ended and followed by a
+    calm gap before the next."""
+    skip = _need(env, "types_capture", "rules")
+    if skip:
+        return skip
+    steps = []
+    env.host("pg", "load", str(PG_LOAD_PERCENT), timeout=PG_LOAD_HOST_S)
+    try:
+        env.sleep(PG_LOAD_SETTLE_S)
+        for fault, cause, service, due in PG_TYPES:
+            steps.append(_type_step(env, fault, cause, service, due))
+            env.sleep(STORM_GAP_S)
+    finally:
+        env.host("pg", "load", "stop", timeout=PG_HOST_S)
+    return judge_types(steps)
+
+
 SCENARIOS = [lock_capture, up_unchanged, guards_hold, kill_tests, shadow_logs, off_is_off]
+ENGINES = {
+    "mysql": Engine("mysql", "", ("fault",), ("200",),
+                    "count(last_over_time(atc_burst_mysql_global_status_threads_running[{w}s]))", 60, OUT_DIR,
+                    tuple(SCENARIOS)),
+    "postgresql": Engine("postgresql", PG_SERVICE, ("pg", "fault"), (),
+                         'count(last_over_time({{__name__=~"atc_burst_pg_.+"}}[{w}s]))', PG_HOST_S,
+                         OUT_DIR.with_name("stage2-pg"),
+                         (lock_capture, types_capture, up_unchanged, guards_hold, kill_tests, off_is_off)),
+}
 
 
 # ---- running --------------------------------------------------------------------------
@@ -415,19 +590,22 @@ def repeat(env, fn, path, runs=RUNS, run=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m spike.stage2")
+    p.add_argument("--engine", choices=sorted(ENGINES), default="mysql")
     p.add_argument("scenario", nargs="*")
     a = p.parse_args(argv)
-    faulthandler.register(signal.SIGUSR1)              # `docker kill -s USR1 <tool container>` dumps every stack
-    names = [f.__name__ for f in SCENARIOS]
+    engine = ENGINES[a.engine]
+    names = [f.__name__ for f in engine.scenarios]
     unknown = [s for s in a.scenario if s not in names]
     if unknown:
-        p.error(f"unknown scenario {', '.join(unknown)}; known: {', '.join(names)}")
+        p.error(f"scenario {', '.join(unknown)} is not offered for {a.engine}; offered: {', '.join(names)}")
+    faulthandler.register(signal.SIGUSR1)              # `docker kill -s USR1 <tool container>` dumps every stack
     from spike.labenv import Env
     env = Env()
-    chosen = [f for f in SCENARIOS if not a.scenario or f.__name__ in a.scenario]
+    env.engine = engine
+    chosen = [f for f in engine.scenarios if not a.scenario or f.__name__ in a.scenario]
     bad = 0
     for fn in chosen:
-        doc = repeat(env, fn, OUT_DIR / f"{fn.__name__}.json")
+        doc = repeat(env, fn, engine.out_dir / f"{fn.__name__}.json")
         print(f"{fn.__name__}: {doc['result']}", flush=True)
         bad += doc["result"] != "pass"
     return 1 if bad else 0

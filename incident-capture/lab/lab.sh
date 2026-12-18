@@ -346,14 +346,16 @@ broker_handle() {  # words of one request
     server) case "${2:-}" in stop) stop_container atc-server supervisord docker stop -t 10 && echo stopped ;; start) start_container atc-server && echo started ;; *) return 1 ;; esac ;;
     agent) case "${2:-}" in restart) agent_restart ;; *) return 1 ;; esac ;;
     atcdir) docker exec atc-client sh -c 'test -e /usr/local/percona/pmm/data/atc && echo exists || echo absent' ;;
+    pg) shift; pg_request "$@" ;;
     *) echo "unknown request" >&2; return 1 ;;
   esac
 }
 
 quick_cleanup() {
-  rm_ours atc-load; rm_ours atc-fault
+  rm_ours atc-load; rm_ours atc-fault; rm_ours atc-pg-load
   local id
-  for n in atc-mysql atc-server; do id=$(ours "$n"); [ -z "$id" ] || docker start "$id" >/dev/null || true; done
+  for n in atc-mysql atc-server atc-pg; do id=$(ours "$n"); [ -z "$id" ] || docker start "$id" >/dev/null || true; done
+  [ -z "$(ours atc-pg-fault)" ] || ( pg_fault_stop ) || true
   # PMM's own vmagent may have been stopped by db_time_estimate if the tool died in between.
   docker exec atc-client sh -c 'for d in /proc/[0-9]*; do c=$(tr "\0" " " <"$d/cmdline" 2>/dev/null); case "$c" in "/usr/local/percona/pmm/exporters/vmagent "*) kill -CONT "${d#/proc/}" 2>/dev/null;; esac; done' || true
 }
@@ -555,6 +557,17 @@ pg_fault() {
   [ $# -le 2 ] && [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -le 200 ] && { [ -z "${2:-}" ] || [ "$n" -ge 1 ]; } || usage2 "$PG_FAULT_USAGE"
   load_env
   if [ "$kind" = none ]; then pg_fault_stop; echo stopped; else pg_fault_start "$kind" "$n"; fi
+}
+
+# The PostgreSQL words stage2 may send through the broker; creating or removing the services stays with the host user.
+pg_request() {  # fault <kind> [n] | load <percent>|stop | kill | start
+  case "${1:-}" in
+    fault) case "${2:-}" in lock|conn|plan|idle_xact|temp|replica|none) shift; pg_fault "$@" ;; *) return 1 ;; esac ;;
+    load) case "${2:-}" in stop) rm_ours atc-pg-load; echo stopped ;; *) [ $# -eq 2 ] && [[ "$2" =~ ^[0-9]+$ ]] && pg_load_start "$2" ;; esac ;;
+    kill) [ $# -eq 1 ] && stop_container atc-pg postgres docker kill -s KILL && echo killed ;;
+    start) [ $# -eq 1 ] && start_container atc-pg && echo started ;;
+    *) return 1 ;;
+  esac
 }
 
 pg() {

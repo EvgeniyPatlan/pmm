@@ -46,12 +46,12 @@ lock() {  # n sessions update the hot row while one session holds it FOR UPDATE 
   wait
 }
 
-conn() {  # client backends up to 90% of max_connections (at most n new ones when n is given) for 60 s
+conn() {  # client backends up to 90% of max_connections, or n new ones when n is given (the server refuses past its limit), for 60 s
   local max now open
   max=$(q -tA -c 'SHOW max_connections') || return 1
   now=$(q -tA -c "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'") || return 1
   open=$(( max * 90 / 100 - now ))
-  [ "$n" -gt 0 ] && [ "$n" -lt "$open" ] && open=$n
+  [ "$n" -gt 0 ] && open=$n
   [ "$open" -gt 0 ] || { log "already $now client backends of $max"; return 0; }
   log "opening $open sessions next to $now client backends, max_connections $max, 60 s"
   for _ in $(seq 1 "$open"); do q -c 'SELECT pg_sleep(60)' >/dev/null & done
