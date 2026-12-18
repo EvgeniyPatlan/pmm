@@ -631,10 +631,6 @@ def _types_env(cause_for=None, start_after=20):
                 out += series(at + start_after, id=f"inc-{i}", service_name=by_fault[fault][1])
         return out
 
-    def info(t):
-        return []
-    env.answers["atc_incident_start_timestamp_seconds"] = starts
-    env.answers["atc_incident_info"] = info
     real_query = env.query
 
     def query(expr, at=None):
@@ -669,6 +665,22 @@ def test_types_capture_runs_each_fault_alone_with_a_calm_gap():
         if w[2] != "none":
             assert fault_words[i + 1] == ("pg", "fault", "none"), fault_words
     assert pg[0][:2] == ("pg", "load") and pg[-1] == ("pg", "load", "stop"), pg
+
+
+def test_types_capture_has_no_calm_gap_after_the_last_fault(monkeypatch):
+    env = _types_env()
+    gaps = []
+    real_sleep = env.sleep
+    monkeypatch.setattr(env, "sleep", lambda s: (gaps.append(s) if s == S.STORM_GAP_S else None, real_sleep(s))[1])
+    S.types_capture(env)
+    assert len(gaps) == len(S.PG_TYPES) - 1
+
+
+def test_pg_lock_capture_counts_only_lab_pg_1s_burst_series():
+    env = _pg_env()
+    S.lock_capture(env)
+    burst = [e for e, _a in env.queries if "atc_burst_pg_" in e]
+    assert burst and all(f'service_name="{PG}"' in e for e in burst), burst
 
 
 def test_types_capture_names_the_fault_with_the_wrong_cause():
@@ -730,13 +742,22 @@ def test_pg_connection_guard_check_uses_the_conn_fault(free_during, burst, guard
 def test_pg_connection_guard_check_reads_only_the_faults_window():
     """The conn fault's sessions end after STORM_S; a burst after that is allowed and must not count."""
     env = _pg_conn_env(free_before=90, free_during=2, burst=0, guard=1)
+    sent = {}
+    real_host = env.host
+
+    def host(*words, **kw):
+        if words[:3] == ("pg", "fault", "conn"):
+            sent["t"] = env.t
+        return real_host(*words, **kw)
+    env.host = host
     S._connection_guard_blocks(env)
-    burst_q = [(e, a) for e, a in env.queries if "atc_burst_active" in e]
-    assert burst_q
-    for expr, at in burst_q:
-        assert at is not None and f'service_name="{PG}"' in expr
-    starts = [a for e, a in env.queries if "atc_connections" in e]
-    assert starts
+    end = sent["t"] + S.STORM_S - 5
+    for metric, width in (("atc_burst_active", S.STORM_S - 5), ("atc_guard_active", S.STORM_S - 5),
+                          ("max_over_time(atc_connections", S.STORM_S - 20)):
+        reads = [(e, a) for e, a in env.queries if metric in e]
+        assert reads, metric
+        for expr, at in reads:
+            assert at == end and f"[{width}s]" in expr and f'service_name="{PG}"' in expr, (expr, at)
 
 
 def test_pg_connection_guard_check_without_a_free_count_runs_no_fault():

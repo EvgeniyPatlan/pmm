@@ -329,16 +329,35 @@ def test_broker_pg_start_starts_only_atc_pg(tmp_path):
     assert changes(calls) == ["docker start id-atc-pg"]
 
 
-def test_broker_cleanup_ends_the_pg_fault_and_load_and_starts_postgresql(tmp_path):
-    done, calls = broker(tmp_path, func="quick_cleanup", running=PG_LAB + ("atc-pg-fault", "atc-pg-load"))
+def serve_then_cleanup(tmp_path, *words, running):
+    """with_broker's steps for one request file, then its EXIT cleanup, in one shell."""
+    ctl = tmp_path / "work" / "results" / "scratch" / "ctl"
+    ctl.mkdir(parents=True, exist_ok=True)
+    req = ctl / "1-1.req"
+    req.write_text(" ".join(words) + "\n")
+    done, calls = broker(tmp_path, func=f"broker_serve {req}; quick_cleanup", running=running)
+    return done, calls, (ctl / "1-1.res")
+
+
+def test_broker_cleanup_after_a_pg_request_ends_the_pg_fault_and_load_and_starts_postgresql(tmp_path):
+    done, calls, res = serve_then_cleanup(tmp_path, "pg", "start", running=PG_LAB + ("atc-pg-fault", "atc-pg-load"))
     assert done.returncode == 0, done.stderr
-    assert any(c.startswith("docker stop") and "id-atc-pg-fault" in c for c in calls)
-    assert any(c.startswith("docker rm") and "id-atc-pg-load" in c for c in calls)
-    assert "docker start id-atc-pg" in calls
+    assert res.read_text().startswith("ok started")
+    after = calls[calls.index("docker start id-atc-pg") + 1:]
+    assert any(c.startswith("docker stop") and "id-atc-pg-fault" in c for c in after)
+    assert any(c.startswith("docker rm") and "id-atc-pg-load" in c for c in after)
+    assert "docker start id-atc-pg" in after
+
+
+def test_broker_cleanup_after_only_mysql_requests_leaves_postgresql_alone(tmp_path):
+    done, calls, res = serve_then_cleanup(tmp_path, "atcdir", running=PG_LAB + ("atc-pg-fault", "atc-pg-load"))
+    assert done.returncode == 0, done.stderr
+    assert res.exists()
+    assert not [c for c in changes(calls) if "atc-pg" in c], calls
 
 
 def test_broker_cleanup_without_postgresql_touches_no_pg_container(tmp_path):
-    done, calls = broker(tmp_path, func="quick_cleanup", running=("atc-net", "atc-client", "atc-mysql"))
+    done, calls = broker(tmp_path, func="PG_SERVED=1 quick_cleanup", running=("atc-net", "atc-client", "atc-mysql"))
     assert done.returncode == 0, done.stderr
     assert not [c for c in changes(calls) if "atc-pg" in c], calls
 
@@ -375,10 +394,23 @@ def test_stage2_run_postgresql_registers_postgresql_after_each_client_switch(tmp
     done, calls = stage2_run(tmp_path, "--engine", "postgresql")
     assert done.returncode == 0, done.stderr
     assert calls == [
-        "client-image",
+        "client-image", "pg max",
         "client --atc rules", "pg up",
         "stage2 --engine postgresql lock_capture types_capture up_unchanged guards_hold kill_tests",
         "client --atc off", "pg up", "stage2 --engine postgresql off_is_off"]
+
+
+def test_stage2_run_postgresql_keeps_a_measured_max_rate(tmp_path):
+    (tmp_path / "run" / "results").mkdir(parents=True)
+    (tmp_path / "run" / "results" / "pg_max_rate.json").write_text('{"tps": 1328.7}\n')
+    done, calls = stage2_run(tmp_path, "--engine", "postgresql")
+    assert done.returncode == 0, done.stderr
+    assert "pg max" not in calls and calls[:2] == ["client-image", "client --atc rules"]
+
+
+def test_stage2_run_mysql_does_not_measure_postgresql(tmp_path):
+    done, calls = stage2_run(tmp_path)
+    assert done.returncode == 0 and "pg max" not in calls
 
 
 @pytest.mark.parametrize("args", [["--engine"], ["--engine", "oracle"], ["postgresql"]])

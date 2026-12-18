@@ -352,19 +352,36 @@ broker_handle() {  # words of one request
 }
 
 quick_cleanup() {
-  rm_ours atc-load; rm_ours atc-fault; rm_ours atc-pg-load
+  rm_ours atc-load; rm_ours atc-fault
   local id
-  for n in atc-mysql atc-server atc-pg; do id=$(ours "$n"); [ -z "$id" ] || docker start "$id" >/dev/null || true; done
-  [ -z "$(ours atc-pg-fault)" ] || ( pg_fault_stop ) || true
+  for n in atc-mysql atc-server; do id=$(ours "$n"); [ -z "$id" ] || docker start "$id" >/dev/null || true; done
+  # PostgreSQL only after a pg request in this run: a MySQL run leaves the PostgreSQL lab as it is.
+  if [ -n "${PG_SERVED:-}" ]; then
+    rm_ours atc-pg-load
+    id=$(ours atc-pg); [ -z "$id" ] || docker start "$id" >/dev/null || true
+    [ -z "$(ours atc-pg-fault)" ] || ( pg_fault_stop ) || true
+  fi
   # PMM's own vmagent may have been stopped by db_time_estimate if the tool died in between.
   docker exec atc-client sh -c 'for d in /proc/[0-9]*; do c=$(tr "\0" " " <"$d/cmdline" 2>/dev/null); case "$c" in "/usr/local/percona/pmm/exporters/vmagent "*) kill -CONT "${d#/proc/}" 2>/dev/null;; esac; done' || true
+}
+
+# Answers one request file; a pg request sets PG_SERVED for quick_cleanup. Runs in with_broker's shell, not a subshell.
+broker_serve() {  # request file
+  local f=$1 words status text
+  words=$(cat "$f")
+  [ "${words%% *}" != pg ] || PG_SERVED=1
+  # shellcheck disable=SC2086
+  if text=$(broker_handle $words 2>&1); then status=ok; else status=err; fi
+  printf '%s %s\n' "$status" "$(echo "$text" | tail -3 | tr '\n' ' ')" > "$f.tmp"
+  mv "$f.tmp" "${f%.req}.res"; rm -f "$f"
 }
 
 # Runs a spike module (scenarios or stage2) in the tool container and answers its requests until it ends.
 with_broker() {  # module, then its arguments
   local module=$1; shift
   load_env
-  local root free need=$((20 * 1024 * 1024 * 1024)) dir=results/scratch/ctl pid f status text
+  local root free need=$((20 * 1024 * 1024 * 1024)) dir=results/scratch/ctl pid f
+  PG_SERVED=
   root=$(docker info --format '{{.DockerRootDir}}'); free=$(df -B1 --output=avail "$root" | tail -1 | tr -dc 0-9)
   [ "$free" -ge "$need" ] || die "less than 20 GiB free on $root"
   free=$(df -B1 --output=avail . | tail -1 | tr -dc 0-9); [ "$free" -ge "$need" ] || die "less than 20 GiB free here"
@@ -375,10 +392,7 @@ with_broker() {  # module, then its arguments
   while kill -0 "$pid" 2>/dev/null; do
     for f in "$dir"/*.req; do
       [ -e "$f" ] || continue
-      # shellcheck disable=SC2046
-      if text=$(broker_handle $(cat "$f") 2>&1); then status=ok; else status=err; fi
-      printf '%s %s\n' "$status" "$(echo "$text" | tail -3 | tr '\n' ' ')" > "$f.tmp"
-      mv "$f.tmp" "${f%.req}.res"; rm -f "$f"
+      broker_serve "$f"
     done
     sleep 0.3
   done

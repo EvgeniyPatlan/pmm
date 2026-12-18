@@ -18,6 +18,10 @@ case "$engine" in
   *) usage ;;
 esac
 lab/lab.sh client-image || exit 1
+# The max-rate run (and pgbench -i) happens here, outside every scenario window; a measured rate is kept, as lab.sh does.
+if [ "$engine" = postgresql ] && [ ! -f results/pg_max_rate.json ]; then
+  lab/lab.sh pg max || { log "pg max failed"; exit 1; }
+fi
 for group in "${groups[@]}"; do
   set -- $group; mode=$1; shift
   log "client --atc $mode"

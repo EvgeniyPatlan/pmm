@@ -545,9 +545,10 @@ def types_capture(env):
     env.host("pg", "load", str(PG_LOAD_PERCENT), timeout=PG_LOAD_HOST_S)
     try:
         env.sleep(PG_LOAD_SETTLE_S)
-        for fault, cause, service, due in PG_TYPES:
+        for i, (fault, cause, service, due) in enumerate(PG_TYPES):
+            if i:
+                env.sleep(STORM_GAP_S)
             steps.append(_type_step(env, fault, cause, service, due))
-            env.sleep(STORM_GAP_S)
     finally:
         env.host("pg", "load", "stop", timeout=PG_HOST_S)
     return judge_types(steps)
@@ -559,7 +560,8 @@ ENGINES = {
                     "count(last_over_time(atc_burst_mysql_global_status_threads_running[{w}s]))", 60, OUT_DIR,
                     tuple(SCENARIOS)),
     "postgresql": Engine("postgresql", PG_SERVICE, ("pg", "fault"), (),
-                         'count(last_over_time({{__name__=~"atc_burst_pg_.+"}}[{w}s]))', PG_HOST_S,
+                         'count(last_over_time({{__name__=~"atc_burst_pg_.+",service_name="%s"}}[{w}s]))' % PG_SERVICE,
+                         PG_HOST_S,
                          OUT_DIR.with_name("stage2-pg"),
                          (lock_capture, types_capture, up_unchanged, guards_hold, kill_tests, off_is_off)),
 }
