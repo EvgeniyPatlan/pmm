@@ -57,10 +57,11 @@ const (
 	eps           = 1e-6
 )
 
-// Activity is the client backends of other users, from pg_stat_activity.
+// Activity is the client backends of other users, from pg_stat_activity; ClientBackends counts every client backend.
 type Activity struct {
 	Active, Total, LockWaiters, IdleInXact int
 	OldestXactAgeS                         *float64
+	ClientBackends                         int
 }
 
 // Settings are the connection limits of the server.
@@ -113,7 +114,7 @@ type Sampler struct {
 	slowUntil    float64
 	late         int
 	settings     *Settings
-	total        *int
+	backends     *int
 	own          float64
 	ownWindow    []timed[float64]
 	lastRun      map[string]float64
@@ -130,7 +131,7 @@ func New(dial Dialer, clock func() float64, procRoot string) *Sampler {
 func (s *Sampler) resetState() {
 	s.lastRun = make(map[string]float64)
 	s.prevCounters = nil
-	s.settings, s.total = nil, nil
+	s.settings, s.backends = nil, nil
 }
 
 // Mode returns the current mode.
@@ -161,7 +162,7 @@ func (s *Sampler) Close() {
 	s.drop()
 }
 
-// FreeConnections returns max_connections less the reserved slots and the client backends last read; -1 when unknown.
+// FreeConnections returns max_connections less the reserved slots and all client backends last read; -1 when unknown.
 func (s *Sampler) FreeConnections(_ context.Context) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,10 +170,10 @@ func (s *Sampler) FreeConnections(_ context.Context) int {
 }
 
 func (s *Sampler) free() int {
-	if s.conn == nil || s.settings == nil || s.total == nil {
+	if s.conn == nil || s.settings == nil || s.backends == nil {
 		return -1
 	}
-	return max(0, s.settings.MaxConnections-s.settings.Reserved-*s.total)
+	return max(0, s.settings.MaxConnections-s.settings.Reserved-*s.backends)
 }
 
 func lost(err error) bool {
@@ -377,12 +378,13 @@ func (s *Sampler) readActivity(ctx context.Context, _ float64, out *frame) error
 	a := &Activity{
 		Active: integer(r["active"]), Total: integer(r["total"]),
 		LockWaiters: integer(r["lock_waiters"]), IdleInXact: integer(r["idle_in_xact"]),
+		ClientBackends: integer(r["client_backends"]),
 	}
 	age, ok := num(r["oldest_xact_age_s"])
 	if ok {
 		a.OldestXactAgeS = new(max(0, age))
 	}
-	s.total = new(a.Total)
+	s.backends = new(a.ClientBackends)
 	out.db.Activity = a
 	return nil
 }

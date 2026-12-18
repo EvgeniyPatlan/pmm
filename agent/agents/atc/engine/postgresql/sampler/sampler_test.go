@@ -51,6 +51,7 @@ func newFakeDB(c *fakeClock) *fakeDB {
 		clock: c,
 		activity: Row{
 			"active": int64(2), "total": int64(10), "lock_waiters": int64(0), "idle_in_xact": int64(0), "oldest_xact_age_s": nil,
+			"client_backends": int64(12),
 		},
 		stats: Row{
 			"xact": []byte("100"), "blks_read": []byte("5"), "tup_returned": []byte("1000"),
@@ -227,10 +228,13 @@ func TestFreeConnections(t *testing.T) {
 	e := setup(t)
 	assert.Equal(t, -1, e.s.FreeConnections(t.Context()))
 	e.db.activity["total"] = int64(40)
+	e.db.activity["client_backends"] = int64(44)
 	s := e.run(t, 1, 0)[0]
-	assert.Equal(t, 57, e.s.FreeConnections(t.Context()))
+	assert.Equal(t, 53, e.s.FreeConnections(t.Context()))
 	require.NotNil(t, s.FreeConnections)
-	assert.Equal(t, 57, *s.FreeConnections)
+	assert.Equal(t, 53, *s.FreeConnections)
+	assert.Equal(t, 40, s.Activity.Total)
+	assert.Equal(t, 44, s.Activity.ClientBackends)
 	assert.Equal(t, 100, s.MaxConnections)
 	require.NotNil(t, s.Settings)
 	assert.Equal(t, Settings{MaxConnections: 100, Reserved: 3}, *s.Settings)

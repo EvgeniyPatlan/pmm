@@ -18,13 +18,14 @@ package sampler
 var Counters = []string{"xact", "blks_read", "tup_returned", "temp_files", "deadlocks_conflicts"}
 
 // queries holds every statement the sampler runs; none reads pg_stat_activity.query.
-// The activity filter leaves out this session and every session of the sampler's user, so PMM's own sessions are not counted.
+// The activity counts leave out this session and every session of the sampler's user; client_backends counts them all.
 var queries = map[string]string{
 	"activity": `SELECT count(*) FILTER (WHERE state = 'active') AS active,
        count(*) AS total,
        count(*) FILTER (WHERE wait_event_type = 'Lock') AS lock_waiters,
        count(*) FILTER (WHERE state IN ('idle in transaction', 'idle in transaction (aborted)')) AS idle_in_xact,
-       extract(epoch FROM now() - min(xact_start)) AS oldest_xact_age_s
+       extract(epoch FROM now() - min(xact_start)) AS oldest_xact_age_s,
+       (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend') AS client_backends
 FROM pg_stat_activity
 WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND usename <> current_user`,
 	"database": `SELECT sum(xact_commit + xact_rollback) AS xact, sum(blks_read) AS blks_read, sum(tup_returned) AS tup_returned,

@@ -62,7 +62,12 @@ func TestRealServerSample(t *testing.T) {
 		assert.NotNil(t, v.Settings, "sample %d", i)
 	}
 	assert.NotNil(t, got[1].Rates["xact"])
-	assert.Positive(t, s.FreeConnections(t.Context()))
+	free := s.FreeConnections(t.Context())
+	assert.Positive(t, free)
+	set := got[2].Settings
+	require.NotNil(t, set)
+	assert.LessOrEqual(t, free, set.MaxConnections-set.Reserved-1, "the sampler's own session takes a slot")
+	assert.GreaterOrEqual(t, got[2].Activity.ClientBackends, got[2].Activity.Total+1)
 	assert.Positive(t, got[0].MaxConnections)
 	assert.Positive(t, s.OwnDBSeconds())
 
