@@ -45,20 +45,22 @@ const (
 )
 
 const (
-	lateS         = 0.2
-	lateStreak    = 3
-	normalS       = 1.0
-	slowS         = 10.0
-	slowForS      = 300.0
-	groupSlackS   = 0.5
-	every5S       = 5.0
-	every60S      = 60.0
-	ownWindowS    = 60.0
-	ownLimit      = 0.01
-	backoffFirstS = 1.0
-	backoffMaxS   = 30.0
-	eps           = 1e-6
-	statementsOff = 10 * time.Minute
+	lateS       = 0.2
+	lateStreak  = 3
+	normalS     = 1.0
+	slowS       = 10.0
+	slowForS    = 300.0
+	groupSlackS = 0.5
+	every5S     = 5.0
+	every60S    = 60.0
+	// Two of the 5 s reads; past that the reading is too old to stand for this second.
+	replicationCarryS = 10.0
+	ownWindowS        = 60.0
+	ownLimit          = 0.01
+	backoffFirstS     = 1.0
+	backoffMaxS       = 30.0
+	eps               = 1e-6
+	statementsOff     = 10 * time.Minute
 )
 
 // Activity is the client backends of other users, from pg_stat_activity; ClientBackends counts every client backend.
@@ -138,23 +140,25 @@ type Sampler struct {
 	clock func() float64
 	host  *host.Reader
 
-	mu           sync.Mutex
-	conn         Conn
-	nextConnect  float64
-	backoff      float64
-	nextDue      *float64
-	mode         string
-	slowReason   string
-	slowUntil    float64
-	late         int
-	settings     *Settings
-	backends     *int
-	own          float64
-	ownWindow    []timed[float64]
-	lastRun      map[string]float64
-	prevCounters *timed[map[string]float64]
-	prevStmts    map[string]stmtCounters
-	stmtsOff     float64
+	mu            sync.Mutex
+	conn          Conn
+	nextConnect   float64
+	backoff       float64
+	nextDue       *float64
+	mode          string
+	slowReason    string
+	slowUntil     float64
+	late          int
+	settings      *Settings
+	backends      *int
+	replication   *Replication
+	replicationAt float64
+	own           float64
+	ownWindow     []timed[float64]
+	lastRun       map[string]float64
+	prevCounters  *timed[map[string]float64]
+	prevStmts     map[string]stmtCounters
+	stmtsOff      float64
 }
 
 // stmtCounters are the cumulative pg_stat_statements counters of one query id.
@@ -175,6 +179,7 @@ func (s *Sampler) resetState() {
 	s.prevCounters = nil
 	s.prevStmts = nil
 	s.settings, s.backends = nil, nil
+	s.replication, s.replicationAt = nil, 0
 }
 
 // Mode returns the current mode.
@@ -339,6 +344,12 @@ func (s *Sampler) measure(ctx context.Context, now float64) sample.Sample {
 	if s.settings != nil {
 		out.db.Settings = new(*s.settings)
 		out.MaxConnections = s.settings.MaxConnections
+	}
+	if s.replication != nil && now-s.replicationAt <= replicationCarryS {
+		out.db.Replication = new(*s.replication)
+		if s.replication.LagS != nil {
+			out.db.Replication.LagS = new(*s.replication.LagS)
+		}
 	}
 	if out.db.Activity != nil && s.free() >= 0 {
 		out.FreeConnections = new(s.free())
@@ -537,7 +548,8 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 	return nil
 }
 
-func (s *Sampler) readReplication(ctx context.Context, _ float64, out *frame) error {
+func (s *Sampler) readReplication(ctx context.Context, now float64, _ *frame) error {
+	s.replication = nil
 	rows, err := s.q(ctx, queries["replication"])
 	if err != nil {
 		return err
@@ -550,7 +562,8 @@ func (s *Sampler) readReplication(ctx context.Context, _ float64, out *frame) er
 	if !inRecovery {
 		return nil
 	}
-	out.db.Replication = &Replication{
+	s.replicationAt = now
+	s.replication = &Replication{
 		InRecovery: true, Streaming: text(r["receiver_status"]) == "streaming", LagS: nonNegative(r["lag_s"]),
 	}
 	return nil

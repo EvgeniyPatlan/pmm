@@ -48,6 +48,8 @@ type fakeDB struct {
 	statements       []Row
 	statementsErr    error
 	replication      Row
+	replicationErr   error
+	replicationEmpty bool
 }
 
 func newFakeDB(c *fakeClock) *fakeDB {
@@ -83,6 +85,12 @@ func (db *fakeDB) answer(q string) ([]Row, error) {
 		}
 		return db.statements, nil
 	case strings.Contains(q, "pg_is_in_recovery"):
+		if db.replicationErr != nil {
+			return nil, db.replicationErr
+		}
+		if db.replicationEmpty {
+			return nil, nil
+		}
 		return []Row{db.replication}, nil
 	case strings.Contains(q, "pg_stat_activity"):
 		return []Row{db.activity}, nil
@@ -570,4 +578,67 @@ func TestReplicationLag(t *testing.T) {
 	s = e.run(t, 5, 1)[4]
 	require.NotNil(t, s.Replication)
 	assert.Equal(t, Replication{InRecovery: true}, *s.Replication)
+}
+
+func standbyRow(lag string) Row {
+	return Row{"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte(lag)}
+}
+
+func TestReplicationCarriedBetweenReads(t *testing.T) {
+	e := setup(t)
+	e.db.replication = standbyRow("75")
+	lag := 75.0
+	for i, s := range e.run(t, 10, 0) {
+		require.NotNil(t, s, "t=%d", i)
+		assert.Equal(t, &Replication{InRecovery: true, Streaming: true, LagS: &lag}, s.Replication, "t=%d", i)
+	}
+	assert.Equal(t, 2, count(e.db.queries, "pg_is_in_recovery"))
+}
+
+func TestReplicationCarryIsACopy(t *testing.T) {
+	e := setup(t)
+	e.db.replication = standbyRow("75")
+	got := e.run(t, 2, 0)
+	got[1].Replication.InRecovery = false
+	*got[1].Replication.LagS = 1
+	assert.True(t, e.s.replication.InRecovery)
+	assert.InDelta(t, 75.0, *e.s.replication.LagS, 1e-9)
+}
+
+func TestReplicationCarryEndsOnFailedRead(t *testing.T) {
+	e := setup(t)
+	e.db.replication = standbyRow("75")
+	got := e.run(t, 5, 0)
+	require.NotNil(t, got[4].Replication)
+	e.db.replicationErr = &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
+	for i, s := range e.run(t, 5, 5) {
+		assert.Nil(t, s.Replication, "t=%d", i+5)
+	}
+}
+
+func TestReplicationCarryEndsWhenNoRows(t *testing.T) {
+	e := setup(t)
+	e.db.replication = standbyRow("75")
+	e.run(t, 5, 0)
+	e.db.replicationEmpty = true
+	for i, s := range e.run(t, 5, 5) {
+		assert.Nil(t, s.Replication, "t=%d", i+5)
+	}
+}
+
+func TestReplicationCarryExpiresWhenOld(t *testing.T) {
+	e := setup(t)
+	e.db.replication = standbyRow("75")
+	require.NotNil(t, e.run(t, 1, 0)[0].Replication)
+	e.s.replicationAt = -10.5
+	assert.Nil(t, e.run(t, 1, 1)[0].Replication)
+	e.s.replicationAt = -8.0
+	assert.NotNil(t, e.run(t, 1, 2)[0].Replication)
+}
+
+func TestReplicationPrimaryStaysNil(t *testing.T) {
+	e := setup(t)
+	for i, s := range e.run(t, 10, 0) {
+		assert.Nil(t, s.Replication, "t=%d", i)
+	}
 }
