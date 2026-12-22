@@ -68,7 +68,7 @@ client() {
   load_env
   docker container inspect atc-client >/dev/null 2>&1 && {
     docker exec atc-client pmm-admin unregister --force >/dev/null 2>&1 || true
-    docker rm -f atc-client >/dev/null
+    docker rm -fv atc-client >/dev/null
   }
   for v in atc-client-tmp atc-client-cfg; do
     docker volume rm "$v" >/dev/null 2>&1 || true
@@ -122,7 +122,7 @@ SQL
 }
 
 down() {
-  docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -f >/dev/null
+  docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -fv >/dev/null
   docker volume ls -q --filter "label=$LABEL" | xargs -r docker volume rm >/dev/null
   docker network ls -q --filter "label=$LABEL" | xargs -r docker network rm >/dev/null
   echo "lab removed"
@@ -184,7 +184,7 @@ SB_THREADS=32
 ours() {  # name -> container id, only if it carries our label
   docker ps -aq --filter "label=$LABEL" --filter "name=^/$1\$"
 }
-rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -f "$id" >/dev/null; }
+rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -fv "$id" >/dev/null; }
 
 # sysbench container; args: name ("" = foreground, auto-removed), then sysbench arguments.
 # The password goes through a config file, not the command line.
@@ -547,7 +547,7 @@ pg_repair() {
 # docker stop first: fault.sh ends its sessions and undoes the fault on SIGTERM; pg_repair covers a kill.
 pg_fault_stop() {
   local id; id=$(ours atc-pg-fault)
-  [ -z "$id" ] || { docker stop -t 90 "$id" >/dev/null; docker rm -f "$id" >/dev/null; }
+  [ -z "$id" ] || { docker stop -t 90 "$id" >/dev/null; docker rm -fv "$id" >/dev/null; }
   pg_repair
 }
 
