@@ -13,6 +13,11 @@ classifier above the assist cut).
 (engine/postgresql/testdata/golden-pg-gates.json.gz) from a pg-trial recording: the first PG_SECONDS rows with the
 PG overlay below, the gate inputs per row, the shipped decision and hard limit, and the assist decision. There is no
 PostgreSQL model yet, so the assist decision is the gated rules at PG_ASSIST alone.
+
+With `--classifier <round_pg1/params.json>` it writes the PG-1 vectors instead (engine/postgresql/testdata/
+golden-pg1.json.gz): the same rows and overlay, and per row the signals' ratios, the features (x), the classifier
+score, and two decisions that must not be confused: `assist_rules_only` (the gated rules at the assist scale and
+hold, no classifier) and `assist` (that OR the classifier above the assist cut: the full assist decision).
 """
 import argparse
 import gzip
@@ -139,6 +144,29 @@ def export_gates_pg(rows: list[dict], assist: dict) -> dict:
             "rows": out}
 
 
+def export_pg1(rows: list[dict], params: dict) -> dict:
+    """The PostgreSQL PG-1 vectors: ratios, features, classifier score, rules-only and full assist decisions.
+    `params` is round_pg1/params.json (`assist`, `classifier`)."""
+    engine = POSTGRESQL
+    a, c = params["assist"], params["classifier"]
+    rows = pg_overlay(rows)
+    t, X, missing, aux = features(rows, Normals(n_signals=len(engine.signals)), engine)
+    rules = engine.gates({"scale": a["scale"], "hold": a["hold"], "confirm": a["confirm"]})
+    clf = ClassifierPolicy(np.array(c["w"]), c["b"], a["cut"], n_ratio=len(engine.signals))
+    out = []
+    for k, ax in enumerate(aux):
+        x = np.concatenate([X[k], IDLE_STATE])
+        rules_only = bool(rules.decide(x, ax))
+        out.append({"t": float(t[k]), "missing": bool(missing[k]), "values": list(ax.values),
+                    "ratios": [float(v) for v in x[: len(engine.signals)]], "x": [float(v) for v in x],
+                    "client_backends": ax.client_backends, "max_connections": ax.max_connections,
+                    "reserved": ax.reserved, "disk_busy": ax.disk_busy,
+                    "classifier_score": float(clf.score(x)),
+                    "assist_rules_only": rules_only, "assist": bool(rules_only or clf.decide(x))})
+    return {"signals": list(engine.signals),
+            "params": {"assist": dict(a), "classifier": {"w": list(c["w"]), "b": c["b"]}}, "rows": out}
+
+
 def read_rows(path: Path, seconds: int) -> list[dict]:
     return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()][:seconds]
 
@@ -149,6 +177,7 @@ def main(argv=None) -> int:
     p.add_argument("files", nargs="+", metavar="[params] out", help="mysql: params.json out; postgresql: out")
     p.add_argument("--seconds", type=int, help="rows to read (mysql 3600, postgresql PG_SECONDS)")
     p.add_argument("--gates", action="store_true", help="write the gated rules' vectors")
+    p.add_argument("--classifier", help="postgresql: round_pg1/params.json; writes the PG-1 vectors")
     p.add_argument("--engine", choices=("mysql", "postgresql"), default="mysql")
     a = p.parse_args(argv)
     if a.engine == "postgresql":
@@ -156,12 +185,17 @@ def main(argv=None) -> int:
             p.error("--engine postgresql takes the recording and the output file")
         a.out = a.files[0]
         rows = read_rows(a.recording, a.seconds or PG_SECONDS)
-        doc = export_gates_pg(rows, PG_ASSIST)
+        if a.classifier:
+            doc = export_pg1(rows, json.loads(Path(a.classifier).read_text()))
+        else:
+            doc = export_gates_pg(rows, PG_ASSIST)
         rec = Path(a.recording).resolve()
         doc["source"] = {"recording": rec.name, "run": rec.parent.name, "set": rec.parent.parent.name,
                          "seconds": len(rows)}
         Path(a.out).write_bytes(gzip.compress(json.dumps(doc).encode(), mtime=0))
         return 0
+    if a.classifier:
+        p.error("--classifier needs --engine postgresql")
     if len(a.files) != 2:
         p.error("mysql takes the recording, params.json and the output file")
     params_path, a.out = a.files

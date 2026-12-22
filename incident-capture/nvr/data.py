@@ -14,8 +14,8 @@ from nvr.truth import labels
 
 RESULTS = Path(os.environ.get("NVR_RESULTS", "/work/results/nvr"))
 CODE_DIR = Path(__file__).resolve().parent
-TEST_SETS = ("test", "test2", "test3", "test4")
-FREEZE_FILES = {"test4": "freeze-round4.json"}   # every other test set is sealed by freeze.json
+TEST_SETS = ("test", "test2", "test3", "test4", "pg-test1")
+FREEZE_FILES = {"test4": "freeze-round4.json", "pg-test1": "freeze-pg1.json"}   # every other test set is sealed by freeze.json
 SERVICES = (1, 2, 3)
 DEFAULT_ENGINE = "mysql"
 KIND_AFTER_S = 60
