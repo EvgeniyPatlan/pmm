@@ -9,7 +9,7 @@ from psycopg import errors
 
 from nvr import engines, faults_pg
 from nvr.faults import Injector, conn_target
-from nvr.faults_pg import PgActions, repair_sql
+from nvr.faults_pg import PgActions
 from nvr.run import record
 from nvr.schedule import HARMFUL, HARMLESS, Event, draw_events
 
@@ -109,16 +109,114 @@ def test_pg_conn_target_respects_reserve():
     assert a._target == conn_target(97, 20, 1.0) == 47
 
 
+class PkeyDb:
+    """A table that keeps its primary key state: constraint, index (None, 'valid' or 'invalid') and ALTER failures."""
+
+    def __init__(self, index=None, alter_failures=0, create_fails=False):
+        self.has_pkey, self.index, self.alter_failures, self.create_fails = False, index, alter_failures, create_fails
+        self.log = []
+
+    def __call__(self):
+        return PkeyConn(self)
+
+    def sqls(self):
+        return [s for s, _ in self.log]
+
+
+class PkeyConn:
+    def __init__(self, db):
+        self.db, self.row = db, None
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def close(self):
+        pass
+
+    def fetchone(self):
+        return self.row
+
+    def execute(self, sql, args=None):
+        db = self.db
+        db.log.append((sql, args))
+        self.row = None
+        if "FROM pg_constraint" in sql:
+            self.row = {"ok": 1} if db.has_pkey else None
+        elif "FROM pg_index" in sql:
+            self.row = None if db.index is None else {"valid": db.index == "valid"}
+        elif sql.startswith("DROP INDEX CONCURRENTLY"):
+            db.index = None
+        elif sql.startswith("CREATE UNIQUE INDEX CONCURRENTLY"):
+            if db.create_fails:
+                raise errors.QueryCanceled()
+            db.index = db.index or "valid"
+        elif "ADD CONSTRAINT" in sql:
+            if db.alter_failures:
+                db.alter_failures -= 1
+                raise errors.LockNotAvailable()
+            db.has_pkey = True
+
+
+def plan_actions(db):
+    a = PgActions("atc-pgdb1", 1, db, Broker(), sleep=lambda s: None)
+    a._dropped = True
+    return a
+
+
 def test_pg_plan_drops_once_and_restores():
-    a, f = actions([("pg_constraint", {"ok": 1})])
+    a, f = actions()
     for frac in (0.0, 0.3, 0.6, 1.0):
         a.level("plan", frac)
-    drops = [s for s in f.sqls() if "DROP CONSTRAINT" in s]
-    assert len(drops) == 1
-    a.stop("plan")
-    assert repair_sql() in f.sqls()
-    assert "ADD CONSTRAINT pgbench_accounts_pkey PRIMARY KEY (aid)" in repair_sql()
-    assert "lock_timeout = '1s'" in repair_sql() and ":'" not in repair_sql()
+    assert len([s for s in f.sqls() if "DROP CONSTRAINT" in s]) == 1
+
+
+def test_pg_restore_builds_the_index_then_attaches_it():
+    db = PkeyDb()
+    plan_actions(db).stop("plan")
+    sqls = db.sqls()
+    create = next(i for i, s in enumerate(sqls) if s.startswith("CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "
+                                                                  "pgbench_accounts_pkey ON public.pgbench_accounts (aid)"))
+    alter = next(i for i, s in enumerate(sqls) if s == "ALTER TABLE public.pgbench_accounts ADD CONSTRAINT "
+                 "pgbench_accounts_pkey PRIMARY KEY USING INDEX pgbench_accounts_pkey")
+    assert create < alter and "SET statement_timeout = '600s'" in sqls[:create]
+    assert "SET lock_timeout = '1s'" in sqls[create:alter]
+    assert db.has_pkey and not any("DROP INDEX" in s for s in sqls)
+
+
+def test_pg_restore_drops_an_invalid_index_first():
+    db = PkeyDb(index="invalid")
+    plan_actions(db).stop("plan")
+    sqls = db.sqls()
+    drop = next(i for i, s in enumerate(sqls) if s.startswith("DROP INDEX CONCURRENTLY"))
+    assert drop < next(i for i, s in enumerate(sqls) if s.startswith("CREATE UNIQUE INDEX")) and db.has_pkey
+
+
+def test_pg_restore_does_nothing_when_the_key_is_there():
+    db = PkeyDb()
+    db.has_pkey = True
+    plan_actions(db).stop("plan")
+    assert not any(s.startswith(("CREATE", "ALTER", "DROP")) for s in db.sqls())
+
+
+def test_pg_restore_sends_no_statement_inside_a_transaction_block():
+    db = PkeyDb(index="invalid", alter_failures=2)
+    plan_actions(db).stop("plan")
+    for sql in db.sqls():
+        assert not sql.lstrip().upper().startswith(("BEGIN", "DO"))
+        assert "DO $$" not in sql and ";" not in sql.strip().rstrip(";")
+
+
+def test_pg_restore_retries_the_attach_on_a_lock_timeout():
+    db = PkeyDb(alter_failures=3)
+    plan_actions(db).stop("plan")
+    assert db.has_pkey
+    assert len([s for s in db.sqls() if "ADD CONSTRAINT" in s]) == 4
 
 
 def test_pg_plan_drop_retried_while_lock_unavailable():
@@ -131,14 +229,13 @@ def test_pg_plan_drop_retried_while_lock_unavailable():
 
 
 def test_pg_plan_restore_failure_marks_dirty(tmp_path):
-    f = Factory([("pg_constraint", None)])
-    acts = PgActions("atc-pgdb1", 1, f, Broker(), sleep=lambda s: None)
-    acts.level("plan", 1.0)
+    f = PkeyDb(alter_failures=10_000)
+    acts = plan_actions(f)
     with pytest.raises(RuntimeError, match="not restored after 60"):
         acts.stop("plan")
-    assert sum(1 for s in f.sqls() if "pg_constraint" in s and "SELECT 1" in s) == 60
+    assert sum(1 for s in f.sqls() if "ADD CONSTRAINT" in s) == 60
     log = tmp_path / "inject-pg1.jsonl"
-    f2 = Factory([("pg_constraint", None)])
+    f2 = PkeyDb(alter_failures=10_000)
     acts2 = PgActions("atc-pgdb1", 1, f2, acts.broker, sleep=lambda s: None)
     t = [0.0]
     inj = Injector("pg1", 1, acts2, acts2.broker, log, clock=lambda: t[0],
@@ -282,15 +379,15 @@ def test_pg_stop_ends_a_session_opened_after_the_first_terminate():
 
 
 def test_pg_stop_restores_pkey_even_when_cpus_reset_fails():
-    a, f = actions([("pg_constraint", {"ok": 1})])
+    f = PkeyDb()
+    a = plan_actions(f)
 
     def broker(*words, **kw):
         if words[0] == "cpus_reset":
             raise OSError("broker down")
         return "ok"
     a.broker = broker
-    a.level("plan", 1.0)
     a._cpu = 0.5  # a cpu ramp left the limit lowered
     with pytest.raises(RuntimeError, match="cpus_reset: broker down"):
         a.stop("plan")
-    assert repair_sql() in f.sqls()
+    assert f.has_pkey

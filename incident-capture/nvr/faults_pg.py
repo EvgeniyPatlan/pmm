@@ -9,7 +9,6 @@ import random
 import threading
 import time
 from collections.abc import Callable
-from pathlib import Path
 
 import psycopg
 from psycopg import errors
@@ -20,7 +19,7 @@ from nvr.faults import CPU_MAX_HOLD, CPU_MIN, SPIKE_MAX_THREADS, conn_target
 APP_NAME = "atc-nvr-fault"
 LOAD_SKIP = 24.0                 # 1-min host load above which no PostgreSQL fault starts
 LOCK_TIMEOUT = "1s"
-REPAIR_SQL = Path("/work/lab-pg/repair.sql")
+INDEX_BUILD_TIMEOUT = "600s"
 REPAIR_TRIES = 60
 THREAD_JOIN_S = 60.0
 CPU_START = 1.0                  # the PostgreSQL containers run with --cpus 1
@@ -39,12 +38,6 @@ def app_connect(host: str):
     return psycopg.connect(host=host, port=5432, dbname="app", user="app", password=os.environ["PG_APP_PASS"],
                            sslmode="disable", application_name=APP_NAME, connect_timeout=2, autocommit=True,
                            row_factory=dict_row)
-
-
-def repair_sql(path: Path = REPAIR_SQL) -> str:
-    """repair.sql as a plain statement batch: psql variable replaced, comment lines dropped."""
-    lines = [ln for ln in Path(path).read_text().splitlines() if not ln.lstrip().startswith("--")]
-    return "\n".join(lines).replace(":'lock_timeout'", f"'{LOCK_TIMEOUT}'")
 
 
 class PgActions:
@@ -126,7 +119,6 @@ class PgActions:
             raise RuntimeError("; ".join(problems))
 
     def _restore_pkey(self) -> None:
-        sql = repair_sql()
         last = "primary key still missing"
         for attempt in range(REPAIR_TRIES):
             if attempt:
@@ -134,16 +126,36 @@ class PgActions:
             try:
                 conn = self.app_factory()
                 try:
-                    with conn.cursor() as c:
-                        c.execute(sql)
-                        c.execute("SELECT 1 AS ok FROM pg_constraint WHERE conname = %s", (PKEY,))
-                        if c.fetchone():
-                            return
+                    if self._rebuild_pkey(conn):
+                        return
                 finally:
                     conn.close()
             except Exception as exc:  # noqa: BLE001
                 last = str(exc)[:100]
         raise RuntimeError(f"{PKEY} not restored after {REPAIR_TRIES} tries: {last}")
+
+    @staticmethod
+    def _has_pkey(c) -> bool:
+        c.execute("SELECT 1 AS ok FROM pg_constraint WHERE conname = %s", (PKEY,))
+        return bool(c.fetchone())
+
+    def _rebuild_pkey(self, conn) -> bool:
+        """The index is built without blocking the load (a seq-scanning load would starve a plain ADD PRIMARY KEY),
+        then attached to the table by a metadata-only ALTER. Every step is safe to repeat."""
+        with conn.cursor() as c:
+            if self._has_pkey(c):
+                return True
+            c.execute("SELECT i.indisvalid AS valid FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid "
+                      "WHERE x.relname = %s", (PKEY,))
+            row = c.fetchone()
+            if row and not row["valid"]:
+                c.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{PKEY}")
+            c.execute(f"SET statement_timeout = '{INDEX_BUILD_TIMEOUT}'")
+            c.execute(f"CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS {PKEY} ON public.pgbench_accounts (aid)")
+            c.execute("SET statement_timeout = 0")
+            c.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+            c.execute(f"ALTER TABLE public.pgbench_accounts ADD CONSTRAINT {PKEY} PRIMARY KEY USING INDEX {PKEY}")
+            return self._has_pkey(c)
 
     # lock storm: one transaction locks a growing share of pgbench_branches
     def _level_lock(self, k: float) -> None:
