@@ -159,16 +159,20 @@ Requirements, which [INSTALL.md](INSTALL.md) repeats with the log messages:
   credential change; the DSN is never logged.
 - The sampler session is read-only (`statement_timeout` 200 ms, `lock_timeout` 100 ms, `application_name` `pmm-atc`).
   No new grants: `pg_monitor`, which PMM already requires, is enough.
+- Add the service to PMM with a dedicated monitoring user, as PMM's own setup docs create (for example `pmm`). Sessions
+  and statements of that user are not counted, so an application that connects as the same user is invisible to
+  Incident Capture.
 - `pg_stat_statements` in `shared_preload_libraries`, with the extension created in the database the DSN names, gives
-  statement evidence. Without it everything else works and
-  `query_mean_ms` stays empty.
+  statement evidence. Without it everything else works and `query_mean_ms` stays empty; the agent log warns once
+  with the reason.
 - `compute_query_id` on (or `auto` with `pg_stat_statements`) gives wait events a query id. PostgreSQL 13 has none.
 
 The 11 signals: `active`, `connections`, `lock_waiters`, `idle_in_xact`, `oldest_xact_age_s`, `xact_per_s`,
 `blks_read_per_s`, `tup_returned_per_s`, `temp_files_per_s`, `deadlocks_conflicts_per_s` and `query_mean_ms`. Incident
 types are locks, connections, disk, query plan, replication, memory, long transaction (a session idle in transaction
-with the oldest transaction at least 300 s old, a hard limit) and unknown. Replication lag over 60 s, or a stopped WAL
-receiver on a standby, held for 10 s is also a hard limit. `lock_waiters` is floored at 6: a ratio against a normal below
+with the oldest transaction at least 300 s old, a hard limit) and unknown. Replication lag over 60 s beyond
+`recovery_min_apply_delay`, or a stopped WAL receiver on a standby that has a `primary_conninfo`, held for 10 s is also
+a hard limit; a standby that recovers from the archive only has no receiver to stop. `lock_waiters` is floored at 6: a ratio against a normal below
 6 waiters is measured as if the normal were 6, so 14 or more waiters on a quiet normal fire. Causes include `long_transaction` and
 `temp_files`. PostgreSQL has no latency percentiles, so the p50 and p99 panels are empty for it.
 

@@ -30,8 +30,11 @@ until a PostgreSQL model exists. The rule values are untuned placeholders.
   `Incident capture skips the service: <reason>` once per credential change and never logs the DSN.
 - The sampler uses one read-only session: `statement_timeout` 200 ms, `lock_timeout` 100 ms, `application_name`
   `pmm-atc`. No new grants; the `pg_monitor` role that PMM already requires is enough.
+- Add the service to PMM with a dedicated monitoring user, as PMM's own setup docs create (for example `pmm`). Sessions
+  and statements of that user are not counted, so an application that connects as the same user is invisible to
+  Incident Capture.
 - `pg_stat_statements` in `shared_preload_libraries`, and `CREATE EXTENSION pg_stat_statements` in the database the DSN
-  names, are needed for statement evidence. Without them the rest works and the `query_mean_ms` signal is empty.
+  names, are needed for statement evidence. Without them the rest works, the `query_mean_ms` signal is empty and the agent log warns once with the reason.
 - `compute_query_id = on` (or `auto` with `pg_stat_statements` loaded) gives wait events a query id. PostgreSQL 13 has
   none.
 
