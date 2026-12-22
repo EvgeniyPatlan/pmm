@@ -75,8 +75,9 @@ func Parse(raw string) (Conn, error) {
 	}
 
 	host := u.Hostname()
-	if h := query.Get("host"); h != "" {
-		host = h
+	queryHost := query.Get("host")
+	if queryHost != "" {
+		host = queryHost
 	}
 	socket := strings.HasPrefix(host, "/")
 	if (!socket && !isLoopback(host)) || strings.ContainsFunc(host, isHostBreaker) {

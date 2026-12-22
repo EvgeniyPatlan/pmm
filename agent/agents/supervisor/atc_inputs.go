@@ -89,7 +89,8 @@ func (s *Supervisor) publishATCInputs() {
 				in.MyCnf[id] = cnf
 			}
 		case inventoryv1.AgentType_AGENT_TYPE_POSTGRES_EXPORTER:
-			if dsn, ok := postgresDSN(st.GetEnv()); ok {
+			dsn, ok := postgresDSN(st.GetEnv())
+			if ok {
 				in.PostgresDSN[id] = dsn
 			}
 		}
@@ -124,7 +125,8 @@ func extraVMEnv(env []string) []string {
 
 func postgresDSN(env []string) (string, bool) {
 	for _, e := range env {
-		if dsn, ok := strings.CutPrefix(e, "DATA_SOURCE_NAME="); ok {
+		dsn, ok := strings.CutPrefix(e, "DATA_SOURCE_NAME=")
+		if ok {
 			return dsn, true
 		}
 	}
