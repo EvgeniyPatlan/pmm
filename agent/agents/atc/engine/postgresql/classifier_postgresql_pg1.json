@@ -1,0 +1,46 @@
+{
+ "engine": "postgresql",
+ "version": "pg1-trial",
+ "lab_commit": "trial",
+ "source": "placeholder: train.classifier on pg-trial 20261222T174738Z, fixed cuts, not tuned",
+ "signals": [
+  "active",
+  "connections",
+  "lock_waiters",
+  "idle_in_xact",
+  "oldest_xact_age_s",
+  "xact_per_s",
+  "blks_read_per_s",
+  "tup_returned_per_s",
+  "temp_files_per_s",
+  "deadlocks_conflicts_per_s",
+  "query_mean_ms"
+ ],
+ "w": [
+  1.3915459084818307,
+  -0.23231177702330252,
+  -0.5654651377698233,
+  0.24936991571449438,
+  -0.7659973000368238,
+  0.323648978876448,
+  0.20058558253395778,
+  -0.38083398192038587,
+  -0.0011174069310170617,
+  0.0,
+  0.17255148091556602,
+  -1.3328285717544561,
+  -1.6818273277752132,
+  0.0,
+  0.0
+ ],
+ "b": 0.5872667710669394,
+ "shadow": {
+  "cut": 0.5
+ },
+ "assist": {
+  "cut": 0.5,
+  "scale": 1.0,
+  "hold": 2
+ },
+ "assist_approved": false
+}

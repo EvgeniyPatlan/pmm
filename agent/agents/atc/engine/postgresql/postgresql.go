@@ -17,7 +17,7 @@
 package postgresql
 
 import (
-	"errors"
+	_ "embed"
 	"slices"
 	"time"
 
@@ -38,7 +38,8 @@ const (
 	procRoot = "/proc"
 )
 
-var errNoModel = errors.New("no PostgreSQL model in this release")
+//go:embed classifier_postgresql_pg1.json
+var modelPG1 []byte
 
 type adapter struct{}
 
@@ -81,7 +82,7 @@ func (adapter) Rules() detect.RuleParams {
 }
 
 func (adapter) Model() (detect.Model, error) {
-	return detect.Model{}, errNoModel
+	return detect.LoadModel(modelPG1, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {

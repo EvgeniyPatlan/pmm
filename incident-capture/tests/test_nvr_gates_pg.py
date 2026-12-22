@@ -166,11 +166,11 @@ def test_needs_aux_with_time():
         GatedRulesPolicyPg().decide(calm(), None)
 
 
-def _golden_path():
+def _golden_path(name=GOLDEN):
     for d in GOLDEN_DIRS:
-        if (d / GOLDEN).exists():
-            return d / GOLDEN
-    pytest.skip(f"{GOLDEN} not found (nvr.sh unit mounts it at /work/golden-pg)")
+        if (d / name).exists():
+            return d / name
+    pytest.skip(f"{name} not found (nvr.sh unit mounts it at /work/golden-pg)")
 
 
 def test_golden_pg_gates_reproduces():
@@ -188,3 +188,32 @@ def test_golden_pg_gates_reproduces():
     hards = {r["hard"] for r in want["rows"]}
     assert {HARD_CONNECTIONS, HARD_LONG_TRANSACTION, HARD_DISK} <= hards
     assert any(r["gated_rules"] and r["hard"] == "" for r in want["rows"]), "a ratio or plan firing too"
+
+
+def test_golden_pg1_reproduces():
+    from nvr.golden import export_pg1, read_rows
+    raw = gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes())
+    want = json.loads(raw)
+    src = want["source"]
+    rec = RESULTS / src["set"] / src["run"] / src["recording"]
+    if not rec.exists():
+        pytest.skip(f"PostgreSQL trial recording {rec} not mounted (set NVR_RESULTS to the lab results/nvr)")
+    doc = export_pg1(read_rows(rec, src["seconds"]), want["params"])
+    doc["source"] = src
+    assert json.dumps(doc).encode() == raw, "regenerate with python -m nvr.golden --engine postgresql --classifier"
+    assert any(r["assist"] and not r["assist_rules_only"] for r in want["rows"]), "the classifier decides some rows"
+
+
+def test_golden_pg1_params_are_the_embedded_placeholder_model():
+    model = json.loads(_model_path().read_text())
+    want = json.loads(gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes()))["params"]
+    assert want["classifier"] == {"w": model["w"], "b": model["b"]}
+    assert want["assist"] == {**model["assist"], "confirm": CONFIRM}
+
+
+def _model_path():
+    for d in GOLDEN_DIRS:
+        for p in (d / "classifier_postgresql_pg1.json", d.parent / "classifier_postgresql_pg1.json"):
+            if p.exists():
+                return p
+    pytest.skip("classifier_postgresql_pg1.json not found (nvr.sh unit mounts it at /work/golden-pg)")
