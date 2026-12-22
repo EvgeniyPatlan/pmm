@@ -38,7 +38,23 @@ MYSQL = Engine(
     parse_truth=truth.parse_truth,
 )
 
-_ENGINES: dict[str, Engine] = {MYSQL.name: MYSQL}
+def _pg_gates_pending(params=None):
+    raise NotImplementedError("PostgreSQL gated rules arrive in Task 6")
+
+
+POSTGRESQL = Engine(
+    name="postgresql",
+    signals=features.PG_SIGNALS,
+    value=features._pg_value,
+    aux=features._pg_aux,
+    svc_prefix="pg",
+    harmful=("lock", "conn", "plan", "temp", "cpu"),
+    harmless=("spike",),
+    gates=_pg_gates_pending,
+    parse_truth=truth.parse_pgbench,
+)
+
+_ENGINES: dict[str, Engine] = {MYSQL.name: MYSQL, POSTGRESQL.name: POSTGRESQL}
 
 
 def get(name: str) -> Engine:

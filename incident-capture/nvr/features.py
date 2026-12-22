@@ -44,6 +44,44 @@ def _aux(row: dict, values: list[float | None]) -> Aux:
     return Aux(tuple(values), int(mc) if mc else DEFAULT_MAX_CONNECTIONS, row.get("disk_busy"), row["t"])
 
 
+PG_SIGNALS = ("active", "connections", "lock_waiters", "idle_in_xact", "oldest_xact_age_s", "xact_per_s",
+              "blks_read_per_s", "tup_returned_per_s", "temp_files_per_s", "deadlocks_conflicts_per_s",
+              "query_mean_ms")   # the order of agent/agents/atc/engine/postgresql/signals.go
+PG_GAUGE = {"active", "connections", "lock_waiters", "idle_in_xact", "oldest_xact_age_s"}
+
+
+@dataclass(frozen=True)
+class AuxPg:
+    """What the PostgreSQL gated rules read besides the feature columns, for one second."""
+    values: tuple[float | None, ...]   # raw PG_SIGNALS values; all None for a missing row
+    client_backends: int | None
+    max_connections: int | None
+    reserved: int | None
+    disk_busy: float | None
+    t: float | None = None
+
+
+def _pg_aux(row: dict, values: list[float | None]) -> AuxPg:
+    if not row.get("ok"):
+        return AuxPg(tuple(None for _ in values), None, None, None, None, row.get("t"))
+    g = row.get("g") or {}
+
+    def _int(v):
+        return int(v) if v is not None else None
+    return AuxPg(tuple(values), _int(g.get("client_backends")), _int(row.get("max_connections")),
+                 _int(row.get("reserved")), row.get("disk_busy"), row.get("t"))
+
+
+def _pg_value(row: dict, name: str) -> float | None:
+    if not row.get("ok"):
+        return None
+    if name == "query_mean_ms":
+        return row.get("query_mean_ms")
+    if name in PG_GAUGE:
+        return (row.get("g") or {}).get(name)
+    return (row.get("r") or {}).get(name.removesuffix("_per_s"))
+
+
 def _value(row: dict, name: str) -> float | None:
     if not row.get("ok"):
         return None

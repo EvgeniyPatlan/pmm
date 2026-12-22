@@ -16,6 +16,8 @@ import numpy as np
 
 LINE = re.compile(r"^(\S+?)Z? \[ *(\d+)s \] thds: \d+ tps: ([\d.]+).*?lat \(ms,99%\): ([\d.]+) "
                   r"err/s: ([\d.]+) reconn/s: ([\d.]+)")
+PGB_LINE = re.compile(r"^(\S+?)Z? progress: (\d+)\.\d s, ([\d.]+) tps, lat ([\d.]+|NaN) ms stddev ([\d.]+|NaN)"
+                      r"(?:, (\d+) failed)?(?:,|\s*$)")
 STALL = float("inf")     # a second with load running and no transaction finished: worse than any latency
 RAMP_REPORTS = 30
 WINDOW_S = 600
@@ -72,6 +74,44 @@ def _reading(n: int, m) -> tuple[float | None, float | None]:
     tps = float(m.group(3))
     p99 = STALL if tps == 0 else float(m.group(4))
     return (p99, float(m.group(5)) + float(m.group(6)))
+
+
+def parse_pgbench(path: Path) -> list[tuple[int, float | None, float | None]]:
+    """pgbench -P 1 progress lines (docker --timestamps prefix), same shape and segment rule as parse_truth. The
+    latency is the interval's mean (pgbench reports no p99); `failed` is the count for that interval, so it is the
+    per-second failure rate at -P 1; an older format without it reads 0. A cut line does not match and is skipped."""
+    segments: list[list] = []
+    last_n = None
+    for line in Path(path).read_text(errors="replace").splitlines():
+        m = PGB_LINE.match(line)
+        if not m:
+            continue
+        n = int(m.group(2))
+        if last_n is None or n <= last_n:
+            segments.append([])
+        last_n = n
+        segments[-1].append((n, m))
+    by_t: dict[int, tuple[float | None, float | None]] = {}
+    for seg in segments:
+        base = int(np.floor(min(_epoch_f(m.group(1)) - n for n, m in seg)))
+        prev = 0
+        for n, m in seg:
+            by_t[base + n] = _pg_reading(n, m, max(1, n - prev))
+            prev = n
+    return [(t, *by_t[t]) for t in sorted(by_t)]
+
+
+def _pg_reading(n: int, m, interval_s: int) -> tuple[float | None, float | None]:
+    if n <= RAMP_REPORTS:
+        return (None, None)
+    tps = float(m.group(3))
+    if tps == 0:
+        lat = STALL
+    elif m.group(4) == "NaN":
+        return (None, None)
+    else:
+        lat = float(m.group(4))
+    return (lat, float(m.group(6) or 0) / interval_s)
 
 
 class _Rolling:
