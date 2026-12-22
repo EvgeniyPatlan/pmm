@@ -327,7 +327,7 @@ func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[s
 		}
 		w := wanted[name]
 		l := m.l.WithField("service", name)
-		src, err := w.eng.NewSource(w.cred)
+		src, err := w.eng.NewSource(w.cred, l)
 		if err != nil {
 			m.refuse(l, name, w.cred, err)
 			continue

@@ -334,14 +334,15 @@ func explainPlan(e *explain.Explanation, window []sample.Sample, stmts []stateme
 }
 
 func explainReplication(e *explain.Explanation, window []sample.Sample) {
-	stopped, firstLag, lastLag := false, math.NaN(), math.NaN()
+	stopped, firstLag, lastLag, delay := false, math.NaN(), math.NaN(), 0.0
 	for _, s := range window {
 		r := readings(s).Replication
 		if r == nil || !r.InRecovery {
 			continue
 		}
-		stopped = stopped || !r.Streaming
+		stopped = stopped || (r.ReceiverExpected && !r.Streaming)
 		if r.LagS != nil {
+			delay = r.ApplyDelayS
 			if math.IsNaN(firstLag) {
 				firstLag = *r.LagS
 			}
@@ -354,7 +355,7 @@ func explainReplication(e *explain.Explanation, window []sample.Sample) {
 		e.Confidence = explain.Clear
 	case !math.IsNaN(lastLag):
 		e.Evidence = append(e.Evidence, fmt.Sprintf("replay lag went from %.0f s to %.0f s", firstLag, lastLag))
-		if lastLag > replicaLagS {
+		if lastLag-delay > replicaLagS {
 			e.Confidence = explain.Clear
 		} else if lastLag > firstLag {
 			e.Confidence = explain.Likely

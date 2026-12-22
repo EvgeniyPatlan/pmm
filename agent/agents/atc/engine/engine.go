@@ -18,6 +18,8 @@ package engine
 import (
 	"context"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/explain"
 	"github.com/percona/pmm/agent/agents/atc/sample"
@@ -50,7 +52,7 @@ type Engine interface {
 	Signals() []string
 	Targets(scrapeConfig string) ([]scrape.Target, error)
 	Credential(in supervisor.ATCInputs, agentID string) (string, bool)
-	NewSource(cred string) (Source, error)
+	NewSource(cred string, l *logrus.Entry) (Source, error)
 	NewDetector(p detect.RuleParams) Detector
 	// Rules are the stand-alone rule parameters of the engine.
 	Rules() detect.RuleParams

@@ -213,8 +213,41 @@ func TestLockWaitersFloorStillFiresOnStorm(t *testing.T) {
 // standby is one second on a standby with the given receiver state and replay lag.
 func standby(t float64, streaming bool, lag *float64) sample.Sample {
 	s := pg(t, sampler.Activity{Total: 10, ClientBackends: 10})
-	sampler.Of(s).Replication = &sampler.Replication{InRecovery: true, Streaming: streaming, LagS: lag}
+	sampler.Of(s).Replication = &sampler.Replication{InRecovery: true, Streaming: streaming, ReceiverExpected: true, LagS: lag}
 	return s
+}
+
+func standbyOf(t float64, rep sampler.Replication) sample.Sample {
+	s := pg(t, sampler.Activity{Total: 10, ClientBackends: 10})
+	sampler.Of(s).Replication = &rep
+	return s
+}
+
+func replicationFires(t *testing.T, rep sampler.Replication) bool {
+	t.Helper()
+	r := newRules(defaultRules)
+	var hard string
+	for i := range defaultRules.Confirm {
+		_, hard = r.decide(calm(), none, standbyOf(float64(i), rep))
+	}
+	return hard == HardReplication
+}
+
+func TestReplicationDelayedStandby(t *testing.T) {
+	assert.False(t, replicationFires(t, sampler.Replication{
+		InRecovery: true, Streaming: true, ReceiverExpected: true, LagS: new(340.0), ApplyDelayS: 300,
+	}), "lag 340 s with a 300 s delay")
+	assert.True(t, replicationFires(t, sampler.Replication{
+		InRecovery: true, Streaming: true, ReceiverExpected: true, LagS: new(400.0), ApplyDelayS: 300,
+	}), "lag 400 s with a 300 s delay is 100 s behind the delay")
+	assert.True(t, replicationFires(t, sampler.Replication{
+		InRecovery: true, Streaming: true, ReceiverExpected: true, LagS: new(400.0), ApplyDelayS: 60,
+	}), "lag 400 s with a 60 s delay")
+}
+
+func TestReplicationArchiveOnlyStandby(t *testing.T) {
+	assert.False(t, replicationFires(t, sampler.Replication{InRecovery: true}), "no receiver expected")
+	assert.True(t, replicationFires(t, sampler.Replication{InRecovery: true, ReceiverExpected: true}), "receiver expected")
 }
 
 func TestReplicationHardLimitHoldsConfirm(t *testing.T) {

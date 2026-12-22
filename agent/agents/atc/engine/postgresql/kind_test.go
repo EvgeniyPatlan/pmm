@@ -78,8 +78,14 @@ func TestTypeOf(t *testing.T) {
 	s, r = base(), ones(len(signals))
 	db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(120.0)}
 	assert.Equal(t, scrape.Replication, typeOf(s, r, none))
-	db(s).Replication = &sampler.Replication{InRecovery: true}
+	db(s).Replication = &sampler.Replication{InRecovery: true, ReceiverExpected: true}
 	assert.Equal(t, scrape.Replication, typeOf(s, r, none), "not streaming")
+	db(s).Replication = &sampler.Replication{InRecovery: true}
+	assert.Equal(t, scrape.Unknown, typeOf(s, r, none), "archive-only standby")
+	db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(340.0), ApplyDelayS: 300}
+	assert.Equal(t, scrape.Unknown, typeOf(s, r, none), "delayed standby")
+	db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(400.0), ApplyDelayS: 60}
+	assert.Equal(t, scrape.Replication, typeOf(s, r, none), "behind the delay")
 	db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: true, LagS: new(5.0)}
 	assert.Equal(t, scrape.Unknown, typeOf(s, r, none))
 

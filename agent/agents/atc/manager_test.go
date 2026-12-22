@@ -316,8 +316,8 @@ func (pgEngine) Targets(string) ([]scrape.Target, error) {
 	}}, nil
 }
 
-func (e pgEngine) NewSource(cred string) (engine.Source, error) {
-	real, err := e.Engine.NewSource(cred)
+func (e pgEngine) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
+	real, err := e.Engine.NewSource(cred, l)
 	if err != nil {
 		return nil, err
 	}

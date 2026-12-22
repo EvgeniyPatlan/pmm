@@ -34,11 +34,14 @@ WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND usename <>
        sum(temp_files) AS temp_files, sum(deadlocks + conflicts) AS deadlocks_conflicts
 FROM pg_stat_database`,
 	"settings": `SELECT current_setting('max_connections')::int AS max_connections, ` +
-		`current_setting('superuser_reserved_connections')::int AS reserved, ` +
+		`current_setting('superuser_reserved_connections')::int + ` +
+		`coalesce((SELECT setting::int FROM pg_settings WHERE name = 'reserved_connections'), 0) AS reserved, ` +
 		`current_setting('server_version_num')::int AS server_version_num`,
 	"replication": `SELECT pg_is_in_recovery() AS in_recovery, (SELECT status FROM pg_stat_wal_receiver) AS receiver_status,
        CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
-            ELSE extract(epoch FROM now() - pg_last_xact_replay_timestamp()) END AS lag_s`,
+            ELSE extract(epoch FROM now() - pg_last_xact_replay_timestamp()) END AS lag_s,
+       coalesce((SELECT setting::float8 / 1000 FROM pg_settings WHERE name = 'recovery_min_apply_delay'), 0) AS apply_delay_s,
+       (SELECT setting FROM pg_settings WHERE name = 'primary_conninfo') IS DISTINCT FROM '' AS receiver_expected`,
 }
 
 // statementsQuery reads the top 50 query ids by total time over all other users and databases; the text is normalized.

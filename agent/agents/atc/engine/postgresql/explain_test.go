@@ -215,7 +215,7 @@ func TestExplain(t *testing.T) {
 		{
 			name: "replication stopped", kind: scrape.Replication,
 			edit: func(i int, s *sample.Sample) {
-				db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: i < 18, LagS: new(1.0)}
+				db(s).Replication = &sampler.Replication{InRecovery: true, Streaming: i < 18, ReceiverExpected: true, LagS: new(1.0)}
 			},
 			cause: explain.ReplicationLag, confidence: explain.Clear,
 			evidence: "the standby was not streaming WAL from the primary",
@@ -285,7 +285,7 @@ func TestExplainClearAtOpen(t *testing.T) {
 		edit  func(s *sample.Sample)
 	}{
 		{scrape.Replication, explain.ReplicationLag, func(s *sample.Sample) {
-			db(s).Replication = &sampler.Replication{InRecovery: true, LagS: new(2.0)}
+			db(s).Replication = &sampler.Replication{InRecovery: true, ReceiverExpected: true, LagS: new(2.0)}
 		}},
 		{scrape.Disk, explain.DiskSaturation, func(s *sample.Sample) { s.Host = &sample.Host{DiskBusy: new(0.95)} }},
 		{scrape.LongTransaction, explain.LongTransaction, func(s *sample.Sample) {
@@ -462,4 +462,23 @@ func TestExplainHasNoLiterals(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"Wait.WaitingQueryID", "Wait.BlockingQueryID", "Wait.BlockingState", "Statement.QueryID", "Statement.Text",
 	}, strs)
+}
+
+func TestExplainReplicationDelayedStandby(t *testing.T) {
+	for _, tc := range []struct {
+		delay      float64
+		confidence explain.Confidence
+	}{{0, explain.Clear}, {300, explain.Likely}} {
+		window := make([]sample.Sample, 20)
+		for i := range window {
+			s := pg(float64(i), sampler.Activity{Total: 10, ClientBackends: 10})
+			db(&s).Replication = &sampler.Replication{
+				InRecovery: true, Streaming: true, ReceiverExpected: true, ApplyDelayS: tc.delay, LagS: new(float64(300 + i)),
+			}
+			window[i] = s
+		}
+		e := explain.Explanation{}
+		explainReplication(&e, window)
+		assert.Equal(t, tc.confidence, e.Confidence, "delay %.0f", tc.delay)
+	}
 }

@@ -288,7 +288,7 @@ func (testEngine) Targets(text string) ([]scrape.Target, error) {
 	return out, nil
 }
 
-func (e testEngine) NewSource(cred string) (engine.Source, error) {
+func (e testEngine) NewSource(cred string, _ *logrus.Entry) (engine.Source, error) {
 	e.h.mu.Lock()
 	defer e.h.mu.Unlock()
 	s := newSource(e.h.pattern)

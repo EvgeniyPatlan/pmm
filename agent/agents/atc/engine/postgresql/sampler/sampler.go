@@ -33,6 +33,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
+	"github.com/sirupsen/logrus"
 
 	"github.com/percona/pmm/agent/agents/atc/host"
 	"github.com/percona/pmm/agent/agents/atc/sample"
@@ -70,7 +71,8 @@ type Activity struct {
 	ClientBackends                         int
 }
 
-// Settings are the connection limits and the server_version_num of the server.
+// Settings are the connection limits and the server_version_num of the server;
+// Reserved is superuser_reserved_connections plus, from PostgreSQL 16, reserved_connections.
 type Settings struct {
 	MaxConnections, Reserved int
 	Version                  int
@@ -92,9 +94,11 @@ type Statement struct {
 }
 
 // Replication is the standby state of the server.
+// ApplyDelayS is recovery_min_apply_delay in seconds; ReceiverExpected is true when a primary_conninfo is set or unreadable.
 type Replication struct {
-	InRecovery, Streaming bool
-	LagS                  *float64
+	InRecovery, Streaming, ReceiverExpected bool
+	LagS                                    *float64
+	ApplyDelayS                             float64
 }
 
 // Readings are the PostgreSQL readings of one tick; a field is nil when its group failed, was not due or has no value.
@@ -159,6 +163,8 @@ type Sampler struct {
 	prevCounters  *timed[map[string]float64]
 	prevStmts     map[string]stmtCounters
 	stmtsOff      float64
+	stmtsFailing  bool
+	l             *logrus.Entry
 }
 
 // stmtCounters are the cumulative pg_stat_statements counters of one query id.
@@ -167,9 +173,13 @@ type stmtCounters struct {
 	ms          float64
 }
 
-// New returns a sampler that connects with dial, reads time from clock (seconds) and host signals under procRoot.
-func New(dial Dialer, clock func() float64, procRoot string) *Sampler {
-	s := &Sampler{dial: dial, clock: clock, host: host.NewReader(procRoot), backoff: backoffFirstS, mode: ModeNormal}
+// New returns a sampler that connects with dial, reads time from clock (seconds) and host signals under procRoot, and logs to l.
+// A nil l logs to the standard logger.
+func New(dial Dialer, clock func() float64, procRoot string, l *logrus.Entry) *Sampler {
+	if l == nil {
+		l = logrus.NewEntry(logrus.StandardLogger())
+	}
+	s := &Sampler{dial: dial, clock: clock, host: host.NewReader(procRoot), backoff: backoffFirstS, mode: ModeNormal, l: l}
 	s.resetState()
 	return s
 }
@@ -510,6 +520,7 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 	}
 	rows, err := s.q(ctx, statementsQuery)
 	if err != nil {
+		s.logStatementsFailure(err)
 		pe, ok := errors.AsType[*pq.Error](err)
 		if ok && (pe.Code == "42P01" || pe.Code == "55000") {
 			s.stmtsOff = now + statementsOff.Seconds()
@@ -540,12 +551,22 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 		}
 		stmts = append(stmts, st)
 	}
+	s.stmtsFailing = false
 	s.prevStmts = cur
 	out.db.Statements = stmts
 	if calls > 0 {
 		out.db.MeanMs = new(seconds * 1000 / float64(calls))
 	}
 	return nil
+}
+
+// logStatementsFailure warns once per run of failed pg_stat_statements reads; a successful read re-arms it.
+func (s *Sampler) logStatementsFailure(err error) {
+	if s.stmtsFailing {
+		return
+	}
+	s.stmtsFailing = true
+	s.l.Warnf("Incident capture cannot read pg_stat_statements; statement text and deltas are missing until it can: %s.", err)
 }
 
 func (s *Sampler) readReplication(ctx context.Context, now float64, _ *frame) error {
@@ -563,8 +584,11 @@ func (s *Sampler) readReplication(ctx context.Context, now float64, _ *frame) er
 		return nil
 	}
 	s.replicationAt = now
+	delay, _ := num(r["apply_delay_s"])
+	expected, _ := r["receiver_expected"].(bool)
 	s.replication = &Replication{
-		InRecovery: true, Streaming: text(r["receiver_status"]) == "streaming", LagS: nonNegative(r["lag_s"]),
+		InRecovery: true, Streaming: text(r["receiver_status"]) == "streaming", ReceiverExpected: expected,
+		LagS: nonNegative(r["lag_s"]), ApplyDelayS: max(0, delay),
 	}
 	return nil
 }

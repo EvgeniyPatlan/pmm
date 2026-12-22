@@ -21,6 +21,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/postgresql/dsn"
@@ -62,12 +64,12 @@ func (adapter) Credential(in supervisor.ATCInputs, agentID string) (string, bool
 	return d, ok
 }
 
-func (adapter) NewSource(cred string) (engine.Source, error) {
+func (adapter) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
 	c, err := dsn.Parse(cred)
 	if err != nil {
 		return nil, err
 	}
-	return sampler.New(sampler.PostgresDialer(c), unixNow, procRoot), nil
+	return sampler.New(sampler.PostgresDialer(c), unixNow, procRoot, l), nil
 }
 
 func (adapter) NewDetector(p detect.RuleParams) engine.Detector {

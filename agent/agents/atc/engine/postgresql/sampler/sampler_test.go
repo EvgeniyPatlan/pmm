@@ -23,6 +23,8 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -135,13 +137,15 @@ type env struct {
 	clock *fakeClock
 	db    *fakeDB
 	s     *Sampler
+	hook  *logtest.Hook
 }
 
 func setup(t *testing.T) env {
 	t.Helper()
 	c := &fakeClock{}
 	db := newFakeDB(c)
-	return env{clock: c, db: db, s: New(db.dial, c.now, filepath.Join(t.TempDir(), "no-proc"))}
+	l, hook := logtest.NewNullLogger()
+	return env{clock: c, db: db, hook: hook, s: New(db.dial, c.now, filepath.Join(t.TempDir(), "no-proc"), logrus.NewEntry(l))}
 }
 
 type view struct {
@@ -581,7 +585,10 @@ func TestReplicationLag(t *testing.T) {
 }
 
 func standbyRow(lag string) Row {
-	return Row{"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte(lag)}
+	return Row{
+		"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte(lag),
+		"apply_delay_s": []byte("0"), "receiver_expected": true,
+	}
 }
 
 func TestReplicationCarriedBetweenReads(t *testing.T) {
@@ -590,7 +597,7 @@ func TestReplicationCarriedBetweenReads(t *testing.T) {
 	lag := 75.0
 	for i, s := range e.run(t, 10, 0) {
 		require.NotNil(t, s, "t=%d", i)
-		assert.Equal(t, &Replication{InRecovery: true, Streaming: true, LagS: &lag}, s.Replication, "t=%d", i)
+		assert.Equal(t, &Replication{InRecovery: true, Streaming: true, ReceiverExpected: true, LagS: &lag}, s.Replication, "t=%d", i)
 	}
 	assert.Equal(t, 2, count(e.db.queries, "pg_is_in_recovery"))
 }
@@ -641,4 +648,73 @@ func TestReplicationPrimaryStaysNil(t *testing.T) {
 	for i, s := range e.run(t, 10, 0) {
 		assert.Nil(t, s.Replication, "t=%d", i)
 	}
+}
+
+func TestReplicationReadsDelayAndReceiver(t *testing.T) {
+	e := setup(t)
+	e.db.replication = Row{
+		"in_recovery": true, "receiver_status": nil, "lag_s": []byte("400"),
+		"apply_delay_s": []byte("300"), "receiver_expected": true,
+	}
+	r := e.run(t, 1, 0)[0].Replication
+	require.NotNil(t, r)
+	assert.InDelta(t, 300.0, r.ApplyDelayS, 1e-9)
+	assert.True(t, r.ReceiverExpected)
+
+	e = setup(t)
+	e.db.replication = Row{
+		"in_recovery": true, "receiver_status": nil, "lag_s": nil, "apply_delay_s": nil, "receiver_expected": nil,
+	}
+	r = e.run(t, 1, 0)[0].Replication
+	require.NotNil(t, r)
+	assert.Zero(t, r.ApplyDelayS)
+	assert.False(t, r.ReceiverExpected)
+
+	e = setup(t)
+	e.db.replication = Row{"in_recovery": true, "receiver_status": nil, "lag_s": nil}
+	r = e.run(t, 1, 0)[0].Replication
+	require.NotNil(t, r)
+	assert.Zero(t, r.ApplyDelayS)
+	assert.False(t, r.ReceiverExpected)
+}
+
+func TestReplicationQueryNeverSelectsConninfo(t *testing.T) {
+	q := queries["replication"]
+	assert.Contains(t, q, "receiver_expected")
+	assert.Contains(t, q, "apply_delay_s")
+	assert.NotContains(t, q, "AS primary_conninfo")
+}
+
+func TestSettingsQuerySubtractsReservedConnections(t *testing.T) {
+	assert.Contains(t, queries["settings"], "superuser_reserved_connections")
+	assert.Contains(t, queries["settings"], "reserved_connections")
+	assert.Contains(t, queries["settings"], "coalesce")
+}
+
+func warnings(e env) []string {
+	var out []string
+	for _, en := range e.hook.AllEntries() {
+		if en.Level == logrus.WarnLevel {
+			out = append(out, en.Message)
+		}
+	}
+	return out
+}
+
+func TestStatementsFailureLoggedOnce(t *testing.T) {
+	e := setup(t)
+	e.db.statementsErr = &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
+	e.run(t, 21, 0)
+	require.GreaterOrEqual(t, count(e.db.queries, "pg_stat_statements"), 2)
+	got := warnings(e)
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "pg_stat_statements")
+	assert.Contains(t, got[0], "statement timeout")
+
+	e.db.statementsErr = nil
+	e.run(t, 10, 21)
+	assert.Len(t, warnings(e), 1, "a success logs nothing")
+	e.db.statementsErr = &pq.Error{Code: "42P01", Message: "relation does not exist"}
+	e.run(t, 10, 31)
+	assert.Len(t, warnings(e), 2, "a new failure after a success logs again")
 }

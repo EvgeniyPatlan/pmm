@@ -22,6 +22,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/mycnf"
@@ -64,7 +66,7 @@ func (adapter) Credential(in supervisor.ATCInputs, agentID string) (string, bool
 	return cnf, ok
 }
 
-func (adapter) NewSource(cred string) (engine.Source, error) {
+func (adapter) NewSource(cred string, _ *logrus.Entry) (engine.Source, error) {
 	c, err := mycnf.Parse(cred)
 	if err != nil {
 		return nil, err

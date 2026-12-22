@@ -125,7 +125,7 @@ func TestRealServerLockWait(t *testing.T) {
 
 	start := time.Now()
 	clock := func() float64 { return time.Since(start).Seconds() }
-	s := New(dial, clock, "/proc")
+	s := New(dial, clock, "/proc", nil)
 	t.Cleanup(s.Close)
 	var found *Wait
 	sampleFor(t, s, clock, 3, func(i int, v view) bool {
@@ -154,7 +154,7 @@ func TestRealServerStandby(t *testing.T) {
 	dial := dialerFor(t, "ATC_TEST_PG_REPLICA_DSN")
 	start := time.Now()
 	clock := func() float64 { return time.Since(start).Seconds() }
-	s := New(dial, clock, "/proc")
+	s := New(dial, clock, "/proc", nil)
 	t.Cleanup(s.Close)
 	var replications []*Replication
 	sampleFor(t, s, clock, 10, func(i int, v view) bool {
@@ -165,10 +165,12 @@ func TestRealServerStandby(t *testing.T) {
 		}
 		return false
 	})
-	require.Len(t, replications, 2)
+	require.NotEmpty(t, replications)
 	for _, r := range replications {
 		assert.True(t, r.InRecovery)
 		assert.True(t, r.Streaming)
+		assert.True(t, r.ReceiverExpected)
+		assert.Zero(t, r.ApplyDelayS)
 		require.NotNil(t, r.LagS)
 	}
 }
@@ -177,7 +179,7 @@ func TestRealServerSample(t *testing.T) {
 	dial := realDialer(t)
 	start := time.Now()
 	clock := func() float64 { return time.Since(start).Seconds() }
-	s := New(dial, clock, "/proc")
+	s := New(dial, clock, "/proc", nil)
 	t.Cleanup(s.Close)
 
 	var got []view

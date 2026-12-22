@@ -59,7 +59,7 @@ func TestCredentialReadsPostgresDSN(t *testing.T) {
 }
 
 func TestNewSourceRefusesRemoteHost(t *testing.T) {
-	src, err := New().NewSource("postgres://pmm:s3cret@10.0.0.5:5432/postgres?sslmode=disable")
+	src, err := New().NewSource("postgres://pmm:s3cret@10.0.0.5:5432/postgres?sslmode=disable", nil)
 	assert.Nil(t, src)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a local host")
@@ -67,7 +67,7 @@ func TestNewSourceRefusesRemoteHost(t *testing.T) {
 }
 
 func TestNewSourceAcceptsLocalHost(t *testing.T) {
-	src, err := New().NewSource("postgres://pmm:s3cret@127.0.0.1:5432/postgres?sslmode=disable")
+	src, err := New().NewSource("postgres://pmm:s3cret@127.0.0.1:5432/postgres?sslmode=disable", nil)
 	require.NoError(t, err)
 	require.NotNil(t, src)
 	src.Close()

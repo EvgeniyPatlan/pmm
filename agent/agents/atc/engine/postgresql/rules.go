@@ -43,7 +43,7 @@ const (
 	activeFloor      = 2.0
 	connectionsFloor = 20.0
 	meanFloorMs      = 1.0
-	// Untuned; above the lab load's waves of up to 12 lock waiters, so 14 or more waiters on a quiet normal fire.
+	// Untuned; 14 or more lock waiters on a quiet normal fire.
 	lockWaitersFloor = 6.0
 	// The plan sign: tuples returned per transaction at least planTuplesPerXactX times its normal and at least
 	// planMinTuplesPerXact, with active sessions at least planActiveX times their floored normal, for planHoldS.
@@ -129,7 +129,7 @@ func (r *rules) hard(s sample.Sample, floored []float64) string {
 		return HardConnections
 	case r.longRun >= r.p.Confirm:
 		return HardLongTransaction
-	case r.replRun >= r.p.Confirm:
+	case r.replicationHard() != "":
 		return HardReplication
 	case disk:
 		return HardDisk
@@ -179,10 +179,14 @@ func longTransaction(a *sampler.Activity) bool {
 	return a != nil && a.IdleInXact >= 1 && a.OldestXactAgeS != nil && *a.OldestXactAgeS >= longXactS
 }
 
-// replicationBehind reports a standby whose WAL receiver is not streaming or whose replay lag is over replicaLagS.
+// replicationBehind reports a standby whose expected WAL receiver is not streaming or whose replay lag, less the
+// configured apply delay, is over replicaLagS.
 func replicationBehind(db *sampler.Readings) bool {
 	rep := db.Replication
-	return rep != nil && rep.InRecovery && (!rep.Streaming || (rep.LagS != nil && *rep.LagS > replicaLagS))
+	if rep == nil || !rep.InRecovery {
+		return false
+	}
+	return (rep.ReceiverExpected && !rep.Streaming) || (rep.LagS != nil && *rep.LagS-rep.ApplyDelayS > replicaLagS)
 }
 
 func dbAboveNormal(floored []float64) bool {
