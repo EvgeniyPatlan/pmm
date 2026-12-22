@@ -262,16 +262,19 @@ class LateConn:
 
 
 def test_pg_stop_ends_a_session_opened_after_the_first_terminate():
-    sh = {"terminates": 0, "lock": threading.Lock(), "first": threading.Event(), "workers": 0}
+    sh = {"terminates": 0, "lock": threading.Lock(), "first": threading.Event(), "entered": threading.Event(), "workers": 0}
 
     def factory():
         if threading.current_thread() is not threading.main_thread() and sh["workers"] == 0:
             sh["workers"] = 1
+            sh["entered"].set()
             sh["first"].wait(5)  # connects only after the first terminate ran
         return LateConn(sh)
     a = PgActions("atc-pgdb1", 1, factory, Broker(), sleep=lambda s: None)
     a._target = 1
     a.level("conn", 1.0)
+    # the worker must be between its stop check and its connect when stop() starts, or it never connects at all
+    assert sh["entered"].wait(5)
     t0 = time.monotonic()
     a.stop("conn")
     assert time.monotonic() - t0 < 10
