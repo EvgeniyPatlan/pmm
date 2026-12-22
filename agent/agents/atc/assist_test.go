@@ -36,6 +36,7 @@ const assistCut = 0.7
 // modelEngine is the MySQL engine with the model and the model error the test gives it; it records the detector parameters it is asked for.
 type modelEngine struct {
 	engine.Engine
+
 	model detect.Model
 	err   error
 	built *[]detect.RuleParams
@@ -51,6 +52,7 @@ func (e modelEngine) NewDetector(p detect.RuleParams) engine.Detector {
 // hardStub decides what *fire says and reports the hard limit *hard.
 type hardStub struct {
 	engine.Detector
+
 	fire *bool
 	hard *string
 }
@@ -64,6 +66,7 @@ func logit(p float64) float64 { return math.Log(p / (1 - p)) }
 // assistRig is a service whose rules, assist rules and model score the test sets by hand.
 type assistRig struct {
 	*stepper
+
 	assist, rules *bool
 	hard          *string
 	built         *[]detect.RuleParams
@@ -133,7 +136,7 @@ func TestAssistModelStartsCapture(t *testing.T) {
 }
 
 func sortedValues(m map[string]string) []string {
-	var out []string
+	out := make([]string, 0, len(m))
 	for _, v := range m {
 		out = append(out, v)
 	}
@@ -169,7 +172,7 @@ func TestAssistIgnoresModelInWarmup(t *testing.T) {
 	r.s.assist = hardStub{Detector: r.s.assist, fire: r.assist, hard: r.hard}
 	r.score(0.95)
 	*r.assist = true
-	for sec := 0; sec < 600; sec++ {
+	for sec := range 600 {
 		r.at(t, sec)
 		require.Nil(t, r.s.capture, "second %d", sec)
 		assert.False(t, r.s.view.Actions["assist"], "the exported action follows the driver at second %d", sec)
@@ -187,7 +190,7 @@ func TestAssistIgnoresModelInWarmup(t *testing.T) {
 func TestAssistExportsAssistThresholds(t *testing.T) {
 	for mode, assisting := range map[string]bool{config.ATCModeAssist: true, config.ATCModeShadow: false} {
 		t.Run(mode, func(t *testing.T) {
-			r := newAssistRig(t, mode, true, func(t float64) sample.Sample { return calm(t) })
+			r := newAssistRig(t, mode, true, calm)
 			rules, assist := r.s.det.Thresholds(), r.s.assist.Thresholds()
 			require.NotEqual(t, rules, assist)
 			r.at(t, 0)
@@ -201,7 +204,7 @@ func TestAssistExportsAssistThresholds(t *testing.T) {
 }
 
 func TestAssistKeepsStandaloneRulesAction(t *testing.T) {
-	r := newAssistRig(t, config.ATCModeAssist, true, func(t float64) sample.Sample { return calm(t) })
+	r := newAssistRig(t, config.ATCModeAssist, true, calm)
 	*r.rules = true
 	r.at(t, 0)
 	assert.True(t, r.s.view.Actions["rules"])
@@ -210,7 +213,7 @@ func TestAssistKeepsStandaloneRulesAction(t *testing.T) {
 }
 
 func TestAssistExportsRisk(t *testing.T) {
-	r := newAssistRig(t, config.ATCModeAssist, true, func(t float64) sample.Sample { return calm(t) })
+	r := newAssistRig(t, config.ATCModeAssist, true, calm)
 	r.score(0.4)
 	r.at(t, 0)
 	assert.InDelta(t, 0.4, r.s.view.Risk, 1e-9)
@@ -238,17 +241,17 @@ func TestAssistUnapprovedRunsShadow(t *testing.T) {
 }
 
 func TestAssistBuildsDetectorsFromTheModel(t *testing.T) {
-	r := newAssistRig(t, config.ATCModeAssist, true, func(t float64) sample.Sample { return calm(t) })
+	r := newAssistRig(t, config.ATCModeAssist, true, calm)
 	rules := r.s.eng.Rules()
 	want := detect.RuleParams{Scale: r.s.model.Assist.Scale, Hold: r.s.model.Assist.Hold, Confirm: rules.Confirm}
-	require.NotEqual(t, float64(want.Hold), want.Scale)
+	require.NotEqual(t, want.Scale, float64(want.Hold))
 	assert.Equal(t, []detect.RuleParams{rules, want}, *r.built)
 }
 
 func TestShadowWithInvalidModelHasNoAssist(t *testing.T) {
 	h := newHarness(t, config.ATCModeShadow)
 	h.d.engines[0] = testEngine{Engine: badModelEngine{mysql.New()}, h: h}
-	st := newStepperOn(t, h, func(t float64) sample.Sample { return calm(t) })
+	st := newStepperOn(t, h, calm)
 	assert.Nil(t, st.s.assist)
 	st.at(t, 0)
 	assert.NotContains(t, st.s.view.Actions, "assist")

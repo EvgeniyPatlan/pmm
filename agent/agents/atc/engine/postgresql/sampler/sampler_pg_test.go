@@ -182,7 +182,7 @@ func TestRealServerSample(t *testing.T) {
 	s := New(dial, clock, "/proc", nil)
 	t.Cleanup(s.Close)
 
-	var got []view
+	got := make([]view, 0, 3)
 	for i := range 3 {
 		for clock() < float64(i) {
 			time.Sleep(10 * time.Millisecond)

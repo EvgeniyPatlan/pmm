@@ -51,10 +51,13 @@ FROM pg_stat_statements
 WHERE userid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
 GROUP BY queryid ORDER BY total_exec_time DESC LIMIT 50`
 
+// queryIDVersion is the first major version whose pg_stat_activity has query_id.
+const queryIDVersion = 14
+
 // locksQuery returns the lock waits query for a server of the given major version; query_id is selected from 14.
 func locksQuery(version int) string {
 	ids := ""
-	if version >= 14 {
+	if version >= queryIDVersion {
 		ids = " w.query_id AS waiting_query_id, b.query_id AS blocking_query_id,"
 	}
 	return strings.Join([]string{

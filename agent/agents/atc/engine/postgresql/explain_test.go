@@ -15,8 +15,8 @@
 package postgresql
 
 import (
-	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,7 +31,7 @@ import (
 
 const (
 	updateText = "UPDATE accounts SET balance = balance - $1 WHERE id = $2"
-	selectText = "SELECT * FROM orders WHERE customer = $1"
+	selectText = "SELECT id FROM orders WHERE customer = $1"
 )
 
 // pgWindow is n seconds of a quiet server, each edited by edit.
@@ -390,7 +390,7 @@ func TestExplainTopStatementsRankBySummedSeconds(t *testing.T) {
 			return
 		}
 		for d := range 30 {
-			db(s).Statements = append(db(s).Statements, stmt(fmt.Sprint(1000+d), "SELECT $1", float64(d), 1))
+			db(s).Statements = append(db(s).Statements, stmt(strconv.Itoa(1000+d), "SELECT $1", float64(d), 1))
 		}
 		db(s).Statements = append(db(s).Statements, sampler.Statement{QueryID: "9", Text: "SELECT $2"})
 	}), explain.Baseline{})
@@ -443,8 +443,7 @@ func TestExplainHasNoLiterals(t *testing.T) {
 			return
 		}
 		seen[typ] = true
-		for i := range typ.NumField() {
-			f := typ.Field(i)
+		for f := range typ.Fields() {
 			name := typ.Name() + "." + f.Name
 			if f.Type.Kind() == reflect.String {
 				strs = append(strs, name)

@@ -47,7 +47,7 @@ type Detector interface {
 }
 
 // Engine is one database engine's adapter: its signals, targets, sources, decisions, model and explanations.
-type Engine interface {
+type Engine interface { //nolint:interfacebloat // one adapter seam per engine; splitting it would reshape every caller
 	Name() string
 	Signals() []string
 	Targets(scrapeConfig string) ([]scrape.Target, error)

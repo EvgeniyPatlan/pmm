@@ -43,9 +43,9 @@ const (
 	// and at most maxEndedEvidence in all, so a busy service cannot empty the tables of the others.
 	maxEndedEvidencePerService = 4
 	maxEndedEvidence           = 16
-	// maxServices is how many services the guard admits per host.
+	// How many services the guard admits per host.
 	maxServices = 8
-	// maxSignals is the most signals an engine may export per service.
+	// The most signals an engine may export per service.
 	maxSignals = 11
 	// maxEvidenceSeries is the worst case of atc_incident_query_seconds plus atc_incident_signal_value series:
 	// (8 open + 16 ended incidents) x (11 signals + disk write latency + 10 statements) = 528.

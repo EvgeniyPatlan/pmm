@@ -36,7 +36,7 @@ func TestFloorsKeepLabIncidents(t *testing.T) {
 		gated[k], _ = d.Decide(x, row.Values, sample.Sample{})
 	}
 	episodes := 0
-	for k := 0; k < len(g.Rows); k++ {
+	for k := range len(g.Rows) {
 		if !g.Rows[k].Rules || (k > 0 && g.Rows[k-1].Rules) {
 			continue
 		}

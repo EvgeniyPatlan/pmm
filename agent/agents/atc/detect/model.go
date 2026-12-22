@@ -16,6 +16,7 @@ package detect
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 )
@@ -63,11 +64,11 @@ func LoadModel(data []byte, engine string, signals []string) (Model, error) {
 	case f.Engine != engine:
 		return Model{}, fmt.Errorf("model engine is '%s', want '%s'", f.Engine, engine)
 	case f.Version == "":
-		return Model{}, fmt.Errorf("model version is empty")
+		return Model{}, errors.New("model version is empty")
 	case !slices.Equal(f.Signals, signals):
 		return Model{}, fmt.Errorf("model signals %v differ from the engine's %v", f.Signals, signals)
-	case len(f.W) != len(signals)+4:
-		return Model{}, fmt.Errorf("model has %d weights, want %d for %d signals", len(f.W), len(signals)+4, len(signals))
+	case len(f.W) != len(signals)+extraColumns:
+		return Model{}, fmt.Errorf("model has %d weights, want %d for %d signals", len(f.W), len(signals)+extraColumns, len(signals))
 	case f.Shadow.Cut <= 0 || f.Shadow.Cut >= 1:
 		return Model{}, fmt.Errorf("model shadow.cut %v is not in (0, 1)", f.Shadow.Cut)
 	case f.Assist.Cut <= 0 || f.Assist.Cut >= 1:

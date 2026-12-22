@@ -150,6 +150,7 @@ func TestShadowModeNeverBurstsFromClassifier(t *testing.T) {
 // stubDetector decides what *fire says, whatever the row.
 type stubDetector struct {
 	engine.Detector
+
 	fire *bool
 }
 
@@ -158,7 +159,7 @@ func (d stubDetector) Decide([]float64, []*float64, sample.Sample) (bool, string
 }
 
 func TestShadowExportsAssistAction(t *testing.T) {
-	st := newStepper(t, config.ATCModeShadow, func(t float64) sample.Sample { return calm(t) })
+	st := newStepper(t, config.ATCModeShadow, calm)
 	require.NotNil(t, st.s.assist, "shadow with a valid model holds an assist detector")
 	rules, assist := false, false
 	st.s.det = stubDetector{Detector: st.s.det, fire: &rules}
@@ -186,7 +187,7 @@ func TestShadowExportsAssistAction(t *testing.T) {
 }
 
 func TestShadowWithoutModelHasNoAssist(t *testing.T) {
-	st := newStepper(t, config.ATCModeRules, func(t float64) sample.Sample { return calm(t) })
+	st := newStepper(t, config.ATCModeRules, calm)
 	assert.Nil(t, st.s.assist)
 	st.at(t, 0)
 	assert.NotContains(t, st.s.view.Actions, "assist")
@@ -289,6 +290,7 @@ func TestIncidentEvidenceReachesMetrics(t *testing.T) {
 // shortEngine is an engine whose signal list disagrees with its detector.
 type shortEngine struct {
 	engine.Engine
+
 	signals []string
 }
 
@@ -345,8 +347,9 @@ func (kindsEngine) Burst(kind scrape.Kind) ([]string, int, bool) {
 		return []string{"a", "b"}, 2, true
 	case scrape.Locks:
 		return []string{"c", "a"}, 2, true
+	default:
+		return nil, 0, false
 	}
-	return nil, 0, false
 }
 
 func TestAllowedCollectorsFollowEngineKinds(t *testing.T) {

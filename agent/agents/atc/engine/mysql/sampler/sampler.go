@@ -120,12 +120,12 @@ type Status struct {
 
 // Size estimates the bytes the readings take in memory.
 func (st *Status) Size() int {
-	n := 48*(len(st.Status)+len(st.Rates)) + 32*len(st.LockPairs)
+	n := entryBytes*(len(st.Status)+len(st.Rates)) + lockPairBytes*len(st.LockPairs)
 	for _, x := range st.Sessions {
 		n += 96 + len(x.User) + len(x.Host) + len(x.Command) + len(x.State) + len(x.Digest) + len(x.DigestText)
 	}
 	for _, b := range st.Blockers {
-		n += 48 + len(b.Digest) + len(b.DigestText)
+		n += entryBytes + len(b.Digest) + len(b.DigestText)
 	}
 	for _, d := range st.Digests {
 		n += 64 + len(d.Schema) + len(d.Digest) + len(d.Text)
@@ -142,6 +142,7 @@ func Of(s sample.Sample) *Status {
 // frame is a sample being filled in together with its MySQL readings.
 type frame struct {
 	sample.Sample
+
 	db Status
 }
 
@@ -398,7 +399,7 @@ type step struct {
 
 func (s *Sampler) measure(ctx context.Context, now float64) sample.Sample {
 	t0 := s.clock()
-	out := &frame{Sample: sample.Sample{Time: now, MaxConnections: s.maxConns}}
+	out := &frame{Time: now, MaxConnections: s.maxConns}
 	steps := []step{
 		{"global_status", normalS, s.readStatus},
 		{"sessions", normalS, s.readSessions},
@@ -620,7 +621,7 @@ func (s *Sampler) readHistogram(ctx context.Context, now float64, out *frame) er
 	if base == nil {
 		return nil
 	}
-	out.db.P50, out.db.P99 = histogramQuantile(0.5, base, snap), histogramQuantile(0.99, base, snap)
+	out.db.P50, out.db.P99 = histogramQuantile(medianQuantile, base, snap), histogramQuantile(p99Quantile, base, snap)
 	return nil
 }
 
@@ -785,3 +786,11 @@ func histogramQuantile(q float64, before, after map[int64]int64) *float64 {
 	}
 	return nil
 }
+
+// Estimated bytes of a status entry or blocker and of a lock pair, and the quantiles of the P50 and P99 readings.
+const (
+	entryBytes     = 48
+	medianQuantile = 0.5
+	p99Quantile    = 0.99
+	lockPairBytes  = 32
+)

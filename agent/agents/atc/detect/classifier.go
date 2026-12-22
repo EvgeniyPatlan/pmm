@@ -26,7 +26,7 @@ type Classifier struct {
 
 // Score is the classifier's probability that a capture should start.
 func (c Classifier) Score(x []float64) float64 {
-	n := len(c.W) - 4
+	n := len(c.W) - extraColumns
 	z := c.B
 	for i, v := range x {
 		if i < n {

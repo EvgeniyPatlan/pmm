@@ -122,7 +122,7 @@ func gatesSample(k int, row gatesRow) sample.Sample {
 func TestGoldenGates(t *testing.T) {
 	g := loadGatesGolden(t)
 	require.Equal(t, signals, g.Signals)
-	require.Equal(t, round3Rules, detect.RuleParams{Scale: g.Params.Rules.Scale, Hold: g.Params.Rules.Hold, Confirm: g.Params.Rules.Confirm})
+	require.Equal(t, detect.RuleParams{Scale: g.Params.Rules.Scale, Hold: g.Params.Rules.Hold, Confirm: g.Params.Rules.Confirm}, round3Rules)
 	require.Equal(t, round3Rules.Confirm, g.Params.Assist.Confirm)
 	assistParams := detect.RuleParams{Scale: g.Params.Assist.Scale, Hold: g.Params.Assist.Hold, Confirm: g.Params.Assist.Confirm}
 	require.NotEqual(t, round3Rules, assistParams)

@@ -27,7 +27,7 @@ import (
 
 func TestTypeOf(t *testing.T) {
 	base := func() sample.Sample { return pg(0, sampler.Activity{Active: 2, Total: 20, ClientBackends: 22}) }
-	db := func(s sample.Sample) *sampler.Readings { return sampler.Of(s) }
+	db := sampler.Of
 	none := detect.DiskWrite{}
 
 	s, r := base(), ones(len(signals))

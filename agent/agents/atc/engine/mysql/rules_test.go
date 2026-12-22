@@ -33,7 +33,7 @@ var none = make([]*float64, len(signals))
 
 func calm() []float64 {
 	x := make([]float64, len(signals)+4)
-	for i := range len(signals) {
+	for i := range signals {
 		x[i] = 1
 	}
 	return x
@@ -61,7 +61,7 @@ func TestHardLimitDuringWarmup(t *testing.T) {
 
 	r = newRules(round3Rules)
 	for i := range 12 {
-		fire, hard = r.decide(x, none, diskSecond(float64(i), 2, busy))
+		_, hard = r.decide(x, none, diskSecond(float64(i), 2, busy))
 	}
 	assert.Empty(t, hard, "running threads are not rising")
 }

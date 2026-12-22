@@ -65,15 +65,23 @@ var floors = map[string]float64{
 var diskSigns = []string{"active", "query_mean_ms", "lock_waiters"}
 
 var ruleSigns = []detect.Sign{
-	{Index: signalIndex("active"), Limit: 4},
-	{Index: signalIndex("lock_waiters"), Limit: 2},
-	{Index: signalIndex("query_mean_ms"), Limit: 4},
-	{Index: signalIndex("connections"), Limit: 2},
-	{Index: signalIndex("temp_files_per_s"), Limit: 4},
+	{Index: signalIndex("active"), Limit: signLimitHigh},
+	{Index: signalIndex("lock_waiters"), Limit: signLimitLow},
+	{Index: signalIndex("query_mean_ms"), Limit: signLimitHigh},
+	{Index: signalIndex("connections"), Limit: signLimitLow},
+	{Index: signalIndex("temp_files_per_s"), Limit: signLimitHigh},
 }
 
+// Sign limits, and the rounds a rule holds before it fires.
+const (
+	signLimitHigh = 4
+	signLimitLow  = 2
+	roundHold     = 2
+	roundConfirm  = 10
+)
+
 // defaultRules are the untuned rule values.
-var defaultRules = detect.RuleParams{Scale: 1.0, Hold: 2, Confirm: 10}
+var defaultRules = detect.RuleParams{Scale: 1.0, Hold: roundHold, Confirm: roundConfirm}
 
 // rules is the PostgreSQL rules trigger for one service.
 type rules struct {

@@ -126,10 +126,10 @@ func TestUnsafeCollectorsRejected(t *testing.T) {
 		{"info_schema.processlist"},
 		{"global_status", "custom_query.hr"},
 	} {
-		assert.Error(t, check(bad, 2, allowedCollectors), "%v", bad)
+		require.Error(t, check(bad, 2, allowedCollectors), "%v", bad)
 	}
-	assert.Error(t, check(lockCollectors, 2, nil), "an engine with no allowed collectors")
-	assert.NoError(t, check(lockCollectors, 2, allowedCollectors))
+	require.Error(t, check(lockCollectors, 2, nil), "an engine with no allowed collectors")
+	require.NoError(t, check(lockCollectors, 2, allowedCollectors))
 }
 
 func TestIntervalBelowTwoSecondsRejected(t *testing.T) {

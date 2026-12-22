@@ -19,6 +19,7 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -68,10 +69,8 @@ func Parse(raw string) (Conn, error) {
 		return Conn{}, err
 	}
 
-	for _, key := range []string{"hostaddr", "service"} {
-		if query.Has(key) {
-			return Conn{}, errUnsupported
-		}
+	if slices.ContainsFunc([]string{"hostaddr", "service"}, query.Has) {
+		return Conn{}, errUnsupported
 	}
 
 	host := u.Hostname()
@@ -164,10 +163,8 @@ func (c Conn) ConnString() string {
 }
 
 func checkNoTLS(query url.Values) error {
-	for _, key := range []string{"sslrootcert", "sslcert", "sslkey", "sslpassword"} {
-		if query.Has(key) {
-			return errTLS
-		}
+	if slices.ContainsFunc([]string{"sslrootcert", "sslcert", "sslkey", "sslpassword"}, query.Has) {
+		return errTLS
 	}
 	if query.Get("sslmode") != "disable" {
 		return errTLS

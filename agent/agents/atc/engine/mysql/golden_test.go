@@ -130,5 +130,5 @@ func TestGoldenClassifier(t *testing.T) {
 	for k, o := range replayGolden(t, g) {
 		require.InDelta(t, g.Rows[k].ClassifierScore, o.score, 1e-9, "row %d", k)
 	}
-	assert.Equal(t, 0.635, round3Model(t).Classifier.Cut)
+	assert.InDelta(t, 0.635, round3Model(t).Classifier.Cut, 1e-9)
 }

@@ -43,7 +43,7 @@ var errNoModel = errors.New("no PostgreSQL model in this release")
 type adapter struct{}
 
 // New returns the PostgreSQL engine.
-func New() engine.Engine {
+func New() engine.Engine { //nolint:ireturn // the engine registry holds Engine values
 	return adapter{}
 }
 
@@ -64,7 +64,7 @@ func (adapter) Credential(in supervisor.ATCInputs, agentID string) (string, bool
 	return d, ok
 }
 
-func (adapter) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
+func (adapter) NewSource(cred string, l *logrus.Entry) (engine.Source, error) { //nolint:ireturn // Source is the engine seam
 	c, err := dsn.Parse(cred)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (adapter) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
 	return sampler.New(sampler.PostgresDialer(c), unixNow, procRoot, l), nil
 }
 
-func (adapter) NewDetector(p detect.RuleParams) engine.Detector {
+func (adapter) NewDetector(p detect.RuleParams) engine.Detector { //nolint:ireturn // Detector is the engine seam
 	return &detector{p: p, rules: newRules(p)}
 }
 
@@ -101,7 +101,7 @@ func (adapter) Kinds() []scrape.Kind {
 }
 
 func unixNow() float64 {
-	return float64(time.Now().UnixNano()) / 1e9
+	return float64(time.Now().UnixNano()) / nanosPerSecond
 }
 
 // detector is the PostgreSQL decision state of one service.
@@ -149,3 +149,6 @@ func (d *detector) DigestSeconds(s sample.Sample) map[string]float64 {
 	}
 	return out
 }
+
+// nanosPerSecond is the nanoseconds in a second.
+const nanosPerSecond = 1e9

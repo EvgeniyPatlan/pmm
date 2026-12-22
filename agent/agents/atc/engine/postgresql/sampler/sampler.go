@@ -114,9 +114,9 @@ type Readings struct {
 
 // Size estimates the bytes the readings take in memory.
 func (r *Readings) Size() int {
-	n := 160 + 48*len(r.Rates) + 96*len(r.Waits)
+	n := baseBytes + 48*len(r.Rates) + waitBytes*len(r.Waits)
 	for _, st := range r.Statements {
-		n += 112 + len(st.QueryID) + len(st.Text)
+		n += statementBytes + len(st.QueryID) + len(st.Text)
 	}
 	return n
 }
@@ -130,6 +130,7 @@ func Of(s sample.Sample) *Readings {
 // frame is a sample being filled in together with its PostgreSQL readings.
 type frame struct {
 	sample.Sample
+
 	db Readings
 }
 
@@ -279,7 +280,7 @@ func (s *Sampler) ensureConnection(ctx context.Context) bool {
 	conn, err := s.dial(ctx)
 	if err != nil {
 		s.nextConnect = now + s.backoff
-		s.backoff = min(s.backoff*2, backoffMaxS)
+		s.backoff = min(s.backoff*backoffFactor, backoffMaxS)
 		return false
 	}
 	s.conn = conn
@@ -497,14 +498,14 @@ func (s *Sampler) readLocks(ctx context.Context, _ float64, out *frame) error {
 	if out.db.Activity == nil || out.db.Activity.LockWaiters == 0 || s.settings == nil {
 		return nil
 	}
-	rows, err := s.q(ctx, locksQuery(s.settings.Version/10000))
+	rows, err := s.q(ctx, locksQuery(s.settings.Version/majorVersionDiv))
 	if err != nil {
 		return err
 	}
 	waits := make([]Wait, 0, len(rows))
 	for _, r := range rows {
 		waits = append(waits, Wait{
-			WaitingPID: int32(integer(r["waiting_pid"])), BlockingPID: int32(integer(r["blocking_pid"])),
+			WaitingPID: pid(r["waiting_pid"]), BlockingPID: pid(r["blocking_pid"]),
 			WaitingQueryID: id(r["waiting_query_id"]), BlockingQueryID: id(r["blocking_query_id"]),
 			BlockingState: text(r["blocking_state"]),
 			WaitS:         nonNegative(r["wait_s"]), BlockingXactAgeS: nonNegative(r["blocking_xact_age_s"]),
@@ -544,7 +545,7 @@ func (s *Sampler) readStatements(ctx context.Context, now float64, out *frame) e
 		p, ok := s.prevStmts[qid]
 		if ok && c.calls >= p.calls && c.ms >= p.ms && c.rows >= p.rows {
 			st.CallsDelta = new(c.calls - p.calls)
-			st.SecondsDelta = new((c.ms - p.ms) / 1000)
+			st.SecondsDelta = new((c.ms - p.ms) / msPerS)
 			st.RowsDelta = new(c.rows - p.rows)
 			calls += *st.CallsDelta
 			seconds += *st.SecondsDelta
@@ -662,6 +663,11 @@ func nonNegative(v any) *float64 {
 	return new(max(0, f))
 }
 
+func pid(v any) int32 {
+	f, _ := num(v)
+	return int32(f)
+}
+
 func integer(v any) int {
 	f, _ := num(v)
 	return int(f)
@@ -673,3 +679,14 @@ func rate(prev, cur, dt float64) *float64 {
 	}
 	return new((cur - prev) / dt)
 }
+
+// Estimated bytes of the fixed part of the readings and of one statement, the backoff growth factor, the divisor from
+// server_version_num to the major version, and the milliseconds in a second.
+const (
+	baseBytes       = 160
+	statementBytes  = 112
+	backoffFactor   = 2
+	majorVersionDiv = 10000
+	msPerS          = 1000
+	waitBytes       = 96
+)

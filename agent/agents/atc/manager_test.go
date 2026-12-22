@@ -306,6 +306,7 @@ func TestOnlyEngineFailingReconcilesNothing(t *testing.T) {
 // pgEngine is the PostgreSQL engine with one fixed target, pg1, whose accepted credentials get fake sources.
 type pgEngine struct {
 	engine.Engine
+
 	h *harness
 }
 
@@ -317,11 +318,11 @@ func (pgEngine) Targets(string) ([]scrape.Target, error) {
 }
 
 func (e pgEngine) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
-	real, err := e.Engine.NewSource(cred, l)
+	inner, err := e.Engine.NewSource(cred, l)
 	if err != nil {
 		return nil, err
 	}
-	real.Close()
+	inner.Close()
 	e.h.mu.Lock()
 	defer e.h.mu.Unlock()
 	s := newSource(func(t float64) sample.Sample { return sample.Sample{Time: t} })
@@ -424,8 +425,9 @@ func TestPostgresRunsRulesWithoutModel(t *testing.T) {
 // modeServices are the sorted service names with an atc_mode series.
 func modeServices(t *testing.T, m *manager) []string {
 	t.Helper()
-	var out []string
-	for _, x := range gathered(t, m.metrics, "atc_mode") {
+	xs := gathered(t, m.metrics, "atc_mode")
+	out := make([]string, 0, len(xs))
+	for _, x := range xs {
 		out = append(out, label(x, "service_name"))
 	}
 	slices.Sort(out)
@@ -433,8 +435,9 @@ func modeServices(t *testing.T, m *manager) []string {
 }
 
 func TestDefaultEngines(t *testing.T) {
-	var got []string
-	for _, e := range defaultDeps().engines {
+	engines := defaultDeps().engines
+	got := make([]string, 0, len(engines))
+	for _, e := range engines {
 		got = append(got, e.Name())
 	}
 	assert.Equal(t, []string{"mysql", "postgresql"}, got)

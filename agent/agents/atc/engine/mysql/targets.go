@@ -29,10 +29,17 @@ var collectors = map[scrape.Kind][]string{
 	scrape.Unknown:     {"global_status", "info_schema.processlist", "engine_innodb_status"},
 }
 
+// Burst scrape intervals in seconds: fast for incidents that move quickly, slow for plan and memory reads.
+const (
+	fastIntervalS   = 2
+	mediumIntervalS = 5
+	slowIntervalS   = 10
+)
+
 // intervalS is the burst scrape interval per incident type, in seconds.
 var intervalS = map[scrape.Kind]int{
-	scrape.Locks: 2, scrape.Connections: 2, scrape.Disk: 2, scrape.QueryPlan: 10, scrape.Replication: 2,
-	scrape.Memory: 10, scrape.Unknown: 5,
+	scrape.Locks: fastIntervalS, scrape.Connections: fastIntervalS, scrape.Disk: fastIntervalS, scrape.QueryPlan: slowIntervalS,
+	scrape.Replication: fastIntervalS, scrape.Memory: slowIntervalS, scrape.Unknown: mediumIntervalS,
 }
 
 // targets returns one Target per mysqld_exporter Agent in PMM's scrape config.

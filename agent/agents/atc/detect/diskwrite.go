@@ -25,7 +25,7 @@ const (
 	diskWriteSlowX       = 4.0
 	diskWriteSlowMs      = 2.0
 	diskWriteNormalMinMs = 0.1
-	// diskFreshS is how long a host reading stays current.
+	// How long a host reading stays current.
 	diskFreshS = 10.0
 )
 

@@ -131,8 +131,9 @@ func TestHardLimitLongTransaction(t *testing.T) {
 	}
 }
 
-// diskSecond is one second with the given active sessions and disk busy.
-func diskSecond(t, active, busy float64) sample.Sample {
+// diskSecond is one second with the given active sessions and a disk busy of 0.95.
+func diskSecond(t, active float64) sample.Sample {
+	busy := 0.95
 	s := pg(t, sampler.Activity{Active: int(active), Total: 10, ClientBackends: 10})
 	s.Host = &sample.Host{DiskBusy: &busy}
 	return s
@@ -144,21 +145,21 @@ func TestHardDisk(t *testing.T) {
 	r := newRules(defaultRules)
 	var hard string
 	for i := range defaultRules.Confirm - 1 {
-		_, hard = r.decide(x, none, diskSecond(float64(i), float64(2+i), 0.95))
+		_, hard = r.decide(x, none, diskSecond(float64(i), float64(2+i)))
 		assert.Empty(t, hard, "second %d", i)
 	}
-	_, hard = r.decide(x, none, diskSecond(9, 11, 0.95))
+	_, hard = r.decide(x, none, diskSecond(9, 11))
 	assert.Equal(t, HardDisk, hard)
 
 	r = newRules(defaultRules)
 	for i := range 30 {
-		_, hard = r.decide(calm(), none, diskSecond(float64(i), float64(2+i), 0.95))
+		_, hard = r.decide(calm(), none, diskSecond(float64(i), float64(2+i)))
 		assert.Empty(t, hard, "no database sign; second %d", i)
 	}
 
 	r = newRules(defaultRules)
 	for i := range 30 {
-		_, hard = r.decide(x, none, diskSecond(float64(i), 2, 0.95))
+		_, hard = r.decide(x, none, diskSecond(float64(i), 2))
 		assert.Empty(t, hard, "active sessions not rising; second %d", i)
 	}
 }

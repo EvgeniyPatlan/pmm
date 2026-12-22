@@ -17,7 +17,6 @@ package detect_test
 import (
 	"encoding/json"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,7 +108,7 @@ func TestLoadModelRefuses(t *testing.T) {
 			}
 			_, err := detect.LoadModel(data, tc.engine, signals)
 			require.Error(t, err)
-			assert.True(t, strings.Contains(err.Error(), tc.want), err.Error())
+			assert.Contains(t, err.Error(), tc.want)
 		})
 	}
 }

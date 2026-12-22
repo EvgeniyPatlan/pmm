@@ -37,7 +37,7 @@ const (
 
 // Gates outside the golden-checked ratio decision (RatioRules.Fire). Untuned.
 const (
-	// p99CarryS is how long the last p99 stands in for the seconds between the sampler's 5 s reports,
+	// How long the last p99 stands in for the seconds between the sampler's 5 s reports,
 	// as the lab recorder did; the histogram window is 15 s.
 	p99CarryS = 15.0
 	// Floors on the normal a ratio sign is measured against: a ratio from a near-idle normal says nothing.
@@ -59,16 +59,24 @@ var floors = map[string]float64{"Threads_running": runningFloor, "Threads_connec
 // for the disk hard limit to fire.
 var diskSigns = []string{"Threads_running", "p99_ms", "Innodb_row_lock_current_waits"}
 
+// Sign limits, and the rounds a rule holds before it fires.
+const (
+	signLimitHigh = 4
+	signLimitLow  = 2
+	roundHold     = 2
+	roundConfirm  = 10
+)
+
 var ruleSigns = []detect.Sign{
-	{Index: signalIndex("Threads_running"), Limit: 4},
-	{Index: signalIndex("Innodb_row_lock_current_waits"), Limit: 2},
-	{Index: signalIndex("p99_ms"), Limit: 4},
-	{Index: signalIndex("Threads_connected"), Limit: 2},
-	{Index: signalIndex("Aborted_connects"), Limit: 4},
+	{Index: signalIndex("Threads_running"), Limit: signLimitHigh},
+	{Index: signalIndex("Innodb_row_lock_current_waits"), Limit: signLimitLow},
+	{Index: signalIndex("p99_ms"), Limit: signLimitHigh},
+	{Index: signalIndex("Threads_connected"), Limit: signLimitLow},
+	{Index: signalIndex("Aborted_connects"), Limit: signLimitHigh},
 }
 
 // round3Rules are the round-3 tuned values.
-var round3Rules = detect.RuleParams{Scale: 1.0, Hold: 2, Confirm: 10}
+var round3Rules = detect.RuleParams{Scale: 1.0, Hold: roundHold, Confirm: roundConfirm}
 
 // rules is the MySQL rules trigger for one service.
 type rules struct {

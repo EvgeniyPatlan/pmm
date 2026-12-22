@@ -23,6 +23,7 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
+	"github.com/lib/pq/pqerror"
 	"github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
@@ -309,7 +310,7 @@ func TestTwoSlowSamplesAreNotEnough(t *testing.T) {
 func TestBackoffOnOwnTime(t *testing.T) {
 	e := setup(t)
 	e.db.latency = 0.01
-	var modes []string
+	modes := make([]string, 0, 80)
 	for i := range 80 {
 		e.clock.t = float64(i)
 		e.tick(t, float64(i))
@@ -407,7 +408,8 @@ func TestCloseClosesTheConnection(t *testing.T) {
 }
 
 func TestStatementTextNeverRead(t *testing.T) {
-	all := []string{locksQuery(13), locksQuery(17)}
+	all := make([]string, 0, 2+len(queries))
+	all = append(all, locksQuery(13), locksQuery(17))
 	for _, q := range queries {
 		all = append(all, q)
 	}
@@ -534,7 +536,7 @@ func TestStatementsMissingDisablesGroup(t *testing.T) {
 	for _, code := range []string{"42P01", "55000"} {
 		t.Run(code, func(t *testing.T) {
 			e := setup(t)
-			e.db.statementsErr = &pq.Error{Code: pq.ErrorCode(code), Message: "pg_stat_statements is missing"}
+			e.db.statementsErr = &pq.Error{Code: pqerror.Code(code), Message: "pg_stat_statements is missing"}
 			logged := 0
 			for _, s := range e.run(t, 9*60+1, 0) {
 				require.NotNil(t, s)
@@ -584,16 +586,16 @@ func TestReplicationLag(t *testing.T) {
 	assert.Equal(t, Replication{InRecovery: true}, *s.Replication)
 }
 
-func standbyRow(lag string) Row {
+func standbyRow() Row {
 	return Row{
-		"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte(lag),
+		"in_recovery": true, "receiver_status": "streaming", "lag_s": []byte("75"),
 		"apply_delay_s": []byte("0"), "receiver_expected": true,
 	}
 }
 
 func TestReplicationCarriedBetweenReads(t *testing.T) {
 	e := setup(t)
-	e.db.replication = standbyRow("75")
+	e.db.replication = standbyRow()
 	lag := 75.0
 	for i, s := range e.run(t, 10, 0) {
 		require.NotNil(t, s, "t=%d", i)
@@ -604,7 +606,7 @@ func TestReplicationCarriedBetweenReads(t *testing.T) {
 
 func TestReplicationCarryIsACopy(t *testing.T) {
 	e := setup(t)
-	e.db.replication = standbyRow("75")
+	e.db.replication = standbyRow()
 	got := e.run(t, 2, 0)
 	got[1].Replication.InRecovery = false
 	*got[1].Replication.LagS = 1
@@ -614,7 +616,7 @@ func TestReplicationCarryIsACopy(t *testing.T) {
 
 func TestReplicationCarryEndsOnFailedRead(t *testing.T) {
 	e := setup(t)
-	e.db.replication = standbyRow("75")
+	e.db.replication = standbyRow()
 	got := e.run(t, 5, 0)
 	require.NotNil(t, got[4].Replication)
 	e.db.replicationErr = &pq.Error{Code: "57014", Message: "canceling statement due to statement timeout"}
@@ -625,7 +627,7 @@ func TestReplicationCarryEndsOnFailedRead(t *testing.T) {
 
 func TestReplicationCarryEndsWhenNoRows(t *testing.T) {
 	e := setup(t)
-	e.db.replication = standbyRow("75")
+	e.db.replication = standbyRow()
 	e.run(t, 5, 0)
 	e.db.replicationEmpty = true
 	for i, s := range e.run(t, 5, 5) {
@@ -635,7 +637,7 @@ func TestReplicationCarryEndsWhenNoRows(t *testing.T) {
 
 func TestReplicationCarryExpiresWhenOld(t *testing.T) {
 	e := setup(t)
-	e.db.replication = standbyRow("75")
+	e.db.replication = standbyRow()
 	require.NotNil(t, e.run(t, 1, 0)[0].Replication)
 	e.s.replicationAt = -10.5
 	assert.Nil(t, e.run(t, 1, 1)[0].Replication)

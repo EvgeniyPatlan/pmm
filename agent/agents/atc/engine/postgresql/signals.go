@@ -40,7 +40,7 @@ var rateKeys = map[string]string{
 const (
 	eps        = 1.0
 	shareAbove = 2.0
-	// meanCarryS is how long the last statement mean time stands in for the seconds between the sampler's 5 s reads.
+	// How long the last statement mean time stands in for the seconds between the sampler's 5 s reads.
 	meanCarryS = 15.0
 )
 

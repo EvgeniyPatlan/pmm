@@ -80,7 +80,8 @@ func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Sour
 	model, modelErr := eng.Model()
 	mode, why := effectiveMode(m.cfg.ATC.Mode, model, modelErr)
 	if why != "" {
-		m.l.WithFields(logrus.Fields{"service": t.ServiceName, "configured": m.cfg.ATC.Mode, "mode": mode}).Warnf("Capture mode %s runs as %s: %s.", m.cfg.ATC.Mode, mode, why)
+		m.l.WithFields(logrus.Fields{"service": t.ServiceName, "configured": m.cfg.ATC.Mode, "mode": mode}).
+			Warnf("Capture mode %s runs as %s: %s.", m.cfg.ATC.Mode, mode, why)
 	}
 	var assist engine.Detector
 	if mode == config.ATCModeShadow || mode == config.ATCModeAssist {
