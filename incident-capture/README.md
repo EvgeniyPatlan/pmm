@@ -17,8 +17,8 @@ inside pmm-agent, next to the database:
 
 It explains and suggests. It never changes the database.
 
-PostgreSQL 13 to 17 services monitored by PMM's postgres_exporter are watched too, with the same guards and
-dashboards; see [PostgreSQL](#postgresql).
+PostgreSQL services (13 to 17 supported, 17.12 tested) monitored by PMM's postgres_exporter are watched too, with the
+same guards and dashboards; see [PostgreSQL](#postgresql).
 
 Demo video (4:53): see the `incident-capture-demo` release of this fork, or build it from `video/`.
 
@@ -33,7 +33,7 @@ Demo video (4:53): see the `incident-capture-demo` release of this fork, or buil
 | `lab/lab.sh` | A local lab on plain Docker: PMM Server 3.11.0, Percona Server 8.4.13, pmm-client with the new pmm-agent, load and fault injection |
 | `spike/`, `tests/` | Lab tooling (Python) and its tests |
 | `nvr/`, `lab/nvr.sh` | How the models were trained and compared with rules (perceptron and a DQN network ensemble) |
-| `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass), `stage2-pg/REPORT.md` (PostgreSQL) and `NET-VS-RULES.md` (rules vs network vs classifier) |
+| `results/` | Lab reports: `stage2/REPORT.md` (6 of 6 scenarios pass), `stage2-pg/REPORT.md` (PostgreSQL, 6 of 6 pass) and `NET-VS-RULES.md` (rules vs network vs classifier) |
 | `docs/` | Design (`design.md`), multi-engine design (`multi-engine-design.md`), model comparison design, and a guide for DBAs (`dba-guide/README.md`) |
 | `video/` | Sources of the demo video (scenes, recorded footage, build scripts) |
 
@@ -144,20 +144,23 @@ lab/lab.sh down                  # removes every container, volume and network l
 
 ## PostgreSQL
 
-PostgreSQL 13 to 17 services that PMM monitors with postgres_exporter are watched like MySQL ones: one sampler
-connection, a trailing 10-minute median per signal, rules, guards, a burst and an explanation. Only `rules` mode is
+PostgreSQL services that PMM monitors with postgres_exporter (13 to 17 supported; the lab tested 17.12) are watched
+like MySQL ones: one sampler connection, a trailing 10-minute median per signal, rules, guards, a burst and an
+explanation. Only `rules` mode is
 implemented. `shadow` and `assist` fall back to `rules` and the agent log gives the reason, until a PostgreSQL model
 exists (E3). The rule values are untuned placeholders until then.
 
 Requirements, which [INSTALL.md](INSTALL.md) repeats with the log messages:
 
-- The exporter's DSN points at a local server (loopback or a Unix socket) with `sslmode=disable`. Anything else, such
+- The exporter's DSN points at a local server (loopback or a Unix socket) and contains `sslmode=disable`; a DSN without
+  `sslmode` is refused too. Anything else, such
   as a TLS parameter, a remote host, a host list, `hostaddr` or `service`, `PGHOSTADDR` in the agent's environment, or
   control characters in the credentials, makes Incident Capture refuse the service. The reason is logged once per
   credential change; the DSN is never logged.
 - The sampler session is read-only (`statement_timeout` 200 ms, `lock_timeout` 100 ms, `application_name` `pmm-atc`).
   No new grants: `pg_monitor`, which PMM already requires, is enough.
-- `pg_stat_statements` in `shared_preload_libraries` gives statement evidence. Without it everything else works and
+- `pg_stat_statements` in `shared_preload_libraries`, with the extension created in the database the DSN names, gives
+  statement evidence. Without it everything else works and
   `query_mean_ms` stays empty.
 - `compute_query_id` on (or `auto` with `pg_stat_statements`) gives wait events a query id. PostgreSQL 13 has none.
 
@@ -169,8 +172,9 @@ receiver on a standby, held for 10 s is also a hard limit. `lock_waiters` is flo
 6 waiters is measured as if the normal were 6, so 14 or more waiters on a quiet normal fire. Causes include `long_transaction` and
 `temp_files`. PostgreSQL has no latency percentiles, so the p50 and p99 panels are empty for it.
 
-A burst scrapes the `postgres`, `exporter` and `custom_query.hr` or `custom_query.mr` collectors of the exporter,
-chosen by incident type; they were measured on postgres_exporter 0.15.0 from pmm-client 3.11.0.
+A burst scrapes collectors of the exporter chosen by incident type: `postgres`, `exporter` and `custom_query.hr` for
+locks, connections, long transaction and unknown; `postgres` and `custom_query.mr` for query plan; `postgres` alone for
+disk, replication and memory; they were measured on postgres_exporter 0.15.0 from pmm-client 3.11.0.
 
 On the dashboards, the `engine` variable selects MySQL or PostgreSQL, and Incident detail has a PostgreSQL row.
 
@@ -201,8 +205,10 @@ lab/lab.sh unit pytest -q tests  # lab tooling and model code (about 800 tests, 
 `ATC_TEST_PG_REPLICA_DSN`; without a running server the integration tests are skipped.
 
 The lab's own end-to-end scenarios (`lab/stage2-run.sh`, about 3 hours) produced `results/stage2/REPORT.md`. The
-PostgreSQL run (`lab/stage2-run.sh --engine postgresql`) writes `results/stage2-pg/`; results: see
-`results/stage2-pg/REPORT.md`.
+PostgreSQL run (`lab/stage2-run.sh --engine postgresql`) produced `results/stage2-pg/REPORT.md`: all six scenarios pass
+3 out of 3, and each of the six injected PostgreSQL faults (locks, connections, plan, long transaction, temp files,
+replica lag) opened an incident of the expected type: in 1 to 8 s for the first three and 12 s for temp files; in
+about 313 s and 75 s for the long transaction and replica lag, which wait for their 300 s and 60 s limits.
 
 ## How it decides
 
