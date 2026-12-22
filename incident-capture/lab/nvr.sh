@@ -177,7 +177,8 @@ MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests
         -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results"
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-round3.json.gz:/work/golden-mysql/golden-round3.json.gz:ro"
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-gates.json.gz:/work/golden-mysql/golden-gates.json.gz:ro"
-        -v "$PWD/../agent/agents/atc/engine/postgresql/sampler:/work/pg-sampler-go:ro")
+        -v "$PWD/../agent/agents/atc/engine/postgresql/sampler:/work/pg-sampler-go:ro"
+        -v "$PWD/lab/pg:/work/lab-pg:ro")
 # Design 15.8: one tool container at a time, capped CPUs, single-threaded numpy.
 LIMITS=(--cpus "${NVR_TOOL_CPUS:-2}" -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1)
 ensure_tool() { docker image inspect atc-tool:dev >/dev/null 2>&1 || docker build -q -t atc-tool:dev -f lab/tool.Dockerfile lab >/dev/null; }

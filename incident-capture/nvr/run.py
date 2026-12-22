@@ -14,12 +14,14 @@ from pathlib import Path
 
 import pymysql
 
-from nvr.faults import Injector, SqlActions
+from nvr import engines, faults_pg
+from nvr.faults import LOAD_SKIP, Injector, SqlActions
 from nvr.record import Recorder, connect
+from nvr.record_pg import PgRecorder
 from nvr.schedule import HARMFUL, HARMLESS, Event, draw_events
 
 SERVICES = (1, 2, 3)
-TABLES = {"dev": 10, "test": 4, "test2": 6, "test3": 8, "test4": 6}
+TABLES = {"dev": 10, "test": 4, "test2": 6, "test3": 8, "test4": 6, "pg-dev": 20, "pg-test1": 20}  # PostgreSQL: the pgbench scale
 LOAD_MIN, LOAD_MAX = 20, 70
 
 
@@ -49,30 +51,36 @@ def _wait_until(when: float, stop: threading.Event) -> bool:
 
 
 def record(set_name: str, hours: float, out: Path, seed: int, broker, recorder_conn: Callable,
-           actions_for: Callable, events_for: Callable, period: float = 1.0, load_every_s: float = 3600) -> dict:
+           actions_for: Callable, events_for: Callable, period: float = 1.0, load_every_s: float = 3600,
+           engine: engines.Engine = engines.MYSQL) -> dict:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
     start = time.time()
-    meta = {"set": set_name, "seed": seed, "hours": hours, "started": start, "tables": TABLES[set_name],
+    meta = {"engine": engine.name, "set": set_name, "seed": seed, "hours": hours, "started": start, "tables": TABLES[set_name],
             "loads": [], "events": {}, "finished": False}
     stop = threading.Event()
     threads = []
+    pg = engine.name == engines.POSTGRESQL.name
+    recorder_cls = PgRecorder if pg else Recorder
+    host_of = (lambda n: f"atc-pgdb{n}") if pg else (lambda n: f"atc-db{n}")
+    load_skip = faults_pg.LOAD_SKIP if pg else LOAD_SKIP
 
     def set_loads():
         for n in SERVICES:
             pct = rng.randint(LOAD_MIN, LOAD_MAX)
             broker("load", n, pct, timeout=120)
-            meta["loads"].append({"t": time.time(), "svc": f"db{n}", "pct": pct})
+            meta["loads"].append({"t": time.time(), "svc": f"{engine.svc_prefix}{n}", "pct": pct})
         _write_meta(out, meta)
 
     set_loads()
     for n in SERVICES:
-        rec = Recorder(recorder_conn(f"atc-db{n}"), f"db{n}")
-        threads.append(threading.Thread(target=rec.run, args=(out / f"rec-db{n}.jsonl", stop, period), daemon=True))
+        svc = f"{engine.svc_prefix}{n}"
+        rec = recorder_cls(recorder_conn(host_of(n)), svc)
+        threads.append(threading.Thread(target=rec.run, args=(out / f"rec-{svc}.jsonl", stop, period), daemon=True))
         events = events_for(n, random.Random(seed * 10 + n))
-        meta["events"][f"db{n}"] = [e.__dict__ for e in events]
-        inj = Injector(f"db{n}", n, actions_for(n), broker, out / f"inject-db{n}.jsonl")
+        meta["events"][svc] = [e.__dict__ for e in events]
+        inj = Injector(svc, n, actions_for(n), broker, out / f"inject-{svc}.jsonl", load_skip=load_skip)
 
         def drive(inj=inj, events=events):
             for ev in events:

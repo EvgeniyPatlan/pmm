@@ -154,7 +154,8 @@ MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests
         -v "$PWD/pytest.ini:/work/pytest.ini:ro" -v "$PWD/results:/work/results"
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-round3.json.gz:/work/golden-mysql/golden-round3.json.gz:ro"
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-gates.json.gz:/work/golden-mysql/golden-gates.json.gz:ro"
-        -v "$PWD/../agent/agents/atc/engine/postgresql/sampler:/work/pg-sampler-go:ro")  # round-3 goldens, read-only
+        -v "$PWD/../agent/agents/atc/engine/postgresql/sampler:/work/pg-sampler-go:ro"
+        -v "$PWD/lab/pg:/work/lab-pg:ro")  # round-3 goldens, read-only
 prep_results() { mkdir -p results; chmod 2775 results; }
 
 # No lab, no shared namespaces: for unit tests of the spike code. Runs as the host user.
