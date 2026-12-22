@@ -212,6 +212,12 @@ pgb() {  # db, name ("" = foreground, auto-removed), pgbench arguments; runs as 
     --entrypoint pgbench "$PG_IMG" "$@"
 }
 
+pg_wait_ready() {  # db, attempts; 2 s apart
+  local _
+  for _ in $(seq "$2"); do pg_root "$1" -d postgres -tAc "SELECT 1" >/dev/null 2>&1 && return 0; sleep 2; done
+  return 1
+}
+
 pg_set_ok() { [[ "${1:-}" =~ ^pg-(dev|test1)$ ]]; }
 
 pg_up() {  # pg-dev|pg-test1
@@ -229,9 +235,9 @@ pg_up() {  # pg-dev|pg-test1
   done
   for n in "${DBS[@]}"; do
     # ready over TCP only once the entrypoint's init server (socket only) has stopped
-    for _ in $(seq 90); do pg_root "$n" -d postgres -tAc "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+    pg_wait_ready "$n" "${NVR_PG_WAIT_FIRST:-90}" || die "atc-pgdb$n not ready"
     sleep 5
-    for _ in $(seq 30); do pg_root "$n" -d postgres -tAc "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+    pg_wait_ready "$n" "${NVR_PG_WAIT_SETTLE:-30}" || die "atc-pgdb$n not ready"
     PGPASSWORD=$PG_ROOT_PASS docker exec -i -e PGPASSWORD -e PG_APP_PASS -e PG_OBS_PASS "atc-pgdb$n" \
       psql -X -q -U postgres -h 127.0.0.1 -d postgres -f - < lab/pg/nvr_init.sql >/dev/null
     pgb "$n" "" -i -q -s "$PG_SCALE" >/dev/null

@@ -34,7 +34,8 @@ FAKE_DOCKER = textwrap.dedent("""\
       rm)
         for a in "$@"; do case "$a" in id-*) grep -vx "${a#id-}" "$FAKE_STATE" > "$FAKE_STATE.new"; mv "$FAKE_STATE.new" "$FAKE_STATE" ;; esac; done ;;
       inspect) echo "${FAKE_NANO:-1000000000}" ;;
-      exec) case "$*" in *pgbench_accounts_pkey*) echo t ;; *atc-nvr-fault*) echo 0 ;; esac ;;
+      exec) [ -z "${FAKE_EXEC_FAIL:-}" ] || exit 1
+            case "$*" in *pgbench_accounts_pkey*) echo t ;; *atc-nvr-fault*) echo 0 ;; esac ;;
       network) exit 0 ;;
     esac
     exit 0
@@ -63,6 +64,7 @@ def nvr(tmp_path, *words, env=None, state=(), load="1.0 1.0 1.0", env_file=ENV_F
         (results / "max_rate-pg-dev.json").write_text(max_rate + "\n")
     if setup:
         (results / "setup-pg").write_text(setup + "\n")
+        (results / "setup").write_text(setup + "\n")
     state_file = tmp_path / "state"
     state_file.write_text("".join(f"{n}\n" for n in state))
     log = tmp_path / "docker.log"
@@ -198,3 +200,53 @@ def test_pg_img_matches_lab_sh():
 def test_bad_engine_is_refused(tmp_path):
     done, _, _ = nvr(tmp_path, "status", env={"NVR_ENGINE": "oracle"})
     assert done.returncode != 0 and "NVR_ENGINE" in done.stderr
+
+
+def test_pg_load_12_5_refuses_record_and_mysql_accepts_it(tmp_path):
+    done, calls, _ = nvr(tmp_path / "pg", "record", "pg-dev", "1", env=PG, load="12.5", setup="pg-dev")
+    assert done.returncode != 0 and "not below 12" in done.stderr and "12.5" in done.stderr
+    assert not runs(calls)
+    # just below the limit passes the load check; MySQL keeps its default of 80
+    done, calls, _ = nvr(tmp_path / "pg2", "record", "pg-dev", "1", env=PG, load="11.9", setup="pg-dev")
+    assert "not below" not in done.stderr
+    done, calls, _ = nvr(tmp_path / "my", "record", "dev", "1", load="12.5", setup="dev")
+    assert "not below" not in done.stderr and done.returncode == 0, done.stderr
+
+
+def test_pg_set_ok_rejects_mysql_sets(tmp_path):
+    for bad in ("dev", "test", "pg-test2", "pg-dev2"):
+        done, calls, _ = nvr(tmp_path / bad, "up", bad, env=PG)
+        assert done.returncode != 0 and "pg-dev or pg-test1" in done.stderr and not runs(calls), bad
+        done, calls, _ = nvr(tmp_path / (bad + "r"), "record", bad, "1", env=PG, setup="pg-dev")
+        assert done.returncode != 0 and not runs(calls), bad
+
+
+def tool_run(calls):
+    [run] = [c for c in runs(calls) if "atc-tool:dev" in c and "nvr.run" in c]
+    return run
+
+
+def test_tool_cpus_default_per_engine_and_override(tmp_path):
+    done, calls, _ = nvr(tmp_path / "pg", "record", "pg-dev", "1", env=PG, setup="pg-dev")
+    assert done.returncode == 0, done.stderr
+    run = tool_run(calls)
+    assert "--cpus 1 " in run and "-e PG_OBS_PASS -e PG_APP_PASS" in run and "MYSQL_" not in run
+    done, calls, _ = nvr(tmp_path / "my", "record", "dev", "1", setup="dev")
+    assert "--cpus 2 " in tool_run(calls)
+    done, calls, _ = nvr(tmp_path / "ov", "record", "pg-dev", "1", env={**PG, "NVR_TOOL_CPUS": "0.5"}, setup="pg-dev")
+    assert "--cpus 0.5 " in tool_run(calls)
+
+
+def test_pg_record_passes_the_engine_to_the_tool(tmp_path):
+    done, calls, _ = nvr(tmp_path / "pg", "record", "pg-dev", "0.5", "--trial", env=PG, setup="pg-dev")
+    assert done.returncode == 0, done.stderr
+    run = tool_run(calls)
+    assert "nvr.run record pg-dev 0.5 --engine postgresql --out /work/results/nvr/pg-dev/" in run and run.endswith("--trial")
+    done, calls, _ = nvr(tmp_path / "my", "record", "dev", "0.5", setup="dev")
+    assert "--engine" not in tool_run(calls)
+
+
+def test_pg_up_dies_when_a_service_never_gets_ready(tmp_path):
+    done, calls, _ = nvr(tmp_path, "up", "pg-dev", env={**PG, "FAKE_EXEC_FAIL": "1", "NVR_PG_WAIT_FIRST": "2", "NVR_PG_WAIT_SETTLE": "2"})
+    assert done.returncode != 0 and "atc-pgdb1 not ready" in done.stderr
+    assert not any("pgbench" in c for c in calls)
