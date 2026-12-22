@@ -22,6 +22,7 @@ LOAD_SKIP = 24.0                 # 1-min host load above which no PostgreSQL fau
 LOCK_TIMEOUT = "1s"
 REPAIR_SQL = Path("/work/lab-pg/repair.sql")
 REPAIR_TRIES = 60
+THREAD_JOIN_S = 60.0
 CPU_START = 1.0                  # the PostgreSQL containers run with --cpus 1
 TEMP_MAX_THREADS = 8
 PKEY = "pgbench_accounts_pkey"
@@ -90,29 +91,37 @@ class PgActions:
     def stop(self, kind: str) -> None:
         self._stop.set()
         problems: list[str] = []
-        steps = (self._close_holder, self._terminate_sessions)
-        for step in steps:
-            try:
-                step()
-            except Exception as exc:  # noqa: BLE001 - every cleanup step runs; the first failure is raised below
-                problems.append(f"{step.__name__}: {str(exc)[:100]}")
-        for th in self._threads:
-            th.join(timeout=60)
-        alive = [th for th in self._threads if th.is_alive()]
         try:
-            self._terminate_sessions()
-        except Exception as exc:  # noqa: BLE001
-            problems.append(f"terminate: {str(exc)[:100]}")
+            self._close_holder()
+        except Exception as exc:  # noqa: BLE001 - every cleanup step runs; failures are raised together below
+            problems.append(f"close_holder: {str(exc)[:100]}")
+        deadline = time.monotonic() + THREAD_JOIN_S
+        while True:
+            try:
+                self._terminate_sessions()
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"terminate: {str(exc)[:100]}")
+            for th in self._threads:
+                th.join(timeout=max(0.0, min(0.5, deadline - time.monotonic())))
+            if not any(th.is_alive() for th in self._threads) or time.monotonic() >= deadline:
+                break
+        alive = [th for th in self._threads if th.is_alive()]
         self._threads, self._locked_rows, self._target = [], 0, 0
         self._stop = threading.Event()
         if kind == "cpu" or self._cpu != CPU_START:
-            self.broker("cpus_reset", self.number)
-            self._cpu = CPU_START
+            try:
+                self.broker("cpus_reset", self.number)
+                self._cpu = CPU_START
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"cpus_reset: {str(exc)[:100]}")
         if self._dropped:
-            self._restore_pkey()
-            self._dropped = False
+            try:
+                self._restore_pkey()
+                self._dropped = False
+            except Exception as exc:  # noqa: BLE001
+                problems.append(str(exc)[:200])
         if alive:
-            raise RuntimeError(f"{len(alive)} fault threads did not end")
+            problems.append(f"{len(alive)} fault threads did not end")
         if problems:
             raise RuntimeError("; ".join(problems))
 
@@ -168,10 +177,12 @@ class PgActions:
             self._threads.append(th)
 
     def _session_loop(self, body: Callable, setup: str | None = None) -> Callable:
+        stop = self._stop
+
         def loop():
             rng = random.Random()
             conn = None
-            while not self._stop.is_set():
+            while not stop.is_set():
                 try:
                     if conn is None:
                         conn = self.app_factory()

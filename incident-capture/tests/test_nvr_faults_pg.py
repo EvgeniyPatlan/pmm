@@ -1,8 +1,10 @@
 import json
 import random
 import threading
+import time
 
 import pytest
+import psycopg
 from psycopg import errors
 
 from nvr import engines, faults_pg
@@ -223,3 +225,69 @@ def test_record_meta_has_engine(tmp_path, monkeypatch):
     assert meta["engine"] == "postgresql" and meta["tables"] == 20
     assert (tmp_path / "rec-pg1.jsonl").exists() and (tmp_path / "rec-pg3.jsonl").exists()
     assert sorted(hosts) == ["atc-pgdb1", "atc-pgdb2", "atc-pgdb3"]
+
+
+class LateConn:
+    """A session whose pg_sleep blocks until a terminate has been issued after it connected."""
+
+    def __init__(self, shared):
+        self.shared = shared
+        self.born = shared["terminates"]
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def close(self):
+        pass
+
+    def fetchone(self):
+        return None
+
+    def execute(self, sql, args=None):
+        sh = self.shared
+        if "pg_terminate_backend" in sql:
+            with sh["lock"]:
+                sh["terminates"] += 1
+            sh["first"].set()
+        elif "pg_sleep" in sql:
+            while sh["terminates"] <= self.born:
+                time.sleep(0.01)
+            raise psycopg.OperationalError("terminated")
+
+
+def test_pg_stop_ends_a_session_opened_after_the_first_terminate():
+    sh = {"terminates": 0, "lock": threading.Lock(), "first": threading.Event(), "workers": 0}
+
+    def factory():
+        if threading.current_thread() is not threading.main_thread() and sh["workers"] == 0:
+            sh["workers"] = 1
+            sh["first"].wait(5)  # connects only after the first terminate ran
+        return LateConn(sh)
+    a = PgActions("atc-pgdb1", 1, factory, Broker(), sleep=lambda s: None)
+    a._target = 1
+    a.level("conn", 1.0)
+    t0 = time.monotonic()
+    a.stop("conn")
+    assert time.monotonic() - t0 < 10
+    assert a._threads == [] and sh["terminates"] >= 2
+
+
+def test_pg_stop_restores_pkey_even_when_cpus_reset_fails():
+    a, f = actions([("pg_constraint", {"ok": 1})])
+
+    def broker(*words, **kw):
+        if words[0] == "cpus_reset":
+            raise OSError("broker down")
+        return "ok"
+    a.broker = broker
+    a.level("plan", 1.0)
+    a._cpu = 0.5  # a cpu ramp left the limit lowered
+    with pytest.raises(RuntimeError, match="cpus_reset: broker down"):
+        a.stop("plan")
+    assert repair_sql() in f.sqls()
