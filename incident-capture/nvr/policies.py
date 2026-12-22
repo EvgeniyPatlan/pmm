@@ -7,7 +7,6 @@ import numpy as np
 from nvr.features import SIGNALS
 
 N_RATIO = len(SIGNALS)
-_IX = {name: i for i, name in enumerate(SIGNALS)}
 
 
 def prep(x: np.ndarray) -> np.ndarray:
@@ -33,19 +32,22 @@ RULE_DEFAULTS = {"scale": 1.0, "hold": 3, "confirm": 10}
 
 
 class RulesPolicy:
-    """Fires when two signs have held `hold` seconds, or one sign has held `confirm` seconds."""
+    """Fires when two signs have held `hold` seconds, or one sign has held `confirm` seconds (detect.RatioRules).
+    `signs` are (signal, limit) pairs and `signals` the engine's signal order; both default to MySQL's."""
 
-    def __init__(self, params: dict | None = None):
+    def __init__(self, params: dict | None = None, signs: tuple = RULE_SIGNS, signals: tuple = SIGNALS):
         self.params = {**RULE_DEFAULTS, **(params or {})}
-        self.runs = [0] * len(RULE_SIGNS)
+        ix = {name: i for i, name in enumerate(signals)}
+        self.signs = tuple((ix[name], limit) for name, limit in signs)
+        self.runs = [0] * len(self.signs)
 
     def reset(self) -> None:
-        self.runs = [0] * len(RULE_SIGNS)
+        self.runs = [0] * len(self.signs)
 
     def decide(self, x: np.ndarray, a=None) -> bool:
         scale, hold, confirm = self.params["scale"], self.params["hold"], self.params["confirm"]
-        for i, (name, limit) in enumerate(RULE_SIGNS):
-            self.runs[i] = self.runs[i] + 1 if x[_IX[name]] > limit * scale else 0
+        for i, (col, limit) in enumerate(self.signs):
+            self.runs[i] = self.runs[i] + 1 if x[col] > limit * scale else 0
         held = sum(r >= hold for r in self.runs)
         return held >= 2 or any(r >= confirm for r in self.runs)
 

@@ -103,8 +103,7 @@ def test_pg_aux():
     assert e.aux({"t": 5.0, "ok": False}, [None] * 11) == AuxPg((None,) * 11, None, None, None, None, 5.0)
 
 
-def test_pg_gates_pending():
-    import pytest
-    with pytest.raises(NotImplementedError):
-        engines.POSTGRESQL.gates(None)
+def test_pg_gates():
+    from nvr.gates_pg import GatedRulesPolicyPg
+    assert isinstance(engines.POSTGRESQL.gates(None), GatedRulesPolicyPg)
     assert engines.get("postgresql") is engines.POSTGRESQL

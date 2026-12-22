@@ -8,6 +8,11 @@ With `--gates` it writes the gated rules' vectors instead (engine/mysql/testdata
 carry the trace test's gate overlay (agent/agents/atc/trace_test.go goldenSamples) and, per row, the shipped gated
 rules' decision and hard limit, and the assist decision (gated rules at the assist scale and hold, or the
 classifier above the assist cut).
+
+`python -m nvr.golden --engine postgresql <rec-pgN.jsonl> <out.json.gz>` writes the PostgreSQL gated rules' vectors
+(engine/postgresql/testdata/golden-pg-gates.json.gz) from a pg-trial recording: the first PG_SECONDS rows with the
+PG overlay below, the gate inputs per row, the shipped decision and hard limit, and the assist decision. There is no
+PostgreSQL model yet, so the assist decision is the gated rules at PG_ASSIST alone.
 """
 import argparse
 import gzip
@@ -17,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from nvr.detect import IDLE_STATE
-from nvr.engines import MYSQL, Engine
+from nvr.engines import MYSQL, POSTGRESQL, Engine
 from nvr.features import Normals, features
 from nvr.gates import SHIPPED_RULES
 from nvr.policies import ClassifierPolicy, EitherPolicy, RulesPolicy
@@ -26,6 +31,13 @@ from nvr.policies import ClassifierPolicy, EitherPolicy, RulesPolicy
 GATE_MAX_CONNECTIONS, GATE_DISK_BUSY = 151, 0.2
 CONN_WINDOW, CONN_WINDOW_MAX = range(100, 105), 15
 DISK_WINDOW, DISK_WINDOW_BUSY = range(2716, 2734), 0.95
+
+# The PostgreSQL overlay, so that each hard limit occurs in the pg-trial rows; other rows keep their recorded inputs.
+PG_SECONDS = 900
+PG_CONN_WINDOW, PG_CONN = range(400, 415), {"client_backends": 80, "max_connections": 100, "reserved": 0}
+PG_LONG_WINDOW, PG_LONG = range(600, 615), {"idle_in_xact": 1, "oldest_xact_age_s": 320.0}
+PG_DISK_WINDOW, PG_DISK_BUSY = range(160, 178), 0.95
+PG_ASSIST = {"scale": 0.5, "hold": 3, "confirm": 10}
 
 
 def _policies(params: dict):
@@ -89,16 +101,72 @@ def export_gates(rows: list[dict], params: dict, engine: Engine = MYSQL) -> dict
             "rows": out}
 
 
+def pg_overlay(rows: list[dict]) -> list[dict]:
+    """Copies of rows with the PostgreSQL gate overlay; missing rows carry none."""
+    out = []
+    for k, row in enumerate(rows):
+        if not row.get("ok"):
+            out.append(row)
+            continue
+        row = {**row, "g": dict(row.get("g") or {})}
+        if k in PG_CONN_WINDOW:
+            row["g"]["client_backends"] = PG_CONN["client_backends"]
+            row["max_connections"], row["reserved"] = PG_CONN["max_connections"], PG_CONN["reserved"]
+        if k in PG_LONG_WINDOW:
+            row["g"].update(PG_LONG)
+        if k in PG_DISK_WINDOW:
+            row["disk_busy"] = PG_DISK_BUSY
+        out.append(row)
+    return out
+
+
+def export_gates_pg(rows: list[dict], assist: dict) -> dict:
+    """The PostgreSQL gated rules' vectors: shipped decision and hard limit, and the gated rules at `assist`."""
+    engine = POSTGRESQL
+    rows = pg_overlay(rows)
+    t, X, missing, aux = features(rows, Normals(n_signals=len(engine.signals)), engine)
+    shipped, gated = engine.gates(SHIPPED_RULES), engine.gates(assist)
+    out = []
+    for k, a in enumerate(aux):
+        x = np.concatenate([X[k], IDLE_STATE])
+        fire = shipped.decide(x, a)
+        out.append({"t": float(t[k]), "missing": bool(missing[k]), "values": list(a.values),
+                    "x": [float(v) for v in x],
+                    "client_backends": a.client_backends, "max_connections": a.max_connections,
+                    "reserved": a.reserved, "disk_busy": a.disk_busy,
+                    "gated_rules": bool(fire), "hard": shipped.last_hard, "assist": bool(gated.decide(x, a))})
+    return {"signals": list(engine.signals), "params": {"rules": dict(SHIPPED_RULES), "assist": dict(assist)},
+            "rows": out}
+
+
+def read_rows(path: Path, seconds: int) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()][:seconds]
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m nvr.golden")
     p.add_argument("recording")
-    p.add_argument("params")
-    p.add_argument("out")
-    p.add_argument("--seconds", type=int, default=3600)
+    p.add_argument("files", nargs="+", metavar="[params] out", help="mysql: params.json out; postgresql: out")
+    p.add_argument("--seconds", type=int, help="rows to read (mysql 3600, postgresql PG_SECONDS)")
     p.add_argument("--gates", action="store_true", help="write the gated rules' vectors")
+    p.add_argument("--engine", choices=("mysql", "postgresql"), default="mysql")
     a = p.parse_args(argv)
-    rows = [json.loads(line) for line in Path(a.recording).read_text().splitlines() if line.strip()][: a.seconds]
-    params = json.loads(Path(a.params).read_text())
+    if a.engine == "postgresql":
+        if len(a.files) != 1:
+            p.error("--engine postgresql takes the recording and the output file")
+        a.out = a.files[0]
+        rows = read_rows(a.recording, a.seconds or PG_SECONDS)
+        doc = export_gates_pg(rows, PG_ASSIST)
+        rec = Path(a.recording).resolve()
+        doc["source"] = {"recording": rec.name, "run": rec.parent.name, "set": rec.parent.parent.name,
+                         "seconds": len(rows)}
+        Path(a.out).write_bytes(gzip.compress(json.dumps(doc).encode(), mtime=0))
+        return 0
+    if len(a.files) != 2:
+        p.error("mysql takes the recording, params.json and the output file")
+    params_path, a.out = a.files
+    rows = read_rows(a.recording, a.seconds or 3600)
+    params = json.loads(Path(params_path).read_text())
     if a.gates:
         doc = export_gates(rows, {k: params[k] for k in ("rules_classifier", "classifier")})
     else:

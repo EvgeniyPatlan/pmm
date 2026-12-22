@@ -59,6 +59,7 @@ class AuxPg:
     reserved: int | None
     disk_busy: float | None
     t: float | None = None
+    replication: dict | None = None    # a standby's state; the recorder reads none (ruling P3)
 
 
 def _pg_aux(row: dict, values: list[float | None]) -> AuxPg:
@@ -69,7 +70,7 @@ def _pg_aux(row: dict, values: list[float | None]) -> AuxPg:
     def _int(v):
         return int(v) if v is not None else None
     return AuxPg(tuple(values), _int(g.get("client_backends")), _int(row.get("max_connections")),
-                 _int(row.get("reserved")), row.get("disk_busy"), row.get("t"))
+                 _int(row.get("reserved")), row.get("disk_busy"), row.get("t"), row.get("replication"))
 
 
 def _pg_value(row: dict, name: str) -> float | None:

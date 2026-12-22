@@ -2,14 +2,14 @@
 
 The signals and how a row yields them, the Aux the gated rules read, the service name prefix of the recordings, the
 fault kinds, the shipped gated-rules policy and the truth-log parser. features, data and golden take an Engine;
-MYSQL holds today's constants, so MySQL behaviour is unchanged. This module imports features, gates, truth and
-schedule; none of them imports it at module level.
+MYSQL holds today's constants, so MySQL behaviour is unchanged. This module imports features, gates, gates_pg,
+truth and schedule; none of them imports it at module level.
 """
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from nvr import features, gates, truth
+from nvr import features, gates, gates_pg, truth
 from nvr.schedule import HARMFUL, HARMLESS
 
 
@@ -38,10 +38,6 @@ MYSQL = Engine(
     parse_truth=truth.parse_truth,
 )
 
-def _pg_gates_pending(params=None):
-    raise NotImplementedError("PostgreSQL gated rules arrive in Task 6")
-
-
 POSTGRESQL = Engine(
     name="postgresql",
     signals=features.PG_SIGNALS,
@@ -50,7 +46,7 @@ POSTGRESQL = Engine(
     svc_prefix="pg",
     harmful=("lock", "conn", "plan", "temp", "cpu"),
     harmless=("spike",),
-    gates=_pg_gates_pending,
+    gates=lambda params=None: gates_pg.GatedRulesPolicyPg(params),
     parse_truth=truth.parse_pgbench,
 )
 
