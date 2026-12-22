@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -162,4 +162,8 @@ func TestP99CarryBoundary(t *testing.T) {
 	assert.NotNil(t, p99, "carried 15 s after the report")
 	_, p99 = d.Latency(at(16))
 	assert.Nil(t, p99, "dropped at 16 s")
+}
+
+func TestMySQLKindsUnchanged(t *testing.T) {
+	assert.Equal(t, scrape.Kinds, New().Kinds())
 }

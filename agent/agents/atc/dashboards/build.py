@@ -2,7 +2,7 @@
 import json
 import pathlib
 
-SEL = 'environment=~"$environment", cluster=~"$cluster", node_name=~"$node_name", service_name=~"$service_name"'
+SEL = 'environment=~"$environment", cluster=~"$cluster", node_name=~"$node_name", service_name=~"$service_name", engine=~"$engine"'
 DS = {"type": "prometheus", "uid": "${datasource}"}
 QAN = "/graph/d/pmm-qan/pmm-query-analytics?var-service_name=${service_name}&${__url_time_range}"
 # PMM's perfschema agent sends the statement digest as the QAN query id, so a digest opens its own QAN details.
@@ -20,16 +20,17 @@ ON_OFF = {"defaults": {"mappings": [{"type": "value", "options": {"0": {"text": 
           "overrides": []}
 
 
-def var(name, label):
+def var(name, label, source="atc_mode"):
+    query = f"label_values({source}, {name})"
     return {"name": name, "label": label, "type": "query", "datasource": DS, "refresh": 2, "includeAll": True,
             "multi": True, "allValue": ".*", "current": {"text": "All", "value": "$__all"},
-            "query": {"query": f"label_values(atc_mode, {name})", "refId": name}, "definition": f"label_values(atc_mode, {name})",
-            "sort": 1}
+            "query": {"query": query, "refId": name}, "definition": query, "sort": 1}
 
 
 TEMPLATING = {"list": [
     {"name": "datasource", "label": "Metrics", "type": "datasource", "query": "prometheus", "current": {}},
-    var("environment", "Environment"), var("cluster", "Cluster"), var("node_name", "Node"), var("service_name", "Service"),
+    var("environment", "Environment"), var("cluster", "Cluster"), var("node_name", "Node"),
+    var("engine", "Engine"), var("service_name", "Service", 'atc_mode{engine=~"$engine"}'),
 ]}
 INCIDENT_VAR = {"name": "incident", "label": "Incident", "type": "query", "datasource": DS, "refresh": 2, "includeAll": False,
                 "multi": False, "current": {}, "sort": 2,
@@ -103,6 +104,18 @@ def statements(l, title, role, value, description, w, h):
                                                                                     {"id": "custom.width", "value": 140}]}]})
 
 
+def postgresql_row(l):
+    pos, pid = l.place(24, 1)
+    row = {"id": pid, "type": "row", "title": "PostgreSQL", "collapsed": True, "gridPos": pos}
+    row["panels"] = [panel(
+        l, "timeseries", "Lock waiters and idle in transaction",
+        [target(f'max by (signal, service_name) (atc_signal_value{{signal=~"lock_waiters|idle_in_xact|oldest_xact_age_s", '
+                f'engine="postgresql", {SEL}}})', "{{signal}} {{service_name}}")],
+        w=24, h=8, description="PostgreSQL services only: sessions waiting for a lock, sessions idle in a transaction and "
+                               "the oldest open transaction, each as a ratio to the service's own normal. Empty for MySQL.")]
+    return row
+
+
 def evidence(l):
     return [
         statements(l, "Blocking statement", "blocker", "transaction open for", "The blocking session's statement "
@@ -170,6 +183,7 @@ def incident_detail(l):
              "| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n"
              "| memory_pressure | Check the buffer pool size and other processes on the host. |\n\n"
              "Confidence `unclear` means the evidence was thin: no suggestion applies.", w=12, h=8),
+        postgresql_row(l),
     ]
 
 
@@ -196,8 +210,8 @@ def service_decision(l):
         panel(l, "state-timeline", "Guards", [target(states("atc_guard_active", "guard", GUARDS), "{{guard}}")], w=12, h=8,
               description="A guard is on while it blocks or stops bursts; it clears 30 s after its cause.", fieldConfig=ON_OFF),
         panel(l, "table", "Mode and model", [
-            target(f"max by (service_name, mode, version) (atc_mode{{{SEL}}} * on (job, instance) group_left (version) "
-                   "atc_model_info)", ref="A", instant=True, fmt="table"),
+            target(f"max by (service_name, mode, version) (atc_mode{{{SEL}}} * on (job, instance, engine) group_left (version) "
+                   'atc_model_info{engine=~"$engine"})', ref="A", instant=True, fmt="table"),
         ], w=12, h=8, description="Capture mode of each service and the classifier version of its agent.",
             transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True, "Value": True},
                                                             "indexByName": {"service_name": 0, "mode": 1, "version": 2},

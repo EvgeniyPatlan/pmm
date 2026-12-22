@@ -92,6 +92,29 @@
         "sort": 1
       },
       {
+        "name": "engine",
+        "label": "Engine",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "query": {
+          "query": "label_values(atc_mode, engine)",
+          "refId": "engine"
+        },
+        "definition": "label_values(atc_mode, engine)",
+        "sort": 1
+      },
+      {
         "name": "service_name",
         "label": "Service",
         "type": "query",
@@ -108,10 +131,10 @@
           "value": "$__all"
         },
         "query": {
-          "query": "label_values(atc_mode, service_name)",
+          "query": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
           "refId": "service_name"
         },
-        "definition": "label_values(atc_mode, service_name)",
+        "definition": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
         "sort": 1
       }
     ]
@@ -139,7 +162,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (signal) (atc_signal_value{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (signal) (atc_signal_value{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "{{signal}}",
           "refId": "A",
           "format": "time_series"
@@ -149,7 +172,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (signal) (atc_signal_threshold{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"} > 0)",
+          "expr": "max by (signal) (atc_signal_threshold{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"} > 0)",
           "legendFormat": "{{signal}} threshold",
           "refId": "B",
           "format": "time_series"
@@ -200,7 +223,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name) (atc_risk{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name) (atc_risk{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -253,7 +276,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (policy) (atc_policy_action{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"policy\", \"rules\", \"\", \"\") or label_replace(vector(0), \"policy\", \"classifier\", \"\", \"\") or label_replace(vector(0), \"policy\", \"assist\", \"\", \"\")",
+          "expr": "max by (policy) (atc_policy_action{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) or label_replace(vector(0), \"policy\", \"rules\", \"\", \"\") or label_replace(vector(0), \"policy\", \"classifier\", \"\", \"\") or label_replace(vector(0), \"policy\", \"assist\", \"\", \"\")",
           "legendFormat": "{{policy}}",
           "refId": "A",
           "format": "time_series"
@@ -301,7 +324,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (policy) (increase(atc_policy_starts_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "expr": "sum by (policy) (increase(atc_policy_starts_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range]))",
           "legendFormat": "{{policy}}",
           "refId": "A",
           "format": "time_series",
@@ -331,7 +354,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (guard) (atc_guard_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"guard\", \"length\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cooldown\", \"\", \"\") or label_replace(vector(0), \"guard\", \"rate\", \"\", \"\") or label_replace(vector(0), \"guard\", \"host\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\") or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"services\", \"\", \"\")",
+          "expr": "max by (guard) (atc_guard_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) or label_replace(vector(0), \"guard\", \"length\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cooldown\", \"\", \"\") or label_replace(vector(0), \"guard\", \"rate\", \"\", \"\") or label_replace(vector(0), \"guard\", \"host\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\") or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"services\", \"\", \"\")",
           "legendFormat": "{{guard}}",
           "refId": "A",
           "format": "time_series"
@@ -379,7 +402,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, mode, version) (atc_mode{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"} * on (job, instance) group_left (version) atc_model_info)",
+          "expr": "max by (service_name, mode, version) (atc_mode{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"} * on (job, instance, engine) group_left (version) atc_model_info{engine=~\"$engine\"})",
           "legendFormat": "",
           "refId": "A",
           "format": "table",

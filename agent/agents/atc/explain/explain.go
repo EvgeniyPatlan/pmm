@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,6 +29,8 @@ const (
 	ReplicationLag  Cause = "replication_lag"
 	MemoryPressure  Cause = "memory_pressure"
 	Unknown         Cause = "unknown"
+	LongTransaction Cause = "long_transaction"
+	TempFiles       Cause = "temp_files"
 )
 
 // Confidence of an explanation.

@@ -31,7 +31,7 @@ load_env() {
 }
 
 ours() { docker ps -aq --filter "label=$LABEL" --filter "name=^/$1\$"; }
-rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -f "$id" >/dev/null; }
+rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -fv "$id" >/dev/null; }
 valid_db() { [[ "${1:-}" =~ ^[123]$ ]]; }
 
 check_space() {
@@ -100,7 +100,7 @@ SQL
 down() {
   local n id
   for n in "${DBS[@]}"; do rm_ours "atc-sb$n"; rm_ours "atc-db$n"; done
-  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -f "$id" >/dev/null; done
+  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -fv "$id" >/dev/null; done
   for n in "${DBS[@]}"; do
     id=$(docker volume ls -q --filter "label=$LABEL" --filter "name=^atc-db$n-data\$")
     [ -z "$id" ] || docker volume rm "$id" >/dev/null
@@ -201,7 +201,7 @@ cleanup_record() {
   local n
   for n in "${DBS[@]}"; do save_truth "$n"; rm_ours "atc-sb$n"; cpus_set "$n" 2 >/dev/null 2>&1 || true; done
   TRUTH_DIR=
-  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -f "$id" >/dev/null; done
+  for id in $(docker ps -aq --filter "label=$LABEL" --filter "name=^/atc-nvr-"); do docker rm -fv "$id" >/dev/null; done
   pmm start || true
 }
 

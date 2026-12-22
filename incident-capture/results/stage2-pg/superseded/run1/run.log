@@ -1,0 +1,26 @@
+atc-client:dev
+2026-12-18T16:46:51Z client --atc rules
+client is up in mode rules; waiting 40 s for the first scrapes
+psql:<stdin>:10: NOTICE:  role "pmm" has already been granted membership in role "pg_monitor" by role "postgres"
+psql:<stdin>:19: NOTICE:  extension "pg_stat_statements" already exists, skipping
+psql:<stdin>:24: NOTICE:  schema "faults" already exists, skipping
+psql:<stdin>:26: NOTICE:  relation "hot" already exists, skipping
+PostgreSQL is up; waiting 40 s for the first scrapes
+2026-12-18T16:48:35Z scenarios (postgresql): lock_capture types_capture up_unchanged guards_hold kill_tests
+lock_capture: fail
+types_capture: fail
+up_unchanged: inconclusive
+guards_hold: pass
+kill_tests: inconclusive
+2026-12-18T22:37:05Z stage2 lock_capture types_capture up_unchanged guards_hold kill_tests exited 1
+2026-12-18T22:37:05Z client --atc off
+client is up in mode off; waiting 40 s for the first scrapes
+psql:<stdin>:10: NOTICE:  role "pmm" has already been granted membership in role "pg_monitor" by role "postgres"
+psql:<stdin>:19: NOTICE:  extension "pg_stat_statements" already exists, skipping
+psql:<stdin>:24: NOTICE:  schema "faults" already exists, skipping
+psql:<stdin>:26: NOTICE:  relation "hot" already exists, skipping
+PostgreSQL is up; waiting 40 s for the first scrapes
+2026-12-18T22:38:27Z scenarios (postgresql): off_is_off
+off_is_off: pass
+2026-12-18T22:47:13Z done
+2026-12-18T22:47:13Z driver: postgresql run exited 0

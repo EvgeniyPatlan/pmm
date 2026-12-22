@@ -14,7 +14,32 @@ This is a preview build. Install it on a test or staging host first.
 - MySQL 8.0 or 8.4 (tested: Percona Server 8.4.13) with performance_schema on (the default), added to PMM on the same
   host with `pmm-admin add mysql`, through 127.0.0.1, localhost or a socket. Remote hosts and TLS client options are
   skipped, and pmm-agent logs why.
+- PostgreSQL 13 to 17 (tested: Percona Distribution for PostgreSQL 17.12) added to PMM on the same host with
+  `pmm-admin add postgresql`; see [PostgreSQL requirements](#postgresql-requirements).
 - No new MySQL grants. It reuses the account PMM's mysqld_exporter already uses, with one read-only connection.
+
+## PostgreSQL requirements
+
+PostgreSQL services are watched in `rules` mode. `shadow` and `assist` fall back to `rules` and the agent log says why,
+until a PostgreSQL model exists. The rule values are untuned placeholders.
+
+- The postgres_exporter DSN must point at a local server (loopback or a Unix socket directory) and contain
+  `sslmode=disable`; a DSN without `sslmode` is refused. Incident Capture also refuses the service for any TLS
+  parameter, a remote host, a comma-separated host list, a `hostaddr` or `service` parameter, `PGHOSTADDR` in
+  pmm-agent's environment, or control characters in the credentials. It logs
+  `Incident capture skips the service: <reason>` once per credential change and never logs the DSN.
+- The sampler uses one read-only session: `statement_timeout` 200 ms, `lock_timeout` 100 ms, `application_name`
+  `pmm-atc`. No new grants; the `pg_monitor` role that PMM already requires is enough.
+- Add the service to PMM with a dedicated monitoring user, as PMM's own setup docs create (for example `pmm`). Sessions
+  and statements of that user are not counted, so an application that connects as the same user is invisible to
+  Incident Capture.
+- `pg_stat_statements` in `shared_preload_libraries`, and `CREATE EXTENSION pg_stat_statements` in the database the DSN
+  names, are needed for statement evidence. Without them the rest works, the `query_mean_ms` signal is empty and the agent log warns once with the reason.
+- `compute_query_id = on` (or `auto` with `pg_stat_statements` loaded) gives wait events a query id. PostgreSQL 13 has
+  none.
+
+Latency p50 and p99 panels are empty for PostgreSQL, which has no percentiles. The `engine` variable on the dashboards
+selects the engine.
 
 ## Get the build
 
@@ -94,8 +119,9 @@ Incident detail, Cost and health. From a source checkout the script is at `agent
 journalctl -u pmm-agent --since -10min | grep -i 'incident capture\|warm-up\|capture '
 ```
 
-- You should see `Warm-up: only hard limits trigger until <time>` for each MySQL service. Normal captures start
-  30 minutes after that, while it learns what normal looks like. Hard limits on disk and connections fire at once.
+- You should see `Warm-up: only hard limits trigger until <time>` for each MySQL or PostgreSQL service. Normal captures start
+  30 minutes after that, while it learns what normal looks like. Hard limits fire at once: disk and connections on MySQL;
+  disk, connections, long transactions and replication on PostgreSQL.
 - A service it cannot watch is logged as `Incident capture skips the service: <reason>`.
 - In PMM, Explore: `atc_mode` shows the mode for each service, and `atc_model_info` shows `round3-cba454d`.
 - Captures are logged as `Capture <id> started: type ..., cause ...` and appear on Incident detail.

@@ -1,0 +1,20 @@
+2026-12-20T12:09:06Z run 3: types_capture only, HEAD 89313a5
+atc-client:dev
+client is up in mode rules; waiting 40 s for the first scrapes
+psql:<stdin>:10: NOTICE:  role "pmm" has already been granted membership in role "pg_monitor" by role "postgres"
+psql:<stdin>:19: NOTICE:  extension "pg_stat_statements" already exists, skipping
+psql:<stdin>:24: NOTICE:  schema "faults" already exists, skipping
+psql:<stdin>:26: NOTICE:  relation "hot" already exists, skipping
+PostgreSQL is up; waiting 40 s for the first scrapes
+error: less than 20 GiB free on /var/lib/docker
+2026-12-20T12:10:29Z driver: types_capture run exited 0
+2026-12-22T07:24:02Z driver: run 3 attempt 2
+atc-client:dev
+client is up in mode rules; waiting 40 s for the first scrapes
+psql:<stdin>:10: NOTICE:  role "pmm" has already been granted membership in role "pg_monitor" by role "postgres"
+psql:<stdin>:19: NOTICE:  extension "pg_stat_statements" already exists, skipping
+psql:<stdin>:24: NOTICE:  schema "faults" already exists, skipping
+psql:<stdin>:26: NOTICE:  relation "hot" already exists, skipping
+PostgreSQL is up; waiting 40 s for the first scrapes
+types_capture: pass
+2026-12-22T09:40:40Z driver: types_capture run exited 0

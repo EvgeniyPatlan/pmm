@@ -68,7 +68,7 @@ client() {
   load_env
   docker container inspect atc-client >/dev/null 2>&1 && {
     docker exec atc-client pmm-admin unregister --force >/dev/null 2>&1 || true
-    docker rm -f atc-client >/dev/null
+    docker rm -fv atc-client >/dev/null
   }
   for v in atc-client-tmp atc-client-cfg; do
     docker volume rm "$v" >/dev/null 2>&1 || true
@@ -122,7 +122,7 @@ SQL
 }
 
 down() {
-  docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -f >/dev/null
+  docker ps -aq --filter "label=$LABEL" | xargs -r docker rm -fv >/dev/null
   docker volume ls -q --filter "label=$LABEL" | xargs -r docker volume rm >/dev/null
   docker network ls -q --filter "label=$LABEL" | xargs -r docker network rm >/dev/null
   echo "lab removed"
@@ -184,7 +184,7 @@ SB_THREADS=32
 ours() {  # name -> container id, only if it carries our label
   docker ps -aq --filter "label=$LABEL" --filter "name=^/$1\$"
 }
-rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -f "$id" >/dev/null; }
+rm_ours() { local id; id=$(ours "$1"); [ -z "$id" ] || docker rm -fv "$id" >/dev/null; }
 
 # sysbench container; args: name ("" = foreground, auto-removed), then sysbench arguments.
 # The password goes through a config file, not the command line.
@@ -346,6 +346,7 @@ broker_handle() {  # words of one request
     server) case "${2:-}" in stop) stop_container atc-server supervisord docker stop -t 10 && echo stopped ;; start) start_container atc-server && echo started ;; *) return 1 ;; esac ;;
     agent) case "${2:-}" in restart) agent_restart ;; *) return 1 ;; esac ;;
     atcdir) docker exec atc-client sh -c 'test -e /usr/local/percona/pmm/data/atc && echo exists || echo absent' ;;
+    pg) shift; pg_request "$@" ;;
     *) echo "unknown request" >&2; return 1 ;;
   esac
 }
@@ -354,15 +355,33 @@ quick_cleanup() {
   rm_ours atc-load; rm_ours atc-fault
   local id
   for n in atc-mysql atc-server; do id=$(ours "$n"); [ -z "$id" ] || docker start "$id" >/dev/null || true; done
+  # PostgreSQL only after a pg request in this run: a MySQL run leaves the PostgreSQL lab as it is.
+  if [ -n "${PG_SERVED:-}" ]; then
+    rm_ours atc-pg-load
+    id=$(ours atc-pg); [ -z "$id" ] || docker start "$id" >/dev/null || true
+    [ -z "$(ours atc-pg-fault)" ] || ( pg_fault_stop ) || true
+  fi
   # PMM's own vmagent may have been stopped by db_time_estimate if the tool died in between.
   docker exec atc-client sh -c 'for d in /proc/[0-9]*; do c=$(tr "\0" " " <"$d/cmdline" 2>/dev/null); case "$c" in "/usr/local/percona/pmm/exporters/vmagent "*) kill -CONT "${d#/proc/}" 2>/dev/null;; esac; done' || true
+}
+
+# Answers one request file; a pg request sets PG_SERVED for quick_cleanup. Runs in with_broker's shell, not a subshell.
+broker_serve() {  # request file
+  local f=$1 words status text
+  words=$(cat "$f")
+  [ "${words%% *}" != pg ] || PG_SERVED=1
+  # shellcheck disable=SC2086
+  if text=$(broker_handle $words 2>&1); then status=ok; else status=err; fi
+  printf '%s %s\n' "$status" "$(echo "$text" | tail -3 | tr '\n' ' ')" > "$f.tmp"
+  mv "$f.tmp" "${f%.req}.res"; rm -f "$f"
 }
 
 # Runs a spike module (scenarios or stage2) in the tool container and answers its requests until it ends.
 with_broker() {  # module, then its arguments
   local module=$1; shift
   load_env
-  local root free need=$((20 * 1024 * 1024 * 1024)) dir=results/scratch/ctl pid f status text
+  local root free need=$((20 * 1024 * 1024 * 1024)) dir=results/scratch/ctl pid f
+  PG_SERVED=
   root=$(docker info --format '{{.DockerRootDir}}'); free=$(df -B1 --output=avail "$root" | tail -1 | tr -dc 0-9)
   [ "$free" -ge "$need" ] || die "less than 20 GiB free on $root"
   free=$(df -B1 --output=avail . | tail -1 | tr -dc 0-9); [ "$free" -ge "$need" ] || die "less than 20 GiB free here"
@@ -373,10 +392,7 @@ with_broker() {  # module, then its arguments
   while kill -0 "$pid" 2>/dev/null; do
     for f in "$dir"/*.req; do
       [ -e "$f" ] || continue
-      # shellcheck disable=SC2046
-      if text=$(broker_handle $(cat "$f") 2>&1); then status=ok; else status=err; fi
-      printf '%s %s\n' "$status" "$(echo "$text" | tail -3 | tr '\n' ' ')" > "$f.tmp"
-      mv "$f.tmp" "${f%.req}.res"; rm -f "$f"
+      broker_serve "$f"
     done
     sleep 0.3
   done
@@ -404,6 +420,185 @@ demo_report() {  # [log]; default: the newest results/demo/demo-*.log
   tool python -m spike.demo_report "results/demo/$(basename "$log")"
 }
 
+# --- PostgreSQL: primary atc-pg (5432) and streaming replica atc-pg-replica (5433) in atc-net's namespace, pgbench
+# load in atc-pg-load and self-ending faults (lab/pg/fault.sh) in atc-pg-fault. Load and faults run as user app,
+# because the sampler leaves out its own user's (pmm) sessions. Passwords reach containers only by environment name. ---
+
+PG_IMG=percona/percona-distribution-postgresql:17@sha256:96ad7aafb3e3e231a6ba3bb33c4e4343442c82cee59b275ad8f21a3e0253aa1b  # 17.12.1
+PG_FLAGS=(-c shared_preload_libraries=pg_stat_statements -c compute_query_id=on -c max_connections=100)
+PG_CLIENTS=16
+PG_SCALE=10
+PG_FAULT_USAGE="usage: lab/lab.sh pg fault lock|conn|plan|idle_xact|temp|replica|none [n]"
+PG_USAGE="usage: lab/lab.sh pg up|down|max|load <percent>|load stop|fault <kind> [n]"
+
+usage2() { echo "$*" >&2; exit 2; }
+
+add_env() {  # appends a generated value for each variable .env lacks; the others stay as they are
+  ( umask 077
+    for v in "$@"; do grep -q "^$v=" .env || echo "$v=$(openssl rand -hex 12)" >> .env; done )
+}
+
+pg_root() {  # container, port, then psql arguments; superuser over loopback; stdin is passed only for -f -
+  local c=$1 port=$2 in=(); shift 2
+  [ "${*: -2}" != "-f -" ] || in=(-i)
+  PGPASSWORD=$PG_ROOT_PASS docker exec "${in[@]}" -e PGPASSWORD "$c" psql -X -q -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -p "$port" "$@"
+}
+pg_running() { docker ps -q --filter "label=$LABEL" --filter "name=^/$1\$"; }
+pg_alive() {  # container that must still be running a few seconds after its start
+  [ -n "$(pg_running "$1")" ] && return 0
+  docker logs "$1" 2>&1 | tail -3 >&2
+  echo "error: $1 is not running" >&2; return 1
+}
+pg_ready() { pg_root "$1" "$2" -tAc 'SELECT 1'; }
+pg_streaming() { [ "$(pg_root atc-pg-replica 5433 -tAc 'SELECT status FROM pg_stat_wal_receiver')" = streaming ]; }
+
+add_pg() {  # service name, port; the password goes to pmm-admin through the exec environment
+  docker exec atc-client pmm-admin list 2>/dev/null | grep -q " $1 " && return 0
+  docker exec -e PG_PMM_PASS atc-client sh -c \
+    'exec pmm-admin add postgresql --username=pmm --password="$PG_PMM_PASS" --host=127.0.0.1 --port="$1" --service-name="$0"' "$1" "$2"
+}
+
+pg_up() {
+  add_env PG_ROOT_PASS PG_PMM_PASS PG_APP_PASS PG_REPL_PASS; load_env
+  [ -n "$(ours atc-net)" ] && [ -n "$(ours atc-client)" ] || die "the lab is not up; run 'lab/lab.sh up' first"
+  for v in atc-pg-data atc-pg-replica-data; do docker volume create --label "$LABEL" "$v" >/dev/null; done
+  [ -n "$(ours atc-pg)" ] ||
+    POSTGRES_PASSWORD=$PG_ROOT_PASS "${RUN[@]}" --name atc-pg --network container:atc-net --cpus 2 --memory 2g \
+      -e POSTGRES_PASSWORD -v atc-pg-data:/data/db "$PG_IMG" "${PG_FLAGS[@]}" >/dev/null
+  # Ready over TCP only once the entrypoint's init server (socket only) has stopped.
+  wait_for "PostgreSQL" 180 pg_ready atc-pg 5432
+  PGPASSWORD=$PG_ROOT_PASS docker exec -i -e PGPASSWORD -e PG_PMM_PASS -e PG_APP_PASS -e PG_REPL_PASS atc-pg \
+    psql -X -q -U postgres -h 127.0.0.1 -d postgres -f - < lab/pg/init.sql >/dev/null
+  [ -n "$(ours atc-pg-replica)" ] ||
+    PGPASSWORD=$PG_REPL_PASS "${RUN[@]}" --name atc-pg-replica --network container:atc-net --cpus 1 --memory 1g \
+      -e PGPASSWORD -v atc-pg-replica-data:/data/db --entrypoint bash "$PG_IMG" -c \
+      '[ -s "$PGDATA/PG_VERSION" ] || pg_basebackup -h 127.0.0.1 -p 5432 -U replicator -D "$PGDATA" -R -X stream || exit 1
+       chmod 0700 "$PGDATA" && exec postgres "$@"' replica -c port=5433 "${PG_FLAGS[@]}" >/dev/null
+  wait_for "the PostgreSQL replica to stream" 180 pg_streaming
+  wait_for "PostgreSQL registration" 120 add_pg lab-pg-1 5432
+  wait_for "PostgreSQL replica registration" 120 add_pg lab-pg-replica-1 5433
+  echo "PostgreSQL is up; waiting 40 s for the first scrapes"; sleep 40
+}
+
+pg_down() {  # only the PostgreSQL containers and volumes; PMM keeps the rest of the lab
+  local id
+  load_env
+  id=$(ours atc-client)
+  if [ -n "$id" ]; then
+    for s in lab-pg-replica-1 lab-pg-1; do
+      docker exec "$id" pmm-admin remove postgresql "$s" >/dev/null 2>&1 || echo "note: $s was not registered" >&2
+    done
+  fi
+  for c in atc-pg-fault atc-pg-load atc-pg-replica atc-pg; do rm_ours "$c"; done
+  for v in atc-pg-replica-data atc-pg-data; do
+    docker volume ls -q --filter "label=$LABEL" --filter "name=^$v\$" | xargs -r docker volume rm >/dev/null
+  done
+  echo "PostgreSQL removed"
+}
+
+# pgbench as app; args: name ("" = foreground, auto-removed), then pgbench arguments.
+pgb() {
+  local name=$1 run=(docker run --rm -i); shift
+  [ -z "$name" ] || run=(docker run -d --name "$name")
+  PGPASSWORD=$PG_APP_PASS "${run[@]}" --label "$LABEL" --network container:atc-net --cpus 2 \
+    -e PGPASSWORD -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER=app -e PGDATABASE=app \
+    --entrypoint pgbench "$PG_IMG" "$@"
+}
+
+pg_prepare() {
+  [ -n "$(ours atc-pg)" ] || die "no atc-pg; run 'lab/lab.sh pg up' first"
+  [ "$(pg_root atc-pg 5432 -d app -tAc "SELECT to_regclass('public.pgbench_accounts') IS NOT NULL")" = t ] ||
+    pgb "" -i -q -s "$PG_SCALE" >&2
+}
+
+pg_measure_max_rate() {
+  pg_prepare
+  local out tps
+  out=$(pgb "" -n -c "$PG_CLIENTS" -j 4 -T 60 -P 10 2>&1) || { echo "$out" | tail -3 >&2; die "pgbench max-rate run failed"; }
+  tps=$(echo "$out" | sed -nE 's/^tps = ([0-9.]+) .*/\1/p' | head -1)
+  [ -n "$tps" ] || die "could not read the pgbench rate"
+  mkdir -p results
+  printf '{"tps": %s, "clients": %s, "scale": %s, "seconds": 60, "workload": "tpcb-like", "measured_at": "%s", "host_load_at_measure": "%s", "note": "unrelated benchmarks share this host; indicative"}\n' \
+    "$tps" "$PG_CLIENTS" "$PG_SCALE" "$(date -u +%FT%TZ)" "$(cut -d' ' -f1-3 /proc/loadavg)" > results/pg_max_rate.json
+}
+
+pg_load_start() {  # percent of the measured max; detached in container atc-pg-load until pg load stop
+  local pct=$1 tps rate
+  [[ "$pct" =~ ^[0-9]+$ ]] && [ "$pct" -ge 1 ] && [ "$pct" -le 100 ] || usage2 "$PG_USAGE"
+  pg_prepare
+  [ -f results/pg_max_rate.json ] || pg_measure_max_rate
+  tps=$(sed -nE 's/.*"tps": ([0-9.]+).*/\1/p' results/pg_max_rate.json)
+  rate=$(awk -v t="$tps" -v p="$pct" 'BEGIN{r=int(t*p/100+0.5); print (r<1)?1:r}')
+  rm_ours atc-pg-load
+  pgb atc-pg-load -n -c "$PG_CLIENTS" -j 4 -R "$rate" -T 86400 -P 1 >/dev/null
+  sleep 3
+  pg_alive atc-pg-load || return 1
+  echo "pg load $pct percent = $rate tps"
+}
+
+# A stopped plan fault has its pkey back and a stopped replica fault its replay running, even after a kill.
+pg_repair_pkey() { pg_root atc-pg 5432 -d app -v lock_timeout=10s -f - < lab/pg/repair.sql; }
+pg_repair() {
+  [ -z "$(ours atc-pg)" ] || wait_for "pgbench_accounts_pkey" 60 pg_repair_pkey
+  [ -z "$(ours atc-pg-replica)" ] || pg_root atc-pg-replica 5433 -d postgres -tAc 'SELECT pg_wal_replay_resume()' >/dev/null ||
+    echo "warning: could not resume replay on atc-pg-replica" >&2
+}
+
+# docker stop first: fault.sh ends its sessions and undoes the fault on SIGTERM; pg_repair covers a kill.
+pg_fault_stop() {
+  local id; id=$(ours atc-pg-fault)
+  [ -z "$id" ] || { docker stop -t 90 "$id" >/dev/null; docker rm -fv "$id" >/dev/null; }
+  pg_repair
+}
+
+pg_fault_start() {  # kind, n (0 = the fault's default)
+  local kind=$1 n=$2 root=()
+  [ -n "$(ours atc-pg)" ] || die "no atc-pg; run 'lab/lab.sh pg up' first"
+  pg_fault_stop
+  [ "$kind" != plan ] || [ -n "$(pg_running atc-pg-load)" ] || echo "note: plan shows only with 'lab/lab.sh pg load' running" >&2
+  [ "$kind" != replica ] || { [ -n "$(ours atc-pg-replica)" ] || die "no atc-pg-replica"; root=(-e PG_ROOT_PASS); }
+  PGPASSWORD=$PG_APP_PASS docker run -d --name atc-pg-fault --label "$LABEL" --network container:atc-net --cpus 1 --memory 1g \
+    -e PGPASSWORD -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER=app -e PGDATABASE=app "${root[@]}" \
+    -v "$PWD/lab/pg:/lab-pg:ro" --entrypoint bash "$PG_IMG" /lab-pg/fault.sh "$kind" "$n" >/dev/null
+  sleep 4
+  docker logs atc-pg-fault 2>&1 | tail -2
+  pg_alive atc-pg-fault
+}
+
+pg_fault() {
+  local kind=${1:-} n=${2:-0}
+  case "$kind" in lock|conn|plan|idle_xact|temp|replica|none) ;; *) usage2 "$PG_FAULT_USAGE" ;; esac
+  [ $# -le 2 ] && [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -le 200 ] && { [ -z "${2:-}" ] || [ "$n" -ge 1 ]; } || usage2 "$PG_FAULT_USAGE"
+  load_env
+  if [ "$kind" = none ]; then pg_fault_stop; echo stopped; else pg_fault_start "$kind" "$n"; fi
+}
+
+# The PostgreSQL words stage2 may send through the broker; creating or removing the services stays with the host user.
+pg_request() {  # fault <kind> [n] | load <percent>|stop | kill | start
+  case "${1:-}" in
+    fault) case "${2:-}" in lock|conn|plan|idle_xact|temp|replica|none) shift; pg_fault "$@" ;; *) return 1 ;; esac ;;
+    load) case "${2:-}" in stop) rm_ours atc-pg-load; echo stopped ;; *) [ $# -eq 2 ] && [[ "$2" =~ ^[0-9]+$ ]] && pg_load_start "$2" ;; esac ;;
+    kill) [ $# -eq 1 ] && stop_container atc-pg postgres docker kill -s KILL && echo killed ;;
+    start) [ $# -eq 1 ] && start_container atc-pg && echo started ;;
+    *) return 1 ;;
+  esac
+}
+
+pg() {
+  case "${1:-}" in
+    up) pg_up ;;
+    down) pg_down ;;
+    max) load_env; pg_measure_max_rate; cat results/pg_max_rate.json ;;
+    load)
+      case "${2:-}" in
+        stop) load_env; rm_ours atc-pg-load; echo stopped ;;
+        *) load_env; pg_load_start "${2:-}" ;;
+      esac ;;
+    fault) shift; pg_fault "$@" ;;
+    *) usage2 "$PG_USAGE" ;;
+  esac
+}
+
 case "${1:-}" in
   up) shift; up "$@" ;;
   down|status|dashboards) "$1" ;;
@@ -414,6 +609,7 @@ case "${1:-}" in
   unit) shift; unit "$@" ;;
   load) shift; load "$@" ;;
   fault) shift; fault "$@" ;;
+  pg) shift; pg "$@" ;;
   quick) shift; quick "$@" ;;
   stage2) shift; stage2 "$@" ;;
   starts) shift; starts "$@" ;;
@@ -422,5 +618,5 @@ case "${1:-}" in
   retest) shift; retest "$@" ;;
   overhead) shift; overhead "$@" ;;
   calibrate) shift; calibrate "$@" ;;
-  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|starts <from> <to>|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
+  *) die "usage: lab/lab.sh up [--atc MODE]|down|status|dashboards|login [--show]|client-image|client --atc MODE|tool <command>|unit <command>|load <percent>|max|stop|fault lock|conn|plan|none [sessions]|pg up|down|max|load <percent>|load stop|fault <kind> [n]|demo [lock|plan|conn...]|demo-report [log]|quick [scenario...]|stage2 [scenario...]|starts <from> <to>|retest [scenario...]|overhead [30|70|lock...] [--pairs N] [--minutes M]|calibrate --closed-loop-tps T" ;;
 esac

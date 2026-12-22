@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -361,7 +361,7 @@ func (s *service) burstJob(kind scrape.Kind) (*scrape.Job, bool) {
 // allowedCollectors are the engine's burst collectors of all incident types, in the order the types list them.
 func allowedCollectors(eng engine.Engine) []string {
 	var out []string
-	for _, kind := range scrape.Kinds {
+	for _, kind := range eng.Kinds() {
 		collectors, _, _ := eng.Burst(kind)
 		for _, c := range collectors {
 			if !slices.Contains(out, c) {

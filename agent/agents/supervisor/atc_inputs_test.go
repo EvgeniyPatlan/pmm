@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -49,7 +49,7 @@ func atcSupervisor(t *testing.T) *Supervisor {
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	cfg := config.NewStorage(&config.Config{
-		Paths:         config.Paths{TempDir: t.TempDir(), VMAgent: "sleep", MySQLdExporter: "sleep"},
+		Paths:         config.Paths{TempDir: t.TempDir(), VMAgent: "sleep", MySQLdExporter: "sleep", PostgresExporter: "sleep"},
 		Ports:         config.Ports{Min: 65300, Max: 65399},
 		Server:        config.Server{Address: "localhost:8443", Username: "admin", Password: "secret"},
 		LogLinesCount: 1,
@@ -176,4 +176,45 @@ func TestReservePortUsesRegistry(t *testing.T) {
 
 	require.NoError(t, s.ReleasePort(port))
 	require.Error(t, s.ReleasePort(port))
+}
+
+const testPostgresDSN = "postgres://pmm:x@127.0.0.1:5432/postgres?sslmode=disable"
+
+func postgresState(env []string) *agentv1.SetStateRequest {
+	st := atcState("scrape-1", defaultVMEnv)
+	st.AgentProcesses["pg1"] = &agentv1.SetStateRequest_AgentProcess{
+		Type: inventoryv1.AgentType_AGENT_TYPE_POSTGRES_EXPORTER,
+		Args: []string{"30"},
+		Env:  env,
+	}
+	return st
+}
+
+func TestPublishATCInputsPostgresDSN(t *testing.T) {
+	s := atcSupervisor(t)
+	ch := s.ATCInputs()
+
+	s.SetState(t.Context(), postgresState([]string{"FOO=1", "DATA_SOURCE_NAME=" + testPostgresDSN}))
+	in, ok := receive(t, ch)
+	require.True(t, ok)
+	assert.Equal(t, testPostgresDSN, in.PostgresDSN["pg1"])
+
+	s.SetState(t.Context(), postgresState([]string{"FOO=1", "DATA_SOURCE_NAME=" + testPostgresDSN}))
+	_, ok = receive(t, ch)
+	assert.False(t, ok, "an unchanged state publishes nothing")
+
+	s.SetState(t.Context(), postgresState([]string{"FOO=1", "DATA_SOURCE_NAME=" + testPostgresDSN + "&x=1"}))
+	in, ok = receive(t, ch)
+	require.True(t, ok, "a changed DSN publishes again")
+	assert.Equal(t, testPostgresDSN+"&x=1", in.PostgresDSN["pg1"])
+}
+
+func TestPublishATCInputsPostgresWithoutDSN(t *testing.T) {
+	s := atcSupervisor(t)
+	ch := s.ATCInputs()
+
+	s.SetState(t.Context(), postgresState([]string{"FOO=1"}))
+	in, ok := receive(t, ch)
+	require.True(t, ok)
+	assert.NotContains(t, in.PostgresDSN, "pg1")
 }

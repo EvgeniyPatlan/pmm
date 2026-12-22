@@ -13,3 +13,8 @@ Stage-2 dashboards for the incident capture feature (`agent/agents/atc`): Incide
   detection tables read `atc_incident_query_seconds` and `atc_incident_signal_value`, which the agent exports while an
   incident is open and for 10 minutes after it ends. A digest links to its Query Analytics details (PMM's perfschema
   agent uses the digest as the query id).
+- Every dashboard has an `engine` variable (`label_values(atc_mode, engine)`, default All) before `service_name`, which
+  it filters. `check.py` requires `engine=~"$engine"` in every `atc_*` selector; the only exemption is
+  `atc_burst_mysql_global_status_threads_running`, whose series carry the exporter's labels and no `engine`. Incident
+  Detail ends with a collapsed "PostgreSQL" row holding "Lock waiters and idle in transaction", which also filters
+  `engine="postgresql"` and so is empty for MySQL.

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -17,6 +17,8 @@ package engine
 
 import (
 	"context"
+
+	"github.com/sirupsen/logrus"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/explain"
@@ -50,11 +52,13 @@ type Engine interface {
 	Signals() []string
 	Targets(scrapeConfig string) ([]scrape.Target, error)
 	Credential(in supervisor.ATCInputs, agentID string) (string, bool)
-	NewSource(cred string) (Source, error)
+	NewSource(cred string, l *logrus.Entry) (Source, error)
 	NewDetector(p detect.RuleParams) Detector
 	// Rules are the stand-alone rule parameters of the engine.
 	Rules() detect.RuleParams
 	Model() (detect.Model, error)
 	Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation
 	Burst(kind scrape.Kind) ([]string, int, bool)
+	// Kinds are the engine's incident types in burst-priority order; the first type's first collector is the burst's required first collector.
+	Kinds() []scrape.Kind
 }

@@ -229,6 +229,50 @@ def test_repeat_restarts_the_agent_before_each_run_of_a_burst_scenario(name, fre
     assert order == (["agent", "run"] * 3 if fresh else ["run"] * 3)
 
 
+def test_pg_storm_fills_connections():
+    assert S.ENGINES["postgresql"].storm_args == ("80",)
+    env = FakeEnv()
+    env.engine = S.ENGINES["postgresql"]
+    S._storm(env)
+    assert env.calls == [("pg", "fault", "lock", "80")]
+    mysql = FakeEnv()
+    S._storm(mysql)
+    assert mysql.calls == [("fault", "lock", "200")]
+
+
+def _named_fn(name):
+    fn = lambda env: {"name": name, "result": "pass", "evidence": {}}
+    fn.__name__ = name
+    return fn
+
+
+def _repeat_recording(name, tmp_path, monkeypatch):
+    monkeypatch.setattr(S, "FRESH_SETTLE_S", 0)
+    env = FakeEnv()
+    order = []
+    real_host, real_sleep = env.host, env.sleep
+    env.host = lambda *w, **kw: (order.append(w[0]), real_host(*w, **kw))[1]
+    env.sleep = lambda s: (order.append(("sleep", s)), real_sleep(s))[1]
+
+    def run(env, f, limit=None):
+        order.append("run")
+        return f(env)
+    S.repeat(env, _named_fn(name), tmp_path / "x.json", runs=3, run=run)
+    return order
+
+
+def test_types_capture_waits_out_warmup_once(tmp_path, monkeypatch):
+    order = _repeat_recording("types_capture", tmp_path, monkeypatch)
+    assert order == ["agent", ("sleep", 0), ("sleep", S.AGENT_WARMUP_S), "run", "run", "run"]
+    assert S.AGENT_WARMUP_S == 1800
+
+
+def test_lock_capture_still_fresh_each_run(tmp_path, monkeypatch):
+    order = _repeat_recording("lock_capture", tmp_path, monkeypatch)
+    assert order == ["agent", ("sleep", 0), "run"] * 3
+    assert ("sleep", S.AGENT_WARMUP_S) not in order
+
+
 def test_repeat_passes_stage2_limits_long_enough_for_guards_hold(tmp_path):
     seen = {}
     fn = lambda env: {"name": "guards_hold", "result": "pass", "evidence": {}}
@@ -491,3 +535,276 @@ def test_judge_shadow_counts_firings_not_samples():
     rules = [(T0 + 5 * i, 1.0 if i in (3, 4) else 0.0) for i in range(120)]
     r = S.judge_shadow(1, [T0 + 16], rules)
     assert r["result"] == "pass" and r["evidence"]["rules_fired"] == 2
+
+
+# ---- PostgreSQL (--engine postgresql) ------------------------------------------------------
+
+PG = "lab-pg-1"
+PG_REPLICA = "lab-pg-replica-1"
+
+
+def _types_steps(incident_for):
+    """One step per PostgreSQL fault, 1000 s apart; incident_for(fault, cause, fault_at) gives its incidents."""
+    steps = []
+    for i, (fault, cause, service, due) in enumerate(S.PG_TYPES):
+        at = T0 + 1000 * i
+        steps.append({"fault": fault, "cause": cause, "service": service, "fault_at": at, "due_s": due,
+                      "incidents": incident_for(fault, cause, at)})
+    return steps
+
+
+def _on_time(fault, cause, at):
+    return [{"start": at + 30, "id": f"{fault}-1", "type": "x", "cause": cause}]
+
+
+def test_pg_types_are_the_six_causes_in_order():
+    assert [(c, s) for _f, c, s, _d in S.PG_TYPES] == [
+        ("lock_contention", PG), ("connection_storm", PG), ("plan_regression", PG),
+        ("long_transaction", PG), ("temp_files", PG), ("replication_lag", PG_REPLICA)]
+    assert {c: d for _f, c, _s, d in S.PG_TYPES} == {
+        "lock_contention": 120, "connection_storm": 120, "plan_regression": 120,
+        "long_transaction": 420, "temp_files": 120, "replication_lag": 120}
+
+
+def test_judge_types():
+    assert S.judge_types(_types_steps(_on_time))["result"] == "pass"
+
+    def missing_temp(fault, cause, at):
+        return [] if fault == "temp" else _on_time(fault, cause, at)
+    r = S.judge_types(_types_steps(missing_temp))
+    assert r["result"] == "fail" and "temp" in r["evidence"]["reason"], r
+
+    def wrong_conn(fault, cause, at):
+        return [{"start": at + 5, "id": "c", "type": "unknown", "cause": "unknown"}] if fault == "conn" else _on_time(fault, cause, at)
+    r = S.judge_types(_types_steps(wrong_conn))
+    assert r["result"] == "fail" and "conn" in r["evidence"]["reason"] and "temp" not in r["evidence"]["reason"], r
+
+    def late(fault, cause, at):
+        return [{"start": at + 130, "id": "l", "type": "x", "cause": cause}] if fault == "replica" else _on_time(fault, cause, at)
+    r = S.judge_types(_types_steps(late))
+    assert r["result"] == "fail" and "replica" in r["evidence"]["reason"], r
+
+
+def test_judge_types_gives_long_transaction_420_s():
+    def at_400(fault, cause, at):
+        return [{"start": at + 400, "id": "t", "type": "x", "cause": cause}] if fault == "idle_xact" else _on_time(fault, cause, at)
+    assert S.judge_types(_types_steps(at_400))["result"] == "pass"
+
+    def at_430(fault, cause, at):
+        return [{"start": at + 430, "id": "t", "type": "x", "cause": cause}] if fault == "idle_xact" else _on_time(fault, cause, at)
+    r = S.judge_types(_types_steps(at_430))
+    assert r["result"] == "fail" and "idle_xact" in r["evidence"]["reason"], r
+
+
+def test_judge_types_without_incident_info_is_inconclusive():
+    def no_info(fault, cause, at):
+        return [{"start": at + 5, "id": "n", "type": None, "cause": None}] if fault == "plan" else _on_time(fault, cause, at)
+    assert S.judge_types(_types_steps(no_info))["result"] == "inconclusive"
+
+
+def _pg_env(answers=None):
+    env = FakeEnv({"atc_mode": series(1, mode="rules"), **(answers or {})})
+    env.engine = S.ENGINES["postgresql"]
+    return env
+
+
+def test_engine_selects_service(monkeypatch):
+    """--engine postgresql: lock_capture storms with `lab.sh pg fault lock 80` and reads lab-pg-1's series."""
+    env = _pg_env()
+    monkeypatch.setattr("spike.labenv.Env", lambda: env)
+    ran = []
+
+    def repeat(env_, fn, path, **kw):
+        ran.append((fn.__name__, str(path)))
+        return fn(env_)
+    monkeypatch.setattr(S, "repeat", repeat)
+    S.main(["--engine", "postgresql", "lock_capture"])
+    assert [n for n, _p in ran] == ["lock_capture"]
+    assert "stage2-pg" in ran[0][1]
+    assert ("pg", "fault", "lock", "80") in env.calls and ("pg", "fault", "none") in env.calls
+    assert not any(w[:1] == ("fault",) for w in env.calls), env.calls
+    incident_q = [e for e, _a in env.queries if "atc_incident_start_timestamp_seconds" in e]
+    assert incident_q and all(f'service_name="{PG}"' in e for e in incident_q), incident_q
+
+
+def test_mysql_is_the_default_engine(monkeypatch):
+    env = FakeEnv({"atc_mode": series(1, mode="rules")})
+    monkeypatch.setattr("spike.labenv.Env", lambda: env)
+    ran = []
+    monkeypatch.setattr(S, "repeat", lambda env_, fn, path, **kw: (ran.append(str(path)), fn(env_))[1])
+    S.main(["lock_capture"])
+    assert ("fault", "lock", "200") in env.calls and ("fault", "none") in env.calls
+    assert not any(w[:1] == ("pg",) for w in env.calls)
+    assert ran[0].endswith("/stage2/lock_capture.json")
+    assert not any("service_name" in e for e, _a in env.queries)
+
+
+def test_engine_scenario_lists(monkeypatch):
+    monkeypatch.setattr("spike.labenv.Env", lambda: FakeEnv())
+    ran = []
+    monkeypatch.setattr(S, "repeat", lambda env_, fn, path, **kw: (ran.append(fn.__name__), {"result": "pass"})[1])
+    S.main(["--engine", "postgresql"])
+    assert ran == ["lock_capture", "types_capture", "up_unchanged", "guards_hold", "kill_tests", "off_is_off"]
+    ran.clear()
+    S.main([])
+    assert ran == ["lock_capture", "up_unchanged", "guards_hold", "kill_tests", "shadow_logs", "off_is_off"]
+
+
+@pytest.mark.parametrize("argv,word", [
+    (["--engine", "postgresql", "shadow_logs"], "shadow_logs"),
+    (["types_capture"], "types_capture"),
+    (["--engine", "oracle"], "oracle"),
+])
+def test_scenarios_of_another_engine_are_refused(argv, word, capsys):
+    with pytest.raises(SystemExit) as e:
+        S.main(argv)
+    assert e.value.code == 2 and word in capsys.readouterr().err
+
+
+def _types_env(cause_for=None, start_after=20):
+    """Each fault's incident starts start_after s after the fault, on the fault's service, with cause_for(fault)."""
+    faults = []
+    env = _pg_env()
+    by_fault = {f: (c, s) for f, c, s, _d in S.PG_TYPES}
+    cause_for = cause_for or (lambda f: by_fault[f][0])
+
+    def starts(t):
+        out = []
+        for i, (fault, at) in enumerate(faults):
+            if t >= at + start_after:
+                out += series(at + start_after, id=f"inc-{i}", service_name=by_fault[fault][1])
+        return out
+
+    real_query = env.query
+
+    def query(expr, at=None):
+        if expr.startswith("atc_incident_info{"):
+            inc = expr.split('id="')[1].split('"')[0]
+            fault = faults[int(inc.split("-")[1])][0]
+            return series(1, id=inc, type="x", cause=cause_for(fault))
+        if "atc_incident_start_timestamp_seconds" in expr:
+            svc = expr.split('service_name="')[1].split('"')[0]
+            return [s for s in starts(env.t) if s["metric"]["service_name"] == svc]
+        return real_query(expr, at)
+    env.query = query
+    real_host = env.host
+
+    def host(*words, **kw):
+        if words[:2] == ("pg", "fault") and words[2] != "none":
+            faults.append((words[2], env.t))
+        return real_host(*words, **kw)
+    env.host = host
+    return env
+
+
+def test_types_capture_runs_each_fault_alone_with_a_calm_gap():
+    env = _types_env()
+    r = S.types_capture(env)
+    assert r["result"] == "pass", r
+    pg = [w for w in env.calls if w[:1] == ("pg",)]
+    faults = [w[2] for w in pg if w[1] == "fault" and w[2] != "none"]
+    assert faults == [f for f, _c, _s, _d in S.PG_TYPES]
+    fault_words = [w for w in pg if w[1] == "fault"]
+    for i, w in enumerate(fault_words):
+        if w[2] != "none":
+            assert fault_words[i + 1] == ("pg", "fault", "none"), fault_words
+    assert pg[0][:2] == ("pg", "load") and pg[-1] == ("pg", "load", "stop"), pg
+
+
+def test_types_capture_has_no_calm_gap_after_the_last_fault(monkeypatch):
+    env = _types_env()
+    gaps = []
+    real_sleep = env.sleep
+    monkeypatch.setattr(env, "sleep", lambda s: (gaps.append(s) if s == S.STORM_GAP_S else None, real_sleep(s))[1])
+    S.types_capture(env)
+    assert len(gaps) == len(S.PG_TYPES) - 1
+
+
+def test_pg_lock_capture_counts_only_lab_pg_1s_burst_series():
+    env = _pg_env()
+    S.lock_capture(env)
+    burst = [e for e, _a in env.queries if "atc_burst_pg_" in e]
+    assert burst and all(f'service_name="{PG}"' in e for e in burst), burst
+
+
+def test_types_capture_names_the_fault_with_the_wrong_cause():
+    env = _types_env(cause_for=lambda f: "unknown" if f == "temp" else dict(
+        (x[0], x[1]) for x in S.PG_TYPES)[f])
+    r = S.types_capture(env)
+    assert r["result"] == "fail" and "temp" in r["evidence"]["reason"], r
+    assert env.calls[-1] == ("pg", "load", "stop")
+
+
+def test_types_capture_needs_rules_mode():
+    env = _pg_env({"atc_mode": series(1, mode="off")})
+    assert S.types_capture(env)["result"] == "inconclusive"
+    assert not env.calls
+
+
+def test_pg_kill_tests_kill_postgresql_not_mysql(monkeypatch):
+    monkeypatch.setattr(S, "wait_healthy", lambda env, since=None: (True, {}, 0))
+    monkeypatch.setattr(S, "burst_vmagents", lambda env: [])
+    env = _pg_env()
+    r = S.kill_tests(env)
+    assert [c["name"] for c in r["evidence"]["cases"]] == ["kill_pmm_agent", "kill_vmagent", "kill_postgresql", "kill_server"]
+    assert ("pg", "kill") in env.calls and ("pg", "start") in env.calls
+    assert not any(w[:1] == ("mysql",) for w in env.calls)
+
+
+def _pg_conn_env(free_before, free_during, burst, guard):
+    """The conn fault holds sessions: while it runs atc_connections reads free_during, else free_before."""
+    state = {"on": False}
+    env = _pg_env({
+        "atc_connections": lambda t: series(free_during if state["on"] else free_before),
+        "atc_guard_active": lambda t: series(guard if state["on"] else 0),
+        "max_over_time(atc_burst_active": lambda t: series(burst if state["on"] else 0),
+    })
+    real_host = env.host
+
+    def host(*words, **kw):
+        if words[:2] == ("pg", "fault"):
+            state["on"] = words[2] == "conn"
+        return real_host(*words, **kw)
+    env.host = host
+    return env
+
+
+@pytest.mark.parametrize("free_during,burst,guard,word", [
+    (2, 0, 1, True),
+    (2, 1, 1, False),           # a burst started with 2 free
+    (6, 0, 1, None),            # the conn fault did not get free below 4
+    (2, 0, 0, None),            # no burst, but not the connection guard that blocked it
+])
+def test_pg_connection_guard_check_uses_the_conn_fault(free_during, burst, guard, word):
+    env = _pg_conn_env(free_before=90, free_during=free_during, burst=burst, guard=guard)
+    assert S._connection_guard_blocks(env) is word
+    conn = [w for w in env.calls if w[:3] == ("pg", "fault", "conn")]
+    assert conn == [("pg", "fault", "conn", str(90 - S.FREE_FOR_BLOCK + 1))], env.calls
+    assert env.calls[-1] == ("pg", "fault", "none")
+
+
+def test_pg_connection_guard_check_reads_only_the_faults_window():
+    """The conn fault's sessions end after STORM_S; a burst after that is allowed and must not count."""
+    env = _pg_conn_env(free_before=90, free_during=2, burst=0, guard=1)
+    sent = {}
+    real_host = env.host
+
+    def host(*words, **kw):
+        if words[:3] == ("pg", "fault", "conn"):
+            sent["t"] = env.t
+        return real_host(*words, **kw)
+    env.host = host
+    S._connection_guard_blocks(env)
+    end = sent["t"] + S.STORM_S - 5
+    for metric, width in (("atc_burst_active", S.STORM_S - 5), ("atc_guard_active", S.STORM_S - 5),
+                          ("max_over_time(atc_connections", S.STORM_S - 20)):
+        reads = [(e, a) for e, a in env.queries if metric in e]
+        assert reads, metric
+        for expr, at in reads:
+            assert at == end and f"[{width}s]" in expr and f'service_name="{PG}"' in expr, (expr, at)
+
+
+def test_pg_connection_guard_check_without_a_free_count_runs_no_fault():
+    env = _pg_env()
+    assert S._connection_guard_blocks(env) is None
+    assert not any(w[:3] == ("pg", "fault", "conn") for w in env.calls)
