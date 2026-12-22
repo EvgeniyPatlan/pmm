@@ -151,19 +151,27 @@ def _report(res: dict, rules, assist, cmp: dict, valid: dict) -> list[str]:
     return lines + [f"- {r}" for r in c["reasons"]]
 
 
-def score(min_faults: int = MIN_FAULTS) -> int:
-    doc = data.check_freeze(data.freeze_path(TEST_SET))
-    out = data.RESULTS / "round4"
-    params = json.loads((out / "params.json").read_text())
-    base = data.RESULTS / TEST_SET
+def sealed_test_set(test_set: str) -> tuple[dict, list]:
+    """The pre-registration seal, shared by every round's score: the freeze file of `test_set` must verify
+    (data.check_freeze), be older than the first test recording, and the set must hold recordings. Returns the
+    freeze document and the loaded set."""
+    doc = data.check_freeze(data.freeze_path(test_set))
+    base = data.RESULTS / test_set
     metas = [json.loads((p / "meta.json").read_text()) for p in base.iterdir() if (p / "meta.json").exists()] \
         if base.is_dir() else []
     first = min((m["started"] for m in metas if "started" in m), default=None)
     if first is not None and doc["created"] >= first:
         raise SystemExit("the freeze is not older than the first test recording")
-    test = data.load_set(TEST_SET)
+    test = data.load_set(test_set)
     if not test:
         raise SystemExit("no test recordings")
+    return doc, test
+
+
+def score(min_faults: int = MIN_FAULTS) -> int:
+    doc, test = sealed_test_set(TEST_SET)
+    out = data.RESULTS / "round4"
+    params = json.loads((out / "params.json").read_text())
     a = params["assist"]
     w = np.array(params["classifier"]["w"])
     rules = detect.evaluate(baseline_policy(), test)

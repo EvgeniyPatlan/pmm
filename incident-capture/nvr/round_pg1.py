@@ -123,18 +123,11 @@ def _report(res: dict, rules, assist, cmp: dict, valid: dict) -> list[str]:
 
 
 def score(min_faults: int = MIN_FAULTS) -> int:
-    doc = data.check_freeze(data.freeze_path(TEST_SET))
+    doc, test = round4.sealed_test_set(TEST_SET)
     out = data.RESULTS / "round_pg1"
+    if (out / "score.json").exists():
+        raise SystemExit("round PG-1 is already scored; the held-out set is scored once")
     params = json.loads((out / "params.json").read_text())
-    base = data.RESULTS / TEST_SET
-    metas = [json.loads((p / "meta.json").read_text()) for p in base.iterdir() if (p / "meta.json").exists()] \
-        if base.is_dir() else []
-    first = min((m["started"] for m in metas if "started" in m), default=None)
-    if first is not None and doc["created"] >= first:
-        raise SystemExit("the freeze is not older than the first test recording")
-    test = data.load_set(TEST_SET)
-    if not test:
-        raise SystemExit("no test recordings")
     a = params["assist"]
     w = np.array(params["classifier"]["w"])
     rules = detect.evaluate(baseline_policy(), test)

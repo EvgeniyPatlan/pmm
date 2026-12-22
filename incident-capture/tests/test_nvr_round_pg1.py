@@ -202,3 +202,25 @@ def test_main_writes_pg1_golden(tmp_path):
     assert doc["source"]["recording"] == "rec-pg1.jsonl" and "assist_rules_only" in doc["rows"][0]
     with pytest.raises(SystemExit):
         golden.main([str(rec), str(pj), str(out), "--classifier", str(pj)])
+
+
+def test_score_refuses_a_second_scoring(frozen_dir, monkeypatch):
+    frozen_for_score(frozen_dir)
+    monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: [synth(seed=1)])
+    monkeypatch.setattr(round_pg1, "baseline_policy", lambda: Stub(8))
+    monkeypatch.setattr(round_pg1, "assist_policy", lambda w, b, s, h, c: Stub(5))
+    round_pg1.score(min_faults=2)
+    with pytest.raises(SystemExit, match="already scored"):
+        round_pg1.score(min_faults=2)
+
+
+def test_prep_and_classifier_follow_n_ratio():
+    from nvr.policies import prep
+    x = np.full(7, 100.0)
+    z = prep(x, n_ratio=5)
+    assert np.allclose(z[:5], np.log(100.0)) and np.all(z[5:] == 100.0)   # only the first 5 are logged
+    w = np.ones(7)
+    s5 = ClassifierPolicy(w, 0.0, 0.5, n_ratio=5).score(x)
+    s7 = ClassifierPolicy(w, 0.0, 0.5, n_ratio=7).score(x)
+    assert s5 == pytest.approx(1 / (1 + np.exp(-(5 * np.log(100.0) + 200.0))))
+    assert s7 == pytest.approx(1 / (1 + np.exp(-(7 * 4.605170185988092))))
