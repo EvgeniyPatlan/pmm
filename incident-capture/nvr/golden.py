@@ -17,8 +17,9 @@ from pathlib import Path
 import numpy as np
 
 from nvr.detect import IDLE_STATE
-from nvr.features import SIGNALS, Normals, _value, features
-from nvr.gates import SHIPPED_RULES, GatedRulesPolicy
+from nvr.engines import MYSQL, Engine
+from nvr.features import Normals, features
+from nvr.gates import SHIPPED_RULES
 from nvr.policies import ClassifierPolicy, EitherPolicy, RulesPolicy
 
 # The trace test's overlay, so that each hard limit occurs in the round-3 golden rows.
@@ -36,20 +37,20 @@ def _policies(params: dict):
     return rules, clf, rc
 
 
-def export(rows: list[dict], params: dict) -> dict:
-    t, X, missing, aux = features(rows, Normals())
+def export(rows: list[dict], params: dict, engine: Engine = MYSQL) -> dict:
+    t, X, missing, aux = features(rows, Normals(n_signals=len(engine.signals)), engine)
     rules, clf, rc = _policies(params)
     out = []
     for k, row in enumerate(rows):
         x = np.concatenate([X[k], IDLE_STATE])
         out.append({"t": float(t[k]), "missing": bool(missing[k]),
-                    "values": [_value(row, name) for name in SIGNALS],
-                    "ratios": [float(v) for v in x[: len(SIGNALS)]],
+                    "values": [engine.value(row, name) for name in engine.signals],
+                    "ratios": [float(v) for v in x[: len(engine.signals)]],
                     "x": [float(v) for v in x],
                     "rules": bool(rules.decide(x, aux[k])),
                     "classifier_score": float(clf.score(x)),
                     "rules_classifier": bool(rc.decide(x, aux[k]))})
-    return {"signals": list(SIGNALS), "params": params, "rows": out}
+    return {"signals": list(engine.signals), "params": params, "rows": out}
 
 
 def gate_overlay(rows: list[dict]) -> list[dict]:
@@ -64,13 +65,13 @@ def gate_overlay(rows: list[dict]) -> list[dict]:
     return out
 
 
-def export_gates(rows: list[dict], params: dict) -> dict:
+def export_gates(rows: list[dict], params: dict, engine: Engine = MYSQL) -> dict:
     rows = gate_overlay(rows)
-    t, X, missing, aux = features(rows, Normals())
+    t, X, missing, aux = features(rows, Normals(n_signals=len(engine.signals)), engine)
     c, rc = params["classifier"], params["rules_classifier"]
     assist = {"scale": rc["scale"], "hold": rc["hold"], "confirm": SHIPPED_RULES["confirm"], "cut": rc["cut"]}
-    shipped = GatedRulesPolicy(SHIPPED_RULES)
-    gated = GatedRulesPolicy({k: v for k, v in assist.items() if k != "cut"})
+    shipped = engine.gates(SHIPPED_RULES)
+    gated = engine.gates({k: v for k, v in assist.items() if k != "cut"})
     clf = ClassifierPolicy(np.array(c["w"]), c["b"], assist["cut"])
     out = []
     for k, row in enumerate(rows):
@@ -78,12 +79,12 @@ def export_gates(rows: list[dict], params: dict) -> dict:
         fire = shipped.decide(x, aux[k])
         assisting = gated.decide(x, aux[k])
         out.append({"t": float(t[k]), "missing": bool(missing[k]),
-                    "values": [_value(row, name) for name in SIGNALS],
+                    "values": [engine.value(row, name) for name in engine.signals],
                     "x": [float(v) for v in x],
                     "gated_rules": fire, "hard": shipped.last_hard,
                     "classifier_score": float(clf.score(x)),
                     "assist": bool(assisting or clf.decide(x))})
-    return {"signals": list(SIGNALS),
+    return {"signals": list(engine.signals),
             "params": {"rules": dict(SHIPPED_RULES), "assist": assist, "classifier": {"w": c["w"], "b": c["b"]}},
             "rows": out}
 

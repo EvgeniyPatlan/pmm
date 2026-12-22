@@ -9,8 +9,12 @@ of spread-out signals such as p99_ms to the bottom of their range); frozen norma
 """
 from collections import deque
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from nvr.engines import Engine
 
 SIGNALS = ("Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
            "Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
@@ -18,6 +22,7 @@ SIGNALS = ("Threads_running", "Threads_connected", "Innodb_row_lock_current_wait
 GAUGE = {"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
 EPS = {name: 1.0 for name in SIGNALS}
 N_BASE = len(SIGNALS) + 2
+EPS_DEFAULT = 1.0               # every engine's signals use the same eps
 WINDOW_S = 600
 WARMUP_S = 600
 SHARE_ABOVE = 2.0
@@ -49,12 +54,14 @@ def _value(row: dict, name: str) -> float | None:
 
 
 class Normals:
-    def __init__(self, window_s: int = WINDOW_S, warmup_s: int = WARMUP_S, frozen: bool = False):
+    def __init__(self, window_s: int = WINDOW_S, warmup_s: int = WARMUP_S, frozen: bool = False,
+                 n_signals: int = len(SIGNALS)):
+        self.n_signals = n_signals
         self.window_s = window_s
         self.warmup_s = warmup_s
         self.frozen = frozen
-        self._hist = [deque() for _ in SIGNALS]
-        self._normal = [None] * len(SIGNALS)
+        self._hist = [deque() for _ in range(n_signals)]
+        self._normal = [None] * n_signals
         self._at = None
         self._first = None
 
@@ -65,13 +72,13 @@ class Normals:
             self._recompute(t)
         warming = t - self._first < self.warmup_s
         learning = warming or not self.frozen
-        out = np.ones(len(SIGNALS))
-        for i, (name, v) in enumerate(zip(SIGNALS, values)):
+        out = np.ones(self.n_signals)
+        for i, v in enumerate(values):
             if v is None:
                 continue
             n = self._normal[i]
             if n is not None:
-                out[i] = (v + EPS[name]) / (n + EPS[name])
+                out[i] = (v + EPS_DEFAULT) / (n + EPS_DEFAULT)
             if learning:
                 self._hist[i].append((t, v))
                 if n is None:
@@ -88,24 +95,32 @@ class Normals:
                 self._normal[i] = float(np.median([v for _, v in h]))
 
 
-def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[Aux]]:
+def features(rows: list[dict], normals: Normals, engine: "Engine | None" = None
+             ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list]:
+    """Feature matrix of one service's rows; `engine` (default MySQL) names the signals and builds the Aux."""
+    if engine is None:
+        from nvr.engines import MYSQL   # engines imports this module, so the import is late
+        engine = MYSQL
+    ns = len(engine.signals)
+    if normals.n_signals != ns:
+        raise ValueError(f"Normals for {normals.n_signals} signals, engine {engine.name} has {ns}")
     n = len(rows)
     t = np.zeros(n)
-    X = np.ones((n, N_BASE), dtype=np.float32)
+    X = np.ones((n, ns + 2), dtype=np.float32)
     missing = np.zeros(n, dtype=bool)
-    aux: list[Aux] = []
+    aux: list = []
     flags60: deque[bool] = deque(maxlen=60)
     flags300: deque[bool] = deque(maxlen=300)
     for k, row in enumerate(rows):
         t[k] = row["t"]
-        values = [_value(row, name) for name in SIGNALS]
+        values = [engine.value(row, name) for name in engine.signals]
         missing[k] = not row.get("ok")
-        aux.append(_aux(row, values))
+        aux.append(engine.aux(row, values))
         r = normals.ratios(row["t"], values)
-        X[k, :len(SIGNALS)] = r
+        X[k, :ns] = r
         flag = bool(np.any(r > SHARE_ABOVE))
         flags60.append(flag)
         flags300.append(flag)
-        X[k, len(SIGNALS)] = sum(flags60) / 60.0
-        X[k, len(SIGNALS) + 1] = sum(flags300) / 300.0
+        X[k, ns] = sum(flags60) / 60.0
+        X[k, ns + 1] = sum(flags300) / 300.0
     return t, X, missing, aux
