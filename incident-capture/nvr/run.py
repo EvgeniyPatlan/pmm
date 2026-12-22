@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pymysql
 
-from nvr import engines, faults_pg
+from nvr import engines, faults_pg, record_pg
 from nvr.faults import LOAD_SKIP, Injector, SqlActions
 from nvr.record import Recorder, connect
 from nvr.record_pg import PgRecorder
@@ -117,6 +117,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
     r.add_argument("set", choices=sorted(TABLES))
+    r.add_argument("--engine", choices=("mysql", "postgresql"), default="mysql")
     r.add_argument("hours", type=float)
     r.add_argument("--out", required=True)
     r.add_argument("--seed", type=int, default=None)
@@ -127,14 +128,24 @@ def main(argv=None) -> int:
     broker = HostBroker()
     seed = a.seed if a.seed is not None else int(time.time())
     tables = TABLES[a.set]
+    engine = engines.get(a.engine)
+    if (a.engine == "postgresql") != a.set.startswith("pg-"):
+        ap.error(f"set {a.set} does not belong to engine {a.engine}")
+    kinds = engine.harmful + engine.harmless
 
     def events_for(n, rng):
-        return trial_events(HARMFUL + HARMLESS, intensity=a.trial_intensity) if a.trial else draw_events(rng, a.hours)
+        if a.trial:
+            return trial_events(kinds, intensity=a.trial_intensity)
+        return draw_events(rng, a.hours, kinds, harmful=engine.harmful, harmless=engine.harmless)
 
-    meta = record(a.set, a.hours, Path(a.out), seed, broker,
-                  recorder_conn=lambda host: (lambda: connect(host)),
-                  actions_for=lambda n: SqlActions(f"atc-db{n}", n, lambda n=n: root_connect(f"atc-db{n}"), broker, tables),
-                  events_for=events_for)
+    if a.engine == "postgresql":
+        recorder_conn = lambda host: (lambda: record_pg.connect(host))
+        actions_for = lambda n: faults_pg.PgActions(f"atc-pgdb{n}", n, lambda n=n: faults_pg.app_connect(f"atc-pgdb{n}"), broker)
+    else:
+        recorder_conn = lambda host: (lambda: connect(host))
+        actions_for = lambda n: SqlActions(f"atc-db{n}", n, lambda n=n: root_connect(f"atc-db{n}"), broker, tables)
+    meta = record(a.set, a.hours, Path(a.out), seed, broker, recorder_conn=recorder_conn, actions_for=actions_for,
+                  events_for=events_for, engine=engine)
     print(json.dumps({"out": a.out, "finished": meta["finished"], "seed": seed}))
     return 0 if meta["finished"] else 1
 

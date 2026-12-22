@@ -1,0 +1,29 @@
+docker info --format {{.DockerRootDir}}
+docker network inspect atc
+docker ps -aq --filter label=atc-lab --filter name=^/atc-sb1$
+docker ps -aq --filter label=atc-lab --filter name=^/atc-db1$
+docker volume rm atc-db1-data
+docker volume create --label atc-lab atc-db1-data
+docker run -d --label atc-lab --name atc-db1 --network atc --cpus 2 --memory 2g -e MYSQL_ROOT_PASSWORD=mysqlroot0002 -e MYSQL_ROOT_HOST=% -e MYSQL_DATABASE=sbtest -v atc-db1-data:/var/lib/mysql percona/percona-server:8.4.13 --innodb-buffer-pool-size=512M
+docker ps -aq --filter label=atc-lab --filter name=^/atc-sb2$
+docker ps -aq --filter label=atc-lab --filter name=^/atc-db2$
+docker volume rm atc-db2-data
+docker volume create --label atc-lab atc-db2-data
+docker run -d --label atc-lab --name atc-db2 --network atc --cpus 2 --memory 2g -e MYSQL_ROOT_PASSWORD=mysqlroot0002 -e MYSQL_ROOT_HOST=% -e MYSQL_DATABASE=sbtest -v atc-db2-data:/var/lib/mysql percona/percona-server:8.4.13 --innodb-buffer-pool-size=512M
+docker ps -aq --filter label=atc-lab --filter name=^/atc-sb3$
+docker ps -aq --filter label=atc-lab --filter name=^/atc-db3$
+docker volume rm atc-db3-data
+docker volume create --label atc-lab atc-db3-data
+docker run -d --label atc-lab --name atc-db3 --network atc --cpus 2 --memory 2g -e MYSQL_ROOT_PASSWORD=mysqlroot0002 -e MYSQL_ROOT_HOST=% -e MYSQL_DATABASE=sbtest -v atc-db3-data:/var/lib/mysql percona/percona-server:8.4.13 --innodb-buffer-pool-size=512M
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db1 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db1 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db1 mysql -uroot -h127.0.0.1
+docker run --rm -i --label atc-lab --network atc --cpus 1 -e MYSQL_SBTEST_PASS perconalab/sysbench@sha256:f45deecdad67dd55c759353e685fd202b0fb133cbc74fba86402979c5ae0beaf sh -c umask 077; printf "mysql-password=%s\n" "$MYSQL_SBTEST_PASS" > /tmp/sb.cnf; exec sysbench --config-file=/tmp/sb.cnf "$@" -- oltp_read_write --db-driver=mysql --mysql-host=atc-db1 --mysql-port=3306 --mysql-user=sbtest --mysql-db=sbtest --mysql-ssl=REQUIRED --tables=10 --table-size=100000 --threads=4 prepare
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db2 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db2 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db2 mysql -uroot -h127.0.0.1
+docker run --rm -i --label atc-lab --network atc --cpus 1 -e MYSQL_SBTEST_PASS perconalab/sysbench@sha256:f45deecdad67dd55c759353e685fd202b0fb133cbc74fba86402979c5ae0beaf sh -c umask 077; printf "mysql-password=%s\n" "$MYSQL_SBTEST_PASS" > /tmp/sb.cnf; exec sysbench --config-file=/tmp/sb.cnf "$@" -- oltp_read_write --db-driver=mysql --mysql-host=atc-db2 --mysql-port=3306 --mysql-user=sbtest --mysql-db=sbtest --mysql-ssl=REQUIRED --tables=10 --table-size=100000 --threads=4 prepare
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db3 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db3 mysql -uroot -h127.0.0.1 -e SELECT 1
+docker exec -i -e MYSQL_PWD=mysqlroot0002 atc-db3 mysql -uroot -h127.0.0.1
+docker run --rm -i --label atc-lab --network atc --cpus 1 -e MYSQL_SBTEST_PASS perconalab/sysbench@sha256:f45deecdad67dd55c759353e685fd202b0fb133cbc74fba86402979c5ae0beaf sh -c umask 077; printf "mysql-password=%s\n" "$MYSQL_SBTEST_PASS" > /tmp/sb.cnf; exec sysbench --config-file=/tmp/sb.cnf "$@" -- oltp_read_write --db-driver=mysql --mysql-host=atc-db3 --mysql-port=3306 --mysql-user=sbtest --mysql-db=sbtest --mysql-ssl=REQUIRED --tables=10 --table-size=100000 --threads=4 prepare
