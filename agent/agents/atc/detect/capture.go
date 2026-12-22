@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -42,6 +42,8 @@ type Event struct {
 	At     time.Time
 	Type   scrape.Kind
 	Reason string
+	// Trigger names what started the capture: rules, model or both.
+	Trigger string
 }
 
 // Tracker opens and closes the captures of one service.

@@ -16,6 +16,10 @@ Every judgment reads only samples that had landed in PMM (written at least `PMM_
 
 **Stage 2 lab result: pass.** All six of Task 13's scenarios passed 3 out of 3 on the fixed tests.
 
+## Re-run on the E2 build
+
+The six scenarios ran again on the `atc-e2-postgres` build at 16c51f5 (2026-12-18 22:47 to 2026-12-19 03:17 UTC, log in `run.log`) and all passed 3 out of 3. The scenario JSON files in this folder now hold that run; the table above describes the stage-2 run, which is in git history. In the re-run the lock storm's incident started 0.4, 0.4 and 0.6 s after the storm, and `kill_tests` missed 14, 8 and 9 client scrapes. The PostgreSQL results are in `../stage2-pg/REPORT.md`.
+
 Stage 2 as a whole, per spec section 11, also needs the DBA test: 12 injected faults, two of each type, with at least two people who are not told the fault. The spec's open question 2, who takes part, is still the user's to answer. Stage 2 is not done until that test runs.
 
 ## Open product risk (for the spec)

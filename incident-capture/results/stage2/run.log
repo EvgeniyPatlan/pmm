@@ -1,0 +1,18 @@
+atc-client:dev
+2026-12-18T22:47:13Z client --atc rules
+client is up in mode rules; waiting 40 s for the first scrapes
+2026-12-18T22:47:54Z scenarios (mysql): lock_capture up_unchanged guards_hold kill_tests
+lock_capture: pass
+up_unchanged: pass
+guards_hold: pass
+kill_tests: pass
+2026-12-19T02:30:20Z client --atc shadow
+client is up in mode shadow; waiting 40 s for the first scrapes
+2026-12-19T02:31:01Z scenarios (mysql): shadow_logs
+shadow_logs: pass
+2026-12-19T03:07:48Z client --atc off
+client is up in mode off; waiting 40 s for the first scrapes
+2026-12-19T03:08:29Z scenarios (mysql): off_is_off
+off_is_off: pass
+2026-12-19T03:17:15Z done
+2026-12-19T03:17:15Z driver: mysql run exited 0

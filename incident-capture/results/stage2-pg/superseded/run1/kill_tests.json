@@ -1,0 +1,1185 @@
+{
+  "name": "kill_tests",
+  "result": "inconclusive",
+  "runs": [
+    {
+      "name": "kill_tests",
+      "result": "inconclusive",
+      "evidence": {
+        "cases": [
+          {
+            "name": "kill_pmm_agent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "pmm_agent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                2400
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_vmagent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "vmagent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                2608
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_postgresql",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "postgresql",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                2765
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_server",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "server",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                2952
+              ],
+              "pmm_healthy_after": true
+            }
+          }
+        ],
+        "cleanup_problems": [],
+        "pmm_health_before": {
+          "ok": true,
+          "window_s": 60.0,
+          "jobs": {
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "victoriametrics": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "grafana": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            }
+          },
+          "waited_s": 0.0
+        },
+        "pmm_health_after": {
+          "ok": false,
+          "window_s": 1204.6,
+          "jobs": {
+            "victoriametrics": {
+              "node": null,
+              "samples": 235,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 118,
+              "missed": 3,
+              "down": 2
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 6,
+              "down": 2
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 0
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 118,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 237,
+              "missed": 4,
+              "down": 2
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 235,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 21,
+              "missed": 0,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 116,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 2
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 6,
+              "down": 2
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 2
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 119,
+              "missed": 1,
+              "down": 2
+            },
+            "grafana": {
+              "node": null,
+              "samples": 116,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 116,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 116,
+              "missed": 4,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 119,
+              "missed": 2,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 236,
+              "missed": 5,
+              "down": 0
+            }
+          }
+        },
+        "pmm_client_missed_scrapes_in_window": 18
+      },
+      "started": "2026-12-18T21:36:51Z",
+      "finished": "2026-12-18T21:56:20Z",
+      "host_load_at_start": [
+        0.43212890625,
+        0.4248046875,
+        0.595703125
+      ],
+      "host_load_at_end": [
+        0.646484375,
+        0.4931640625,
+        0.4921875
+      ],
+      "unrelated_containers": 1,
+      "note": "other unrelated benchmarks share this host, so timing numbers are indicative"
+    },
+    {
+      "name": "kill_tests",
+      "result": "inconclusive",
+      "evidence": {
+        "cases": [
+          {
+            "name": "kill_pmm_agent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "pmm_agent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                3313
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_vmagent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "vmagent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                3527
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_postgresql",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "postgresql",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                3681
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_server",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "server",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                3868
+              ],
+              "pmm_healthy_after": true
+            }
+          }
+        ],
+        "cleanup_problems": [],
+        "pmm_health_before": {
+          "ok": true,
+          "window_s": 60.0,
+          "jobs": {
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "grafana": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "victoriametrics": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            }
+          },
+          "waited_s": 0.0
+        },
+        "pmm_health_after": {
+          "ok": false,
+          "window_s": 1205.0,
+          "jobs": {
+            "victoriametrics": {
+              "node": null,
+              "samples": 234,
+              "missed": null,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 118,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 116,
+              "missed": 4,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 237,
+              "missed": 4,
+              "down": 2
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 7,
+              "down": 1
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 118,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 118,
+              "missed": 3,
+              "down": 1
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 19,
+              "missed": 1,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 19,
+              "missed": 1,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 117,
+              "missed": 3,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 7,
+              "down": 1
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 117,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 20,
+              "missed": 0,
+              "down": 1
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 2
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 118,
+              "missed": 3,
+              "down": 0
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 234,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 117,
+              "missed": 4,
+              "down": 1
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 119,
+              "missed": 2,
+              "down": 3
+            },
+            "grafana": {
+              "node": null,
+              "samples": 118,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 118,
+              "missed": 3,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 236,
+              "missed": 5,
+              "down": 2
+            }
+          }
+        },
+        "pmm_client_missed_scrapes_in_window": 32
+      },
+      "started": "2026-12-18T21:56:55Z",
+      "finished": "2026-12-18T22:16:25Z",
+      "host_load_at_start": [
+        0.53271484375,
+        0.484375,
+        0.48876953125
+      ],
+      "host_load_at_end": [
+        2.27099609375,
+        1.4365234375,
+        0.8310546875
+      ],
+      "unrelated_containers": 1,
+      "note": "other unrelated benchmarks share this host, so timing numbers are indicative"
+    },
+    {
+      "name": "kill_tests",
+      "result": "inconclusive",
+      "evidence": {
+        "cases": [
+          {
+            "name": "kill_pmm_agent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "pmm_agent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                4245
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_vmagent",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "vmagent",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                4468
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_postgresql",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "postgresql",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                4629
+              ],
+              "pmm_healthy_after": true
+            }
+          },
+          {
+            "name": "kill_server",
+            "result": "inconclusive",
+            "evidence": {
+              "reason": "no burst was running when the kill came",
+              "target": "server",
+              "burst_was_on": false,
+              "burst_ended": true,
+              "leftover_vmagents": [
+                4821
+              ],
+              "pmm_healthy_after": true
+            }
+          }
+        ],
+        "cleanup_problems": [],
+        "pmm_health_before": {
+          "ok": true,
+          "window_s": 60.0,
+          "jobs": {
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "victoriametrics": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 12,
+              "missed": null,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "grafana": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 6,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 1,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 6,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 12,
+              "missed": 0,
+              "down": 0
+            }
+          },
+          "waited_s": 0.0
+        },
+        "pmm_health_after": {
+          "ok": false,
+          "window_s": 1204.6,
+          "jobs": {
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 2
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_mr": {
+              "node": "lab-client",
+              "samples": 119,
+              "missed": 1,
+              "down": 0
+            },
+            "grafana": {
+              "node": null,
+              "samples": 117,
+              "missed": null,
+              "down": 0
+            },
+            "vmagent_3aaaccb7-4e6b-4092-8cad-f185be415637_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_lr": {
+              "node": "pmm-server",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 1
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_mr": {
+              "node": "lab-client",
+              "samples": 119,
+              "missed": 2,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 7,
+              "down": 1
+            },
+            "vmalert": {
+              "node": null,
+              "samples": 234,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_lr": {
+              "node": "pmm-server",
+              "samples": 19,
+              "missed": 1,
+              "down": 0
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_lr": {
+              "node": "lab-client",
+              "samples": 20,
+              "missed": 0,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_hr": {
+              "node": "pmm-server",
+              "samples": 234,
+              "missed": 7,
+              "down": 1
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_mr": {
+              "node": "lab-client",
+              "samples": 120,
+              "missed": 0,
+              "down": 0
+            },
+            "victoriametrics": {
+              "node": null,
+              "samples": 234,
+              "missed": null,
+              "down": 0
+            },
+            "pmm-managed": {
+              "node": null,
+              "samples": 116,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_6509fbf0-8046-4d0f-9462-1c758a07e750_mr": {
+              "node": "pmm-server",
+              "samples": 118,
+              "missed": 3,
+              "down": 1
+            },
+            "node_exporter_dd6e7ea0-753a-4d03-9a16-90d6ac58f780_hr": {
+              "node": "lab-client",
+              "samples": 237,
+              "missed": 4,
+              "down": 2
+            },
+            "postgres_exporter_2ba31afb-b328-4176-bf37-8b425914942d_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 0
+            },
+            "qan-api2": {
+              "node": null,
+              "samples": 117,
+              "missed": null,
+              "down": 0
+            },
+            "node_exporter_739dd339-61eb-4129-a7c5-7d473c8ddcbb_mr": {
+              "node": "pmm-server",
+              "samples": 117,
+              "missed": 3,
+              "down": 1
+            },
+            "clickhouse": {
+              "node": null,
+              "samples": 118,
+              "missed": null,
+              "down": 0
+            },
+            "postgres_exporter_e2d03863-d34b-4bfe-a665-f2c60874f1de_hr": {
+              "node": "lab-client",
+              "samples": 236,
+              "missed": 5,
+              "down": 2
+            },
+            "mysqld_exporter_d57f5ee7-1663-4e2c-b426-a1dc78408ea4_hr": {
+              "node": "lab-client",
+              "samples": 238,
+              "missed": 3,
+              "down": 2
+            }
+          }
+        },
+        "pmm_client_missed_scrapes_in_window": 18
+      },
+      "started": "2026-12-18T22:17:00Z",
+      "finished": "2026-12-18T22:36:30Z",
+      "host_load_at_start": [
+        1.94140625,
+        1.4375,
+        0.85302734375
+      ],
+      "host_load_at_end": [
+        0.376953125,
+        0.5595703125,
+        0.681640625
+      ],
+      "unrelated_containers": 1,
+      "note": "other unrelated benchmarks share this host, so timing numbers are indicative"
+    }
+  ]
+}

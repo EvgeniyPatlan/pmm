@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -54,7 +54,7 @@ func TestATCModeFromEnv(t *testing.T) {
 }
 
 func TestATCModeValidate(t *testing.T) {
-	for _, mode := range []string{ATCModeOff, ATCModeRecord, ATCModeRules, ATCModeShadow} {
+	for _, mode := range []string{ATCModeOff, ATCModeRecord, ATCModeRules, ATCModeShadow, ATCModeAssist} {
 		require.NoError(t, ATC{Mode: mode}.Validate(), mode)
 	}
 	err := ATC{Mode: "network"}.Validate()
@@ -63,9 +63,17 @@ func TestATCModeValidate(t *testing.T) {
 
 	err = ATC{Mode: "bogus"}.Validate()
 	require.Error(t, err)
-	for _, mode := range []string{"off", "record", "rules", "shadow"} {
+	for _, mode := range []string{"off", "record", "rules", "shadow", "assist"} {
 		assert.Contains(t, err.Error(), mode)
 	}
+}
+
+func TestATCModeAssistFromEnv(t *testing.T) {
+	t.Setenv("PMM_AGENT_ATC_MODE", "assist")
+	var cfg Config
+	_, err := get(nil, &cfg, logrus.WithField("test", t.Name()))
+	require.NoError(t, err)
+	assert.Equal(t, ATCModeAssist, cfg.ATC.Mode)
 }
 
 func TestATCYAMLRoundTrip(t *testing.T) {

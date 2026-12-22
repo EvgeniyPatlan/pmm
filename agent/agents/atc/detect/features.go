@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,6 +20,13 @@ type Features struct {
 	flags []bool
 }
 
+// Feature columns beyond the signal ratios, and the two flag windows in samples.
+const (
+	extraColumns = 4
+	shortWindow  = 60
+	longWindow   = 300
+)
+
 // NewFeatures returns features with empty history for n signals.
 func NewFeatures(n int) *Features {
 	return &Features{n: n}
@@ -32,18 +39,18 @@ func f32(v float64) float64 {
 
 // Row builds the policy input of n+4 columns: n ratios, two shares, capture open, and time since the capture state changed.
 func (f *Features) Row(_ float64, ratios []float64, captureOpen bool, sinceChangeS float64) []float64 {
-	x := make([]float64, f.n+4)
+	x := make([]float64, f.n+extraColumns)
 	flag := false
 	for i, r := range ratios {
 		x[i] = f32(r)
 		flag = flag || r > shareAbove
 	}
 	f.flags = append(f.flags, flag)
-	if len(f.flags) > 300 {
-		f.flags = f.flags[len(f.flags)-300:]
+	if len(f.flags) > longWindow {
+		f.flags = f.flags[len(f.flags)-longWindow:]
 	}
-	x[f.n] = f32(float64(count(f.flags, 60)) / 60)
-	x[f.n+1] = f32(float64(count(f.flags, 300)) / 300)
+	x[f.n] = f32(float64(count(f.flags, shortWindow)) / shortWindow)
+	x[f.n+1] = f32(float64(count(f.flags, longWindow)) / longWindow)
 	if captureOpen {
 		x[f.n+2] = 1
 	}

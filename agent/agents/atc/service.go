@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -20,6 +20,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/sirupsen/logrus"
 
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
@@ -46,12 +48,14 @@ type service struct {
 	target  scrape.Target
 	eng     engine.Engine
 	det     engine.Detector
+	assist  engine.Detector
 	src     engine.Source
 	allowed []string
 	rec     *record.Record
 	normals *detect.Normals
 	feats   *detect.Features
-	clf     detect.Classifier
+	model   detect.Model
+	mode    string
 	tracker *detect.Tracker
 	retype  *detect.Retyper
 	disk    *detect.DiskWrites
@@ -72,21 +76,28 @@ type service struct {
 
 func (m *manager) newService(t scrape.Target, eng engine.Engine, src engine.Source) (*service, error) {
 	n := len(eng.Signals())
-	det := eng.NewDetector()
-	clf := eng.Classifier()
+	det := eng.NewDetector(eng.Rules())
+	model, modelErr := eng.Model()
+	mode, why := effectiveMode(m.cfg.ATC.Mode, model, modelErr)
+	if why != "" {
+		m.l.WithFields(logrus.Fields{"service": t.ServiceName, "configured": m.cfg.ATC.Mode, "mode": mode}).
+			Warnf("Capture mode %s runs as %s: %s.", m.cfg.ATC.Mode, mode, why)
+	}
+	var assist engine.Detector
+	if mode == config.ATCModeShadow || mode == config.ATCModeAssist {
+		assist = eng.NewDetector(detect.RuleParams{Scale: model.Assist.Scale, Hold: model.Assist.Hold, Confirm: eng.Rules().Confirm})
+	}
 	if got := len(det.Thresholds()); got != n {
 		return nil, fmt.Errorf("engine %s has %d thresholds for %d signals", eng.Name(), got, n)
 	}
-	if got := len(clf.W); got != n+4 {
-		return nil, fmt.Errorf("engine %s has %d classifier weights, want %d for %d signals", eng.Name(), got, n+4, n)
-	}
 	return &service{
-		m: m, name: t.ServiceName, target: t, eng: eng, det: det, src: src,
+		m: m, name: t.ServiceName, target: t, eng: eng, det: det, assist: assist, src: src,
 		allowed:    allowedCollectors(eng),
 		rec:        record.New(recordWindowS, recordMaxBytes),
 		normals:    detect.NewNormals(n),
 		feats:      detect.NewFeatures(n),
-		clf:        clf,
+		model:      model,
+		mode:       mode,
 		tracker:    detect.NewTracker(t.ServiceName),
 		retype:     detect.NewRetyper(),
 		disk:       detect.NewDiskWrites(),
@@ -122,7 +133,7 @@ func (s *service) contain() {
 
 func (s *service) step(ctx context.Context, now time.Time) {
 	smp, ok := s.src.Sample(ctx, unixSeconds(now))
-	mode := s.m.cfg.ATC.Mode
+	mode := s.mode
 	if !ok {
 		if mode != config.ATCModeRecord {
 			s.withoutSample(ctx, now)
@@ -148,15 +159,36 @@ func (s *service) step(ctx context.Context, now time.Time) {
 	}
 	v := metrics.ServiceView{
 		Mode: mode, Ratios: ratios, Thresholds: s.det.Thresholds(), DiskWrite: s.diskNow.Ratio(),
+		// In assist the rules action is the stand-alone rules detector, the baseline the assist policy is compared with.
 		Actions: map[string]bool{"rules": fire},
 	}
-	if mode == config.ATCModeShadow {
-		v.Risk = s.clf.Score(x)
-		v.Actions["classifier"] = v.Risk > s.clf.Cut
+	trigger := triggerRules
+	if s.assist != nil {
+		assistFire, assistHard := s.assist.Decide(x, values, smp)
+		v.Risk = s.model.Classifier.Score(x)
+		byRules, byModel := s.assistParts(assistFire, assistHard, v.Risk, s.warming(now))
+		assisting := byRules || byModel
+		v.Actions["assist"] = assisting
+		if mode == config.ATCModeShadow {
+			v.Actions["classifier"] = v.Risk > s.model.Classifier.Cut
+		}
+		if mode == config.ATCModeAssist {
+			fire, hard, trigger = assisting, assistHard, triggerOf(byRules, byModel)
+			v.Thresholds = s.assist.Thresholds()
+		}
 	}
-	s.track(ctx, now, fire, smp, ratios, hard)
+	s.track(ctx, now, fire, smp, ratios, hard, trigger)
 	s.addDigests(smp)
 	s.observe(ctx, v, smp)
+}
+
+// assistParts splits the assist policy's decision into its rules and its model: during the warm-up the rules
+// reduce to the hard limits and the model counts for nothing, so a high score on cold normals starts no capture.
+func (s *service) assistParts(assistFire bool, hard string, score float64, warming bool) (bool, bool) {
+	if warming {
+		return hard != "", false
+	}
+	return assistFire, score > s.model.Assist.Cut
 }
 
 // warming reports whether now is in the service's warm-up, when only hard limits trigger (spec 7.5).
@@ -170,10 +202,10 @@ func (s *service) warming(now time.Time) bool {
 }
 
 // track opens and ends captures; the type of an open capture is checked every second it stays open.
-func (s *service) track(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios []float64, hard string) {
+func (s *service) track(ctx context.Context, now time.Time, fire bool, smp sample.Sample, ratios []float64, hard, trigger string) {
 	ev := s.tracker.Update(now, fire)
 	if ev != nil && ev.Kind == detect.EventStart {
-		s.onStart(ctx, now, ev, smp, ratios, hard)
+		s.onStart(ctx, now, ev, smp, ratios, hard, trigger)
 	}
 	ending := ev != nil && ev.Kind == detect.EventEnd
 	if !ending && s.capture != nil {
@@ -207,11 +239,15 @@ func (s *service) endCapture(ev detect.Event) {
 	s.retype = detect.NewRetyper()
 }
 
-func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sample.Sample, ratios []float64, hard string) {
+func (s *service) onStart(ctx context.Context, now time.Time, ev *detect.Event, smp sample.Sample, ratios []float64, hard, trigger string) {
 	ev.Type = s.det.TypeOf(smp, ratios, s.diskNow)
+	ev.Trigger = trigger
 	ev.Reason = "rules"
-	if hard != "" {
+	switch {
+	case hard != "":
 		ev.Reason = "hard limit: " + hard
+	case trigger == triggerModel:
+		ev.Reason = "model"
 	}
 	x := s.openIncident(ev, smp, ratios)
 	if s.mayBurst(ev, x) {
@@ -261,7 +297,7 @@ func (s *service) checkType(ctx context.Context, now time.Time, fire bool, smp s
 	end.Type = s.capture.Type
 	s.m.metrics.IncidentEnded(s.name, end)
 	s.m.l.WithField("service", s.name).Infof("Capture %s ended: type changed to %s.", end.ID, kind)
-	next.Type, next.Reason = kind, "type changed from "+string(end.Type)
+	next.Type, next.Reason, next.Trigger = kind, "type changed from "+string(end.Type), s.capture.Trigger
 	x := s.openIncident(&next, smp, ratios)
 	s.handOver(ctx, now, &next, smp, x)
 }
@@ -326,7 +362,7 @@ func (s *service) burstJob(kind scrape.Kind) (*scrape.Job, bool) {
 // allowedCollectors are the engine's burst collectors of all incident types, in the order the types list them.
 func allowedCollectors(eng engine.Engine) []string {
 	var out []string
-	for _, kind := range scrape.Kinds {
+	for _, kind := range eng.Kinds() {
 		collectors, _, _ := eng.Burst(kind)
 		for _, c := range collectors {
 			if !slices.Contains(out, c) {

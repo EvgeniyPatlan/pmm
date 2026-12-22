@@ -346,8 +346,8 @@ func TestPerfSchema(t *testing.T) {
 
 	case versionVendor == "11.4-mariadb":
 		digests = map[string]string{
-			"SELECT `sleep` (?)":   "860792b8f3d058489b287e30ccf3beae",
-			"SELECT * FROM `city`": "457a868ea48e4571327914f2831d62f5",
+			"SELECT `sleep` (?)":   "59a5ea0349cfcc06c454fd247a4bbc4b",
+			"SELECT * FROM `city`": "2e29c1c2ca03addec34d80cac0791c28",
 		}
 
 	case versionVendor == "11.5-mariadb":

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,10 +15,6 @@
 package mysql
 
 import (
-	"fmt"
-
-	"gopkg.in/yaml.v3"
-
 	"github.com/percona/pmm/agent/agents/atc/scrape"
 )
 
@@ -33,72 +29,20 @@ var collectors = map[scrape.Kind][]string{
 	scrape.Unknown:     {"global_status", "info_schema.processlist", "engine_innodb_status"},
 }
 
+// Burst scrape intervals in seconds: fast for incidents that move quickly, slow for plan and memory reads.
+const (
+	fastIntervalS   = 2
+	mediumIntervalS = 5
+	slowIntervalS   = 10
+)
+
 // intervalS is the burst scrape interval per incident type, in seconds.
 var intervalS = map[scrape.Kind]int{
-	scrape.Locks: 2, scrape.Connections: 2, scrape.Disk: 2, scrape.QueryPlan: 10, scrape.Replication: 2,
-	scrape.Memory: 10, scrape.Unknown: 5,
+	scrape.Locks: fastIntervalS, scrape.Connections: fastIntervalS, scrape.Disk: fastIntervalS, scrape.QueryPlan: slowIntervalS,
+	scrape.Replication: fastIntervalS, scrape.Memory: slowIntervalS, scrape.Unknown: mediumIntervalS,
 }
 
-type basicAuth struct {
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-}
-
-type staticConfig struct {
-	Targets []string          `yaml:"targets"`
-	Labels  map[string]string `yaml:"labels,omitempty"`
-}
-
-type sourceJob struct {
-	JobName       string         `yaml:"job_name"`
-	Scheme        string         `yaml:"scheme"`
-	MetricsPath   string         `yaml:"metrics_path"`
-	BasicAuth     *basicAuth     `yaml:"basic_auth"`
-	StaticConfigs []staticConfig `yaml:"static_configs"`
-}
-
-// targets returns one Target per mysqld_exporter Agent in PMM's scrape config; its hr, mr and lr jobs collapse.
+// targets returns one Target per mysqld_exporter Agent in PMM's scrape config.
 func targets(scrapeCfg string) ([]scrape.Target, error) {
-	var cfg struct {
-		ScrapeConfigs []sourceJob `yaml:"scrape_configs"`
-	}
-	err := yaml.Unmarshal([]byte(scrapeCfg), &cfg)
-	if err != nil {
-		return nil, fmt.Errorf("cannot parse the vmagent scrape config: %w", err)
-	}
-	var out []scrape.Target
-	seen := make(map[string]bool)
-	for _, job := range cfg.ScrapeConfigs {
-		for _, sc := range job.StaticConfigs {
-			if sc.Labels["agent_type"] != "mysqld_exporter" || len(sc.Targets) == 0 {
-				continue
-			}
-			if job.BasicAuth == nil || job.BasicAuth.Password == "" || sc.Labels["service_name"] == "" || sc.Labels["agent_id"] == "" {
-				return nil, fmt.Errorf("malformed mysqld_exporter job %s: needs a basic_auth password, service_name and agent_id", job.JobName)
-			}
-			id := sc.Labels["agent_id"]
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			out = append(out, scrape.Target{
-				AgentID:     id,
-				ServiceName: sc.Labels["service_name"],
-				Address:     sc.Targets[0],
-				Scheme:      orDefault(job.Scheme, "http"),
-				MetricsPath: orDefault(job.MetricsPath, "/metrics"),
-				Username:    job.BasicAuth.Username,
-				Password:    job.BasicAuth.Password,
-				Labels:      sc.Labels,
-			})
-		}
-	}
-	return out, nil
-}
-
-func orDefault(v, d string) string {
-	if v == "" {
-		return d
-	}
-	return v
+	return scrape.ExporterTargets(scrapeCfg, "mysqld_exporter")
 }

@@ -57,10 +57,31 @@ class CheckTest(unittest.TestCase):
 
     def test_allows_incident_evidence_metrics(self):
         dash = load(FILES[0])
-        first_target(dash)["expr"] = ('max by (digest, text) (last_over_time(atc_incident_query_seconds{id="$incident"}[$__range]))'
-                                      ' or atc_incident_signal_value')
+        first_target(dash)["expr"] = ('max by (digest, text) (last_over_time(atc_incident_query_seconds{id="$incident", engine=~"$engine"}[$__range]))'
+                                      ' or atc_incident_signal_value{engine=~"$engine"}')
         self.assertEqual([], check.problems(dash))
 
+    def test_every_atc_selector_has_engine(self):
+        for name in FILES:
+            self.assertEqual([], check.problems(load(name)), name)
+        dash = load(FILES[1])
+        target = first_target(dash)
+        target["expr"] = 'max by (signal) (atc_signal_value{service_name=~"$service_name"})'
+        self.assertTrue(any("engine" in p and "atc_signal_value" in p for p in check.problems(dash)))
+        target["expr"] = 'max by (signal) (atc_signal_value)'
+        self.assertTrue(any("engine" in p and "atc_signal_value" in p for p in check.problems(dash)))
+        target["expr"] = 'max by (signal) (atc_signal_value{engine=~"$engine", service_name=~"$service_name"})'
+        self.assertEqual([], check.problems(dash))
+
+    def test_burst_threads_running_is_exempt_from_engine(self):
+        dash = load(FILES[0])
+        first_target(dash)["expr"] = 'max by (service_name) (atc_burst_mysql_global_status_threads_running{service_name=~"$service_name"})'
+        self.assertEqual([], check.problems(dash))
+
+    def test_rejects_missing_engine_variable(self):
+        dash = load(FILES[2])
+        dash["templating"]["list"] = [v for v in dash["templating"]["list"] if v["name"] != "engine"]
+        self.assertTrue(any("engine" in p for p in check.problems(dash)))
 
     def test_rejects_time_panel_fed_only_by_instant_queries(self):
         dash = load(FILES[2])
@@ -111,12 +132,36 @@ class PanelDataTest(unittest.TestCase):
             self.assertIn("vector(0)", panel["targets"][0]["expr"], title)
 
 
+class EngineVariableTest(unittest.TestCase):
+    def test_engine_variable_precedes_service_and_filters_it(self):
+        for name in FILES:
+            variables = load(name)["templating"]["list"]
+            names = [v["name"] for v in variables]
+            self.assertLess(names.index("engine"), names.index("service_name"), name)
+            engine = variables[names.index("engine")]
+            self.assertEqual("label_values(atc_mode, engine)", engine["definition"], name)
+            self.assertTrue(engine["includeAll"], name)
+            self.assertEqual({"text": "All", "value": "$__all"}, engine["current"], name)
+            service = variables[names.index("service_name")]
+            self.assertIn('engine=~"$engine"', service["definition"], name)
+
+
 class IncidentDetailTest(unittest.TestCase):
     EVIDENCE = {"Blocking statement": "blocker", "Waiting statements": "waiter", "Top statements": "top"}
 
     def setUp(self):
         self.dash = load(FILES[0])
         self.panels = {p["title"]: p for p in check.panels(self.dash)}
+
+    def test_postgresql_panel_sits_in_a_collapsed_row(self):
+        row = self.panels["PostgreSQL"]
+        self.assertEqual("row", row["type"])
+        self.assertTrue(row["collapsed"])
+        panel = next(p for p in row["panels"] if p["title"] == "Lock waiters and idle in transaction")
+        expr = panel["targets"][0]["expr"]
+        self.assertIn('atc_signal_value{signal=~"lock_waiters|idle_in_xact|oldest_xact_age_s"', expr)
+        self.assertIn('engine="postgresql"', expr)
+        self.assertIn('engine=~"$engine"', expr)
 
     def test_has_incident_variable(self):
         incident = [v for v in self.dash["templating"]["list"] if v["name"] == "incident"]
@@ -168,6 +213,29 @@ class IncidentDetailTest(unittest.TestCase):
         for panel in (self.panels["Signals at detection"], decision["Signals against rule thresholds"]):
             self.assertIn("disk_write_latency", panel["description"], panel["title"])
             self.assertIn("max by (signal)", panel["targets"][0]["expr"], panel["title"])
+
+
+class TriggerAndAssistTest(unittest.TestCase):
+    def test_incidents_table_has_a_trigger_column(self):
+        panel = next(p for p in check.panels(load(FILES[0])) if p["title"] == "Incidents")
+        self.assertIn("trigger", panel["targets"][0]["expr"])
+        organize = next(t for t in panel["transformations"] if t["id"] == "organize")
+        self.assertNotIn("trigger", organize["options"]["excludeByName"])
+
+    def test_decision_plots_the_assist_policy_beside_the_others(self):
+        panel = next(p for p in check.panels(load(FILES[1])) if p["title"] == "Would start a capture")
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("atc_policy_action", expr)
+        for policy in ("rules", "classifier", "assist"):
+            self.assertIn(policy, expr)
+
+    def test_decision_counts_policy_starts(self):
+        panel = next(p for p in check.panels(load(FILES[1])) if p["title"] == "Capture starts by policy")
+        self.assertEqual("stat", panel["type"])
+        expr = panel["targets"][0]["expr"]
+        self.assertIn("increase(atc_policy_starts_total", expr)
+        self.assertIn("[$__range]", expr)
+        self.assertIn("by (policy)", expr)
 
 
 if __name__ == "__main__":

@@ -92,6 +92,29 @@
         "sort": 1
       },
       {
+        "name": "engine",
+        "label": "Engine",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "query": {
+          "query": "label_values(atc_mode, engine)",
+          "refId": "engine"
+        },
+        "definition": "label_values(atc_mode, engine)",
+        "sort": 1
+      },
+      {
         "name": "service_name",
         "label": "Service",
         "type": "query",
@@ -108,10 +131,10 @@
           "value": "$__all"
         },
         "query": {
-          "query": "label_values(atc_mode, service_name)",
+          "query": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
           "refId": "service_name"
         },
-        "definition": "label_values(atc_mode, service_name)",
+        "definition": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
         "sort": 1
       },
       {
@@ -128,10 +151,10 @@
         "current": {},
         "sort": 2,
         "query": {
-          "query": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}, id)",
+          "query": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}, id)",
           "refId": "incident"
         },
-        "definition": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}, id)"
+        "definition": "label_values(atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}, id)"
       }
     ]
   },
@@ -141,7 +164,7 @@
       "id": 1,
       "type": "table",
       "title": "Incidents",
-      "description": "Captures of the last 24 h: type, cause and confidence. End is empty while open.",
+      "description": "Captures of the last 24 h: type, cause, confidence and trigger (rules, model or both). End is empty while open.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -158,7 +181,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (id, type, cause, confidence, service_name) (atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (id, type, cause, confidence, trigger, service_name) (atc_incident_info{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -170,7 +193,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (id) (atc_incident_start_timestamp_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) * 1000",
+          "expr": "max by (id) (atc_incident_start_timestamp_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) * 1000",
           "legendFormat": "",
           "refId": "B",
           "format": "table",
@@ -182,7 +205,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (id) (atc_incident_end_timestamp_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) * 1000",
+          "expr": "max by (id) (atc_incident_end_timestamp_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) * 1000",
           "legendFormat": "",
           "refId": "C",
           "format": "table",
@@ -265,7 +288,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"blocker\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"blocker\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range]))",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -379,7 +402,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"waiter\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"waiter\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range]))",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -493,7 +516,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"top\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "expr": "max by (service_name, digest, text) (last_over_time(atc_incident_query_seconds{role=\"top\", id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range]))",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -607,7 +630,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (signal) (last_over_time(atc_incident_signal_value{id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range]))",
+          "expr": "max by (signal) (last_over_time(atc_incident_signal_value{id=\"$incident\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range]))",
           "legendFormat": "",
           "refId": "A",
           "format": "table",
@@ -619,7 +642,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (signal) (atc_signal_threshold{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"} > 0)",
+          "expr": "max by (signal) (atc_signal_threshold{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"} > 0)",
           "legendFormat": "",
           "refId": "B",
           "format": "table",
@@ -684,7 +707,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (type) (atc_incident_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"type\", \"locks\", \"\", \"\") or label_replace(vector(0), \"type\", \"connections\", \"\", \"\") or label_replace(vector(0), \"type\", \"disk\", \"\", \"\") or label_replace(vector(0), \"type\", \"query plan\", \"\", \"\") or label_replace(vector(0), \"type\", \"replication\", \"\", \"\") or label_replace(vector(0), \"type\", \"memory\", \"\", \"\") or label_replace(vector(0), \"type\", \"unknown\", \"\", \"\")",
+          "expr": "max by (type) (atc_incident_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) or label_replace(vector(0), \"type\", \"locks\", \"\", \"\") or label_replace(vector(0), \"type\", \"connections\", \"\", \"\") or label_replace(vector(0), \"type\", \"disk\", \"\", \"\") or label_replace(vector(0), \"type\", \"query plan\", \"\", \"\") or label_replace(vector(0), \"type\", \"replication\", \"\", \"\") or label_replace(vector(0), \"type\", \"memory\", \"\", \"\") or label_replace(vector(0), \"type\", \"unknown\", \"\", \"\")",
           "legendFormat": "{{type}}",
           "refId": "A",
           "format": "time_series"
@@ -732,7 +755,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name) (atc_blocked_sessions{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "sum by (service_name) (atc_blocked_sessions{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -760,7 +783,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name) (mysql_global_status_threads_running{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name) (mysql_global_status_threads_running{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "PMM {{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -770,7 +793,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name) (atc_burst_mysql_global_status_threads_running{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name) (atc_burst_mysql_global_status_threads_running{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "burst {{service_name}}",
           "refId": "B",
           "format": "time_series"
@@ -798,7 +821,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name, quantile) (atc_latency_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name, quantile) (atc_latency_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "p{{quantile}} {{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -832,7 +855,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "topk(10, sum by (digest) (increase(atc_digest_wait_seconds_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[$__range])))",
+          "expr": "topk(10, sum by (digest) (increase(atc_digest_wait_seconds_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[$__range])))",
           "legendFormat": "{{digest}}",
           "refId": "A",
           "format": "time_series",
@@ -867,6 +890,48 @@
         "mode": "markdown",
         "content": "| Cause | Suggestion |\n|---|---|\n| lock_contention | Run `SELECT * FROM sys.innodb_lock_waits` to find the blocking transaction, check its age in `information_schema.innodb_trx`, and end it if safe (`KILL` its `blocking_pid`); keep transactions short. |\n| connection_storm | Check the application's pool size and retries, or raise `max_connections` if the load is expected. |\n| disk_saturation | Look for large scans or sorts among the top digests and check the disk's throughput. |\n| slow_disk_writes | Disk writes were slow, so commits waited on fsync. Check the storage and other I/O on the host. |\n| plan_regression | Run `EXPLAIN` on the top digest by hand; look for a changed plan or a missing index. |\n| replication_lag | Check the replica's SQL thread errors and the source's write rate. |\n| memory_pressure | Check the buffer pool size and other processes on the host. |\n\nConfidence `unclear` means the evidence was thin: no suggestion applies."
       }
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "PostgreSQL",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "Lock waiters and idle in transaction",
+          "description": "PostgreSQL services only: sessions waiting for a lock, sessions idle in a transaction and the oldest open transaction, each as a ratio to the service's own normal. Empty for MySQL.",
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 24,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${datasource}"
+              },
+              "expr": "max by (signal, service_name) (atc_signal_value{signal=~\"lock_waiters|idle_in_xact|oldest_xact_age_s\", engine=\"postgresql\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
+              "legendFormat": "{{signal}} {{service_name}}",
+              "refId": "A",
+              "format": "time_series"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

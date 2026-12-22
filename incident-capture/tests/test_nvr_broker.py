@@ -124,3 +124,61 @@ def test_record_of_a_test_set_refuses_before_the_freeze(tmp_path, name):
     done, calls = run(tmp_path, "record", name, "1", min_free=0, extra_env={"NVR_LOADAVG": str(avg)})
     assert done.returncode != 0 and "freeze" in done.stderr
     assert not any(c.startswith("docker run") for c in calls)
+
+
+def _docker_runs(calls):
+    return [c for c in calls if c.startswith("docker run")]
+
+
+def test_unit_mounts_nvr_results_read_write(tmp_path):
+    results = tmp_path / "nvr-results"
+    results.mkdir()
+    done, calls = run(tmp_path, "unit", "true", extra_env={"NVR_RESULTS": str(results)})
+    assert done.returncode == 0, done.stderr
+    (call,) = _docker_runs(calls)
+    assert f"-v {results}:/work/results/nvr " in call + " "
+    assert f"{results}:/work/results/nvr:" not in call
+    assert "-e NVR_RESULTS" not in call
+
+
+def test_unit_without_nvr_results_has_no_extra_mount(tmp_path):
+    done, calls = run(tmp_path, "unit", "true")
+    assert done.returncode == 0, done.stderr
+    (call,) = _docker_runs(calls)
+    assert ":/work/results/nvr" not in call
+
+
+def test_nvr_results_trailing_slash_is_normalised(tmp_path):
+    results = tmp_path / "r"
+    results.mkdir()
+    done, calls = run(tmp_path, "unit", "true", extra_env={"NVR_RESULTS": f"{results}/"})
+    assert done.returncode == 0, done.stderr
+    assert f"-v {results}:/work/results/nvr " in _docker_runs(calls)[0] + " "
+
+
+@pytest.mark.parametrize("value", ["relative/dir", "", "~/x"])
+def test_nvr_results_relative_or_empty_is_refused(tmp_path, value):
+    done, calls = run(tmp_path, "unit", "true", extra_env={"NVR_RESULTS": value})
+    assert done.returncode != 0
+    assert "NVR_RESULTS must be an absolute path" in done.stderr
+    assert _docker_runs(calls) == []
+
+
+def test_nvr_results_missing_directory_is_refused(tmp_path):
+    done, calls = run(tmp_path, "unit", "true", extra_env={"NVR_RESULTS": str(tmp_path / "nope")})
+    assert done.returncode != 0
+    assert "is not an existing directory" in done.stderr
+    assert _docker_runs(calls) == []
+
+
+def test_record_test4_looks_for_freeze_in_nvr_results(tmp_path):
+    results = tmp_path / "nvr-results"
+    results.mkdir()
+    env = {"NVR_RESULTS": str(results), "NVR_MAX_LOAD": "1000000"}
+    done, calls = run(tmp_path, "record", "test4", "1", min_free=0, extra_env=env)
+    assert done.returncode != 0
+    assert f"no {results}/freeze-round4.json" in done.stderr
+    (results / "freeze-round4.json").write_text("{}")
+    done, calls = run(tmp_path, "record", "test4", "1", min_free=0, extra_env=env)
+    assert "freeze-round4.json" not in done.stderr
+    assert _docker_runs(calls) == []

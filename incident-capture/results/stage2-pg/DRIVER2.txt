@@ -1,0 +1,7 @@
+run: 2 (after fixes e3daa73, 16c51f5); run 1 kept in results/stage2-pg-run1/
+started_utc: 2026-12-19T03:17:46Z
+pid: 3443691 (systemd-inhibit sleep:handle-lid-switch)
+worktree HEAD: 16c51f5
+agent: bin/pmm-agent from ./build.sh build at that HEAD; stage2-run.sh rebuilds atc-client:dev and swaps the client
+command: systemd-inhibit --what=sleep:handle-lid-switch --why="atc stage-2 E2 run 2" bash -c 'cd /home/corvin/AI_WORK/OBSERVABILITY/pmm-integration/pmm-wt-e2-postgres/incident-capture && lab/stage2-run.sh --engine postgresql >> results/stage2-pg/run.log 2>&1; echo "$(date -u +%FT%TZ) driver: postgresql run exited $?" >> results/stage2-pg/run.log'
+launched as: setsid nohup <command> > results/stage2-pg/driver.log 2>&1 &

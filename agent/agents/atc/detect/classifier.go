@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -14,11 +14,7 @@
 
 package detect
 
-import (
-	"encoding/json"
-	"fmt"
-	"math"
-)
+import "math"
 
 // Classifier is a logistic classifier over ratio and feature columns; it runs in shadow and never starts a capture.
 type Classifier struct {
@@ -28,22 +24,9 @@ type Classifier struct {
 	Source string    `json:"source"`
 }
 
-// LoadClassifier parses weights for n signals; the weights are n ratio columns and four feature columns.
-func LoadClassifier(data []byte, n int) (Classifier, error) {
-	var c Classifier
-	err := json.Unmarshal(data, &c)
-	if err != nil {
-		return Classifier{}, fmt.Errorf("classifier weights: %w", err)
-	}
-	if len(c.W) != n+4 {
-		return Classifier{}, fmt.Errorf("classifier has %d weights, want %d for %d signals", len(c.W), n+4, n)
-	}
-	return c, nil
-}
-
 // Score is the classifier's probability that a capture should start.
 func (c Classifier) Score(x []float64) float64 {
-	n := len(c.W) - 4
+	n := len(c.W) - extraColumns
 	z := c.B
 	for i, v := range x {
 		if i < n {

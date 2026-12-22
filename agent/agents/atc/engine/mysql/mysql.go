@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -22,6 +22,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql/mycnf"
@@ -33,18 +35,17 @@ import (
 )
 
 const (
-	name         = "mysql"
-	modelVersion = "round3-cba454d"
-	procRoot     = "/proc"
+	name     = "mysql"
+	procRoot = "/proc"
 )
 
-//go:embed classifier_round3.json
-var classifierRound3 []byte
+//go:embed classifier_mysql_round4.json
+var modelRound4 []byte
 
 type adapter struct{}
 
 // New returns the MySQL engine.
-func New() engine.Engine {
+func New() engine.Engine { //nolint:ireturn // the engine registry holds Engine values
 	return adapter{}
 }
 
@@ -65,7 +66,7 @@ func (adapter) Credential(in supervisor.ATCInputs, agentID string) (string, bool
 	return cnf, ok
 }
 
-func (adapter) NewSource(cred string) (engine.Source, error) {
+func (adapter) NewSource(cred string, _ *logrus.Entry) (engine.Source, error) { //nolint:ireturn // Source is the engine seam
 	c, err := mycnf.Parse(cred)
 	if err != nil {
 		return nil, err
@@ -73,20 +74,16 @@ func (adapter) NewSource(cred string) (engine.Source, error) {
 	return sampler.New(sampler.MySQLDialer(c), unixNow, procRoot), nil
 }
 
-func (adapter) NewDetector() engine.Detector {
-	return &detector{rules: newRules(round3Rules)}
+func (adapter) NewDetector(p detect.RuleParams) engine.Detector { //nolint:ireturn // Detector is the engine seam
+	return &detector{p: p, rules: newRules(p)}
 }
 
-func (adapter) Classifier() detect.Classifier {
-	c, err := detect.LoadClassifier(classifierRound3, len(signals))
-	if err != nil {
-		panic("embedded classifier: " + err.Error())
-	}
-	return c
+func (adapter) Rules() detect.RuleParams {
+	return round3Rules
 }
 
-func (adapter) ModelVersion() string {
-	return modelVersion
+func (adapter) Model() (detect.Model, error) {
+	return detect.LoadModel(modelRound4, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {
@@ -101,12 +98,17 @@ func (adapter) Burst(kind scrape.Kind) ([]string, int, bool) {
 	return slices.Clone(c), intervalS[kind], true
 }
 
+func (adapter) Kinds() []scrape.Kind {
+	return slices.Clone(scrape.Kinds)
+}
+
 func unixNow() float64 {
-	return float64(time.Now().UnixNano()) / 1e9
+	return float64(time.Now().UnixNano()) / nanosPerSecond
 }
 
 // detector is the MySQL decision state of one service.
 type detector struct {
+	p     detect.RuleParams
 	carry carry
 	rules *rules
 	lat   latCarry
@@ -125,7 +127,7 @@ func (d *detector) TypeOf(s sample.Sample, ratios []float64, disk detect.DiskWri
 }
 
 func (d *detector) Thresholds() []float64 {
-	return detect.Thresholds(ruleSigns, round3Rules, len(signals))
+	return detect.Thresholds(ruleSigns, d.p, len(signals))
 }
 
 func (d *detector) Latency(s sample.Sample) (*float64, *float64) {
@@ -145,3 +147,6 @@ func (d *detector) DigestSeconds(s sample.Sample) map[string]float64 {
 	}
 	return out
 }
+
+// nanosPerSecond is the nanoseconds in a second.
+const nanosPerSecond = 1e9

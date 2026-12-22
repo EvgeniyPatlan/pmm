@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -29,14 +29,14 @@ func TestFloorsKeepLabIncidents(t *testing.T) {
 	g := loadGolden(t)
 	e := New()
 	n := len(e.Signals())
-	normals, feats, d := detect.NewNormals(n), detect.NewFeatures(n), e.NewDetector()
+	normals, feats, d := detect.NewNormals(n), detect.NewFeatures(n), e.NewDetector(e.Rules())
 	gated := make([]bool, len(g.Rows))
 	for k, row := range g.Rows {
 		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, goldenSinceChangeS)
 		gated[k], _ = d.Decide(x, row.Values, sample.Sample{})
 	}
 	episodes := 0
-	for k := 0; k < len(g.Rows); k++ {
+	for k := range len(g.Rows) {
 		if !g.Rows[k].Rules || (k > 0 && g.Rows[k-1].Rules) {
 			continue
 		}
