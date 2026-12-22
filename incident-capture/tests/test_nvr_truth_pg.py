@@ -61,11 +61,24 @@ def test_pg_truth_ramp(tmp_path):
 def test_pg_truth_failed_rate(tmp_path):
     lines = [_line(31, "100.0 tps, lat 1.000 ms stddev 0.1, 0 failed"),
              _line(32, "100.0 tps, lat 1.000 ms stddev 0.1, 5 failed"),
+             _line(33, "100.0 tps, lat 1.000 ms stddev 0.1, 5 failed"),   # per interval, not cumulative
              _line(2, "100.0 tps, lat 1.000 ms stddev 0.1, 1 failed")]   # counter went down: new segment
     out = truth.parse_pgbench(_write(tmp_path, lines))
     by = {t: e for t, _, e in out}
-    assert by[1032] == 5.0 and by[1031] == 0.0
-    assert len(out) == 3
+    assert by[1032] == 5.0 and by[1031] == 0.0 and by[1033] == 5.0
+    assert len(out) == 4
+
+
+def test_pg_truth_failed_first_line_mid_run(tmp_path):
+    out = truth.parse_pgbench(_write(tmp_path, [_line(31, "100.0 tps, lat 1.000 ms stddev 0.1, 4 failed")]))
+    assert out[0][2] == 4.0
+
+
+def test_pg_truth_failed_after_gap(tmp_path):
+    lines = [_line(31, "100.0 tps, lat 1.000 ms stddev 0.1, 0 failed"),
+             _line(34, "100.0 tps, lat 1.000 ms stddev 0.1, 6 failed")]   # 32 and 33 missing
+    by = {t: e for t, _, e in truth.parse_pgbench(_write(tmp_path, lines))}
+    assert by[1034] == 6.0
 
 
 ROW = {"t": 100.0, "svc": "pg1", "ok": True,

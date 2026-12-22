@@ -94,14 +94,12 @@ def parse_pgbench(path: Path) -> list[tuple[int, float | None, float | None]]:
     by_t: dict[int, tuple[float | None, float | None]] = {}
     for seg in segments:
         base = int(np.floor(min(_epoch_f(m.group(1)) - n for n, m in seg)))
-        prev = 0
         for n, m in seg:
-            by_t[base + n] = _pg_reading(n, m, max(1, n - prev))
-            prev = n
+            by_t[base + n] = _pg_reading(n, m)
     return [(t, *by_t[t]) for t in sorted(by_t)]
 
 
-def _pg_reading(n: int, m, interval_s: int) -> tuple[float | None, float | None]:
+def _pg_reading(n: int, m) -> tuple[float | None, float | None]:
     if n <= RAMP_REPORTS:
         return (None, None)
     tps = float(m.group(3))
@@ -111,7 +109,7 @@ def _pg_reading(n: int, m, interval_s: int) -> tuple[float | None, float | None]
         return (None, None)
     else:
         lat = float(m.group(4))
-    return (lat, float(m.group(6) or 0) / interval_s)
+    return (lat, float(m.group(6) or 0))   # per -P 1 interval, whatever the counter gap
 
 
 class _Rolling:
