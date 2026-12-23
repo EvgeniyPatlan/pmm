@@ -1,5 +1,7 @@
 import math
 
+import pytest
+
 from nvr import engines, truth
 from nvr.features import AuxPg
 
@@ -30,7 +32,7 @@ def _line(n, body):
 def test_pg_truth_real_lines(tmp_path):
     out = truth.parse_pgbench(_write(tmp_path, REAL.splitlines()))
     assert [r[1:] for r in out[:2]] == [(None, None)] * 2          # ramp
-    assert out[-3:][0][1:] == (0.578, 0.0)
+    assert out[-3][1] == pytest.approx(0.578 - 0.143) and out[-3][2] == 0.0   # lat - lag
     assert [t for t, *_ in out[-3:]] == [out[-3][0] + i for i in range(3)]
 
 
@@ -42,8 +44,29 @@ def test_pg_truth_formats(tmp_path):
              _line(34, body),                                   # older format
              _line(35, "812.0 tps, lat 2.4")]                    # cut mid-number
     out = truth.parse_pgbench(_write(tmp_path, lines))
-    assert [(t - 1000, p, e) for t, p, e in out] == [(31, 2.461, 0.0), (32, 2.461, 2.0), (33, 2.461, 0.0),
+    assert [(t - 1000, p, e) for t, p, e in out] == [(31, 2.461, 0.0), (32, 2.461 - 0.112, 2.0), (33, 2.461, 0.0),
                                                       (34, 2.461, 0.0)]
+
+
+REAL_BACKLOG = [
+    "2026-12-23T10:03:42.493068920Z progress: 3598.0 s, 929.0 tps, lat 141383.192 ms stddev 2215.093, 0 failed, lag 141365.936 ms",
+    "2026-12-23T10:03:43.473103027Z progress: 3599.0 s, 359.0 tps, lat 25.141 ms stddev 41.374, 0 failed, lag 12.591 ms",
+]
+
+
+def test_pg_truth_latency_excludes_lag(tmp_path):
+    out = truth.parse_pgbench(_write(tmp_path, REAL_BACKLOG))
+    assert out[0][1] == pytest.approx(17.256, abs=1e-3) and out[1][1] == pytest.approx(12.550, abs=1e-3)
+
+
+def test_pg_truth_lag_above_lat_floors(tmp_path):
+    out = truth.parse_pgbench(_write(tmp_path, [_line(31, "100.0 tps, lat 1.000 ms stddev 0.1, 0 failed, lag 1.002 ms")]))
+    assert out[0][1] == 0.001
+
+
+def test_pg_truth_lag_with_skipped(tmp_path):
+    out = truth.parse_pgbench(_write(tmp_path, [_line(31, "100.0 tps, lat 3.000 ms stddev 0.1, 0 failed, lag 1.000 ms, 4 skipped")]))
+    assert out[0][1] == pytest.approx(2.0)
 
 
 def test_pg_truth_stall(tmp_path):

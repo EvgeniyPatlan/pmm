@@ -4,7 +4,7 @@ Truth is never a policy input. sysbench reports p99 0 for a second in which no t
 the load running that is a stall, so it is read as an infinite p99 (above any normal). A label is p99 or (errors + reconnects)/s above 4x its own trailing 10-min
 normal for at least 15 s, after a 10-min warm-up. Seconds above 4x never enter the normal. An incident within
 15 s of missing truth (ramp-up after a sysbench start, a gap, an unparsable second) is excluded for every
-policy alike.
+policy alike. PostgreSQL latency is pgbench's lat minus its schedule lag (execution time, not queue wait).
 """
 import re
 from collections import deque
@@ -17,7 +17,7 @@ import numpy as np
 LINE = re.compile(r"^(\S+?)Z? \[ *(\d+)s \] thds: \d+ tps: ([\d.]+).*?lat \(ms,99%\): ([\d.]+) "
                   r"err/s: ([\d.]+) reconn/s: ([\d.]+)")
 PGB_LINE = re.compile(r"^(\S+?)Z? progress: (\d+)\.\d s, ([\d.]+) tps, lat ([\d.]+|NaN) ms stddev ([\d.]+|NaN)"
-                      r"(?:, (\d+) failed)?(?:,|\s*$)")
+                      r"(?:, (\d+) failed)?(?:, lag ([\d.]+) ms)?(?:,|\s*$)")
 STALL = float("inf")     # a second with load running and no transaction finished: worse than any latency
 RAMP_REPORTS = 30
 WINDOW_S = 600
@@ -109,6 +109,8 @@ def _pg_reading(n: int, m) -> tuple[float | None, float | None]:
         return (None, None)
     else:
         lat = float(m.group(4))
+        if m.group(7) is not None:
+            lat = max(lat - float(m.group(7)), 0.001)
     return (lat, float(m.group(6) or 0))   # per -P 1 interval, whatever the counter gap
 
 
