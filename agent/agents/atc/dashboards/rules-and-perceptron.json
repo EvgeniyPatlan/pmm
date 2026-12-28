@@ -422,7 +422,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "PostgreSQL: perceptron score (shadow)",
-      "description": "Scored every second; the red line is the shadow cut 0.95 of the embedded model. Perceptron in shadow mode: it does not trigger captures; assist failed the calm-firing criterion on MySQL (round 4) and PostgreSQL PG-2 is pending.",
+      "description": "Scored every second; the red line is the shadow cut 0.9655 of the embedded model. Perceptron in shadow mode: it does not trigger captures; assist failed the calm-firing criterion on MySQL (round 4) and PostgreSQL PG-2 is pending.",
       "gridPos": {
         "x": 0,
         "y": 19,
@@ -458,7 +458,7 @@
               },
               {
                 "color": "red",
-                "value": 0.95
+                "value": 0.9655
               }
             ]
           },

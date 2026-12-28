@@ -161,7 +161,7 @@ to 480 s, whatever `DEMO_FAULT_S` says). MySQL load runs only when the order has
 limits are per service, so a MySQL fault and a PostgreSQL fault may be closer together than 15 minutes.
 
 On the dashboard, per engine: the perceptron score with the shadow cut of the model the agent embeds as a red line
-(MySQL round 4: 0.675, PostgreSQL PG-1: 0.95), a timeline of the rules firing, the burst they start, the open incident
+(MySQL round 4: 0.675, PostgreSQL PG-2: 0.9655), a timeline of the rules firing, the burst they start, the open incident
 and the seconds the score is over its cut, the bursts and starts in the time range, and the incidents with their
 `trigger` (always `rules` in shadow mode).
 
