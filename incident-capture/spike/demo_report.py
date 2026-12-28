@@ -18,7 +18,12 @@ from spike.common import PMM_LAG_S
 SETTLE_S = 60                  # incidents that start at the very end of the demo still land in PMM
 TOP_SIGNALS = 3
 LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) (.*)$")
-FAULT = re.compile(r"^fault (start|stop|failed) (\w+)")
+FAULT = re.compile(r"^fault (start|stop|failed) ([\w:]+)")
+
+
+def engine_of(kind):
+    """lab/demo.sh names PostgreSQL faults pg:<kind>; the others are MySQL faults."""
+    return "postgresql" if kind.startswith("pg:") else "mysql"
 
 
 def _ts(text):
@@ -70,21 +75,23 @@ def incidents(query, doc, now):
     ends = {m.get("id"): v for m, v in
             _rows(query, f"max by (id) (max_over_time(atc_incident_end_timestamp_seconds{rng}))", at)}
     info = {}
-    for m, _v in _rows(query, f"max by (id, type, cause, confidence) (max_over_time(atc_incident_info{rng}))", at):
+    for m, _v in _rows(query, f"max by (id, type, cause, confidence, engine) (max_over_time(atc_incident_info{rng}))", at):
         info.setdefault(m.get("id"), m)
     out = []
     for m, start in starts:
         if doc["start"] <= start <= at:
             labels = info.get(m.get("id"), {})
             out.append({"id": m.get("id"), "start": start, "end": ends.get(m.get("id")), "type": labels.get("type"),
-                        "cause": labels.get("cause"), "confidence": labels.get("confidence")})
+                        "cause": labels.get("cause"), "confidence": labels.get("confidence"),
+                        "engine": labels.get("engine")})
     return sorted(out, key=lambda i: i["start"])
 
 
 def window_facts(query, w, now):
-    """Burst (1, 0, or None when nothing landed), active guards, max blocked sessions and the top signal ratios."""
+    """Burst (1, 0, or None when nothing landed), active guards, max blocked sessions and the top signal ratios of
+    the services of the fault's engine."""
     at = min(now, w["end"] + PMM_LAG_S)
-    rng = f"[{max(1, int(at - w['start']))}s]"
+    rng = f'{{engine="{engine_of(w["kind"])}"}}[{max(1, int(at - w["start"]))}s]'
     burst = _rows(query, f"max(max_over_time(atc_burst_active{rng}))", at)
     guards = _rows(query, f"max by (guard) (max_over_time(atc_guard_active{rng}))", at)
     blocked = _rows(query, f"max(max_over_time(atc_blocked_sessions{rng}))", at)
@@ -98,7 +105,9 @@ def window_facts(query, w, now):
 
 def in_window(i, w):
     """Started inside the window, or opened earlier and still open when the fault started (an unknown incident
-    the fault's signals later typed)."""
+    the fault's signals later typed), on a service of the fault's engine."""
+    if i.get("engine") and i["engine"] != engine_of(w["kind"]):
+        return False
     if w["start"] <= i["start"] <= w["end"]:
         return True
     return i["start"] < w["start"] and (i["end"] is None or i["end"] >= w["start"])

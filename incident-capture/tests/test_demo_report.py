@@ -177,3 +177,53 @@ def test_main_reports_an_unreachable_pmm_without_a_traceback(tmp_path, monkeypat
     with pytest.raises(SystemExit, match="cannot reach PMM"):
         D.main([str(log)])
     assert not (tmp_path / "demo-1.md").exists()
+
+
+PG_LOG = """\
+2026-12-11T10:00:00Z demo start order=lock,pg:lock load=16 warm_s=0 fault_s=60 spacing_s=120 tail_s=0 pg_load=10
+2026-12-11T10:00:01Z load start 16
+2026-12-11T10:00:02Z pg load start 10
+2026-12-11T10:00:05Z fault start lock
+2026-12-11T10:01:05Z fault stop lock
+2026-12-11T10:02:05Z fault start pg:lock
+2026-12-11T10:02:09Z | fault lock: one holder, 20 waiters, 60 s
+2026-12-11T10:03:05Z fault stop pg:lock
+2026-12-11T10:03:06Z load stop
+2026-12-11T10:03:07Z pg load stop
+2026-12-11T10:03:08Z demo end
+"""
+
+
+def test_parse_log_keeps_the_pg_prefix():
+    doc = D.parse_log(PG_LOG)
+    assert [(w["kind"], w["start"] - T, w["end"] - T) for w in doc["windows"]] == [("lock", 5, 65), ("pg:lock", 125, 185)]
+    assert [D.engine_of(w["kind"]) for w in doc["windows"]] == ["mysql", "postgresql"]
+
+
+def test_window_facts_read_only_the_fault_engine():
+    q = FakePmm({})
+    mysql, pg = D.parse_log(PG_LOG)["windows"]
+    D.window_facts(q, mysql, now=T + 7200)
+    D.window_facts(q, pg, now=T + 7200)
+    exprs = [e for e, _at in q.queries]
+    assert len(exprs) == 8
+    assert all('{engine="mysql"}[' in e for e in exprs[:4])
+    assert all('{engine="postgresql"}[' in e for e in exprs[4:])
+
+
+def test_an_incident_counts_only_for_a_window_of_its_engine():
+    mysql, pg = D.parse_log(PG_LOG)["windows"]
+    i = {"id": "lab-pg-1-1", "start": T + 130, "end": T + 200, "engine": "postgresql"}
+    assert D.in_window(i, pg) and not D.in_window({**i, "start": T + 10}, mysql)
+    assert D.in_window({**i, "start": T + 10, "engine": None}, mysql)
+
+
+def test_report_names_the_pg_window():
+    q = FakePmm({"atc_incident_start_timestamp_seconds": [vec(T + 128, id="lab-pg-1-1")],
+                 "atc_incident_info": [vec(1, id="lab-pg-1-1", type="locks", cause="lock_contention",
+                                           confidence="likely", engine="postgresql")]})
+    text = D.report(PG_LOG, q, now=T + 7200, name="demo-pg.log")
+    assert "faults: lock, pg:lock." in text
+    pg_part = text.split("## pg:lock")[1].split("##")[0]
+    assert "`lab-pg-1-1` locks" in pg_part
+    assert "`lab-pg-1-1`" not in text.split("## lock")[1].split("## pg:lock")[0]
