@@ -20,8 +20,11 @@ This is a preview build. Install it on a test or staging host first.
 
 ## PostgreSQL requirements
 
-PostgreSQL services are watched in `rules` mode. `shadow` and `assist` fall back to `rules` and the agent log says why,
-until a PostgreSQL model exists. The rule values are untuned placeholders.
+PostgreSQL services run `rules` and `shadow` (the perceptron, model file `classifier_postgresql_pg2.json`, version
+`pg2-69a5780`, scores next to the rules). `assist` is not approved for PostgreSQL and runs as `shadow`. The model's
+held-out test (round PG-2, `pg-test1`) is pending. To re-run the rounds see the PostgreSQL section of
+[README.md](README.md#postgresql): `NVR_ENGINE=postgresql lab/nvr.sh record pg-dev 4`, then `... tool python -m
+nvr.round_pg2 freeze --lab-commit <sha>`.
 
 - The postgres_exporter DSN must point at a local server (loopback or a Unix socket directory) and contain
   `sslmode=disable`; a DSN without `sslmode` is refused. Incident Capture also refuses the service for any TLS
