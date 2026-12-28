@@ -142,3 +142,25 @@ def test_term_during_a_postgresql_fault_stops_it_and_the_loads(tmp_path):
     assert p.returncode == 130
     assert calls.read_text().splitlines() == ["load 16", "pg load 10", "fault lock", "fault none", "load stop",
                                               "pg load stop"]
+
+
+def test_max_load_delays_the_fault_until_the_host_is_calm(tmp_path):
+    work, env, calls = setup(tmp_path)
+    loadavg = tmp_path / "loadavg"
+    loadavg.write_text("20.0 14.5 9.0 1/1 1\n")
+    # The first pause (the load wait) makes the host calm.
+    (tmp_path / "bin" / "sleep").write_text(f"#!/bin/sh\necho '1.0 3.0 9.0 1/1 1' > {loadavg}\nexit 0\n")
+    env.update(QUICK, DEMO_MAX_LOAD="12", DEMO_LOADAVG=str(loadavg))
+    done = subprocess.run(["bash", str(work / "lab" / "demo.sh"), "pg:temp"], cwd=tmp_path, env=env,
+                          capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    log = next((work / "results" / "demo").glob("demo-*.log")).read_text()
+    ev = events(log)
+    assert ev[1] == "waiting: 5-minute load 14.5 is not below 12"
+    assert ev.count("waiting: 5-minute load 14.5 is not below 12") == 1
+    assert calls.read_text().splitlines() == ["pg load 10", "pg fault temp", "pg fault none", "pg load stop"]
+
+
+def test_bad_max_load_is_refused(tmp_path):
+    done, calls, _log = demo(tmp_path, "lock", DEMO_MAX_LOAD="high")
+    assert done.returncode == 2 and "DEMO_MAX_LOAD" in done.stderr and calls == []

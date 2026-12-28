@@ -14,12 +14,14 @@
 # Environment (defaults): DEMO_ORDER ("lock plan conn", the arguments win), DEMO_LOAD (16 = lab.sh load percent,
 # ~200 tps), DEMO_WARM_S (300), DEMO_FAULT_S (180), DEMO_SPACING_S (1200), DEMO_TAIL_S (300, after the last fault),
 # DEMO_INHIBIT (1: sleeps run under systemd-inhibit so the host neither suspends nor acts on the lid), DEMO_PG_LOAD
-# (10 = lab.sh pg load percent).
+# (10 = lab.sh pg load percent), DEMO_MAX_LOAD (empty = off; else the load and each fault wait, polling every 30 s,
+# until the host's 5-minute load average is below it, so a busy host delays the fault rather than taking it).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 LAB=${DEMO_LAB:-lab/lab.sh}                    # DEMO_LAB is for dry runs against a stub
 LOAD=${DEMO_LOAD:-16} WARM_S=${DEMO_WARM_S:-300} FAULT_S=${DEMO_FAULT_S:-180}
 SPACING_S=${DEMO_SPACING_S:-1200} TAIL_S=${DEMO_TAIL_S:-300} INHIBIT=${DEMO_INHIBIT:-1} PG_LOAD=${DEMO_PG_LOAD:-10}
+MAX_LOAD=${DEMO_MAX_LOAD:-} LOADAVG=${DEMO_LOADAVG:-/proc/loadavg}   # DEMO_LOADAVG is for tests
 PG_KINDS="lock conn plan idle_xact temp replica"
 
 die() { echo "error: $*" >&2; exit 2; }
@@ -36,6 +38,7 @@ for k in "${order[@]}"; do
   esac
 done
 for v in LOAD WARM_S FAULT_S SPACING_S TAIL_S PG_LOAD; do [[ "${!v}" =~ ^[0-9]+$ ]] || die "DEMO_$v must be a whole number"; done
+[ -z "$MAX_LOAD" ] || [[ "$MAX_LOAD" =~ ^[0-9]+$ ]] || die "DEMO_MAX_LOAD must be a whole number"
 { [ "$FAULT_S" -ge 1 ] && [ "$FAULT_S" -lt "$SPACING_S" ]; } || die "DEMO_FAULT_S must be at least 1 and below DEMO_SPACING_S"
 
 mkdir -p results/demo
@@ -59,6 +62,13 @@ pause() {  # seconds; in the background so a trap runs at once, not when the sle
   sleeper=$!; wait "$sleeper"; sleeper=""
 }
 until_t() { pause $(( $1 - $(date +%s) )); }
+calm() {  # waits while the 5-minute load average is at or above DEMO_MAX_LOAD
+  local l
+  [ -n "$MAX_LOAD" ] || return 0
+  while l=$(cut -d' ' -f2 "$LOADAVG") && awk -v l="$l" -v m="$MAX_LOAD" 'BEGIN{exit !(l >= m)}'; do
+    log "waiting: 5-minute load $l is not below $MAX_LOAD"; pause 30
+  done
+}
 
 fault_on() { case "$1" in pg:*) lab pg fault "${1#pg:}" ;; *) lab fault "$1" ;; esac; }
 fault_off() { case "$1" in pg:*) lab pg fault none ;; *) lab fault none ;; esac; }
@@ -89,6 +99,7 @@ for engine in mysql pg; do
   what="fault 3"; [ "$engine" = mysql ] || what="PostgreSQL fault 3"
   log "note: the agent allows 2 bursts an hour; $what starts $gap s after ${what% 3} 1 and may get no burst"
 done
+calm
 if [ "$mysql" = 1 ]; then
   log "load start $LOAD"
   lab load "$LOAD" || { log "load failed"; exit 1; }
@@ -101,6 +112,7 @@ t0=$(date +%s)
 for i in "${!order[@]}"; do
   kind=${order[$i]}
   until_t $(( t0 + WARM_S + i * SPACING_S ))
+  calm
   log "fault start $kind"; current=$kind
   if ! fault_on "$kind"; then
     log "fault failed $kind"; fault_off "$kind"; log "fault stop $kind"; current=""; continue
