@@ -321,8 +321,8 @@ MOUNTS=(-v "$PWD/nvr:/work/nvr:ro" -v "$PWD/spike:/work/spike:ro" -v "$PWD/tests
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-round3.json.gz:/work/golden-mysql/golden-round3.json.gz:ro"
         -v "$PWD/../agent/agents/atc/engine/mysql/testdata/golden-gates.json.gz:/work/golden-mysql/golden-gates.json.gz:ro"
         -v "$PWD/../agent/agents/atc/engine/postgresql/testdata/golden-pg-gates.json.gz:/work/golden-pg/golden-pg-gates.json.gz:ro"
-        -v "$PWD/../agent/agents/atc/engine/postgresql/testdata/golden-pg1.json.gz:/work/golden-pg/golden-pg1.json.gz:ro"
-        -v "$PWD/../agent/agents/atc/engine/postgresql/classifier_postgresql_pg1.json:/work/golden-pg/classifier_postgresql_pg1.json:ro"
+        -v "$PWD/../agent/agents/atc/engine/postgresql/testdata/golden-pg2.json.gz:/work/golden-pg/golden-pg2.json.gz:ro"
+        -v "$PWD/../agent/agents/atc/engine/postgresql/classifier_postgresql_pg2.json:/work/golden-pg/classifier_postgresql_pg2.json:ro"
         -v "$PWD/../agent/agents/atc/engine/postgresql/sampler:/work/pg-sampler-go:ro"
         -v "$PWD/lab/pg:/work/lab-pg:ro")
 # Design 15.8: one tool container at a time, capped CPUs, single-threaded numpy.
