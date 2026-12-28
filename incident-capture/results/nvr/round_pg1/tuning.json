@@ -1,0 +1,6554 @@
+{
+ "shadow": {
+  "knob": 0.95,
+  "cost_s_per_h": 15.717642353646953,
+  "burst_s_per_h": 0.0,
+  "median_lead": -7.0,
+  "misses": 11,
+  "incidents": 439,
+  "matched": false,
+  "budget": 7.318902164675299,
+  "band": [
+   0.9,
+   1.0,
+   null
+  ],
+  "trials": [
+   {
+    "knob": 0.05,
+    "cost_s_per_h": 3181.142828575714,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.075,
+    "cost_s_per_h": 3160.3859421086836,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.1,
+    "cost_s_per_h": 3132.5501174823776,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.125,
+    "cost_s_per_h": 3100.214967754837,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.15,
+    "cost_s_per_h": 3048.3827425886116,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.175,
+    "cost_s_per_h": 2969.434584812278,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.2,
+    "cost_s_per_h": 2847.2929060640904,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.225,
+    "cost_s_per_h": 2677.2184172374145,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.25,
+    "cost_s_per_h": 2453.7519372094184,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.275,
+    "cost_s_per_h": 2168.1347797830326,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.3,
+    "cost_s_per_h": 1758.9361595760636,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.325,
+    "cost_s_per_h": 1216.9774533819927,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.35,
+    "cost_s_per_h": 744.308353746938,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.375,
+    "cost_s_per_h": 478.1882717592361,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.4,
+    "cost_s_per_h": 346.20806878968153,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.425,
+    "cost_s_per_h": 275.05874118882167,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.45,
+    "cost_s_per_h": 218.4872269159626,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.475,
+    "cost_s_per_h": 166.83497475378692,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.5,
+    "cost_s_per_h": 130.48042793580962,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.525,
+    "cost_s_per_h": 106.24406339049142,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.55,
+    "cost_s_per_h": 89.20661900714893,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.575,
+    "cost_s_per_h": 76.48852672099186,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.6,
+    "cost_s_per_h": 66.29005649152627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.625,
+    "cost_s_per_h": 58.07128930660401,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.65,
+    "cost_s_per_h": 52.37214417837325,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.675,
+    "cost_s_per_h": 47.39289106634005,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.7,
+    "cost_s_per_h": 43.31350297455382,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.725,
+    "cost_s_per_h": 39.35409688546718,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.75,
+    "cost_s_per_h": 37.55436684497325,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.775,
+    "cost_s_per_h": 35.394690796380544,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.8,
+    "cost_s_per_h": 32.93505974103884,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.825,
+    "cost_s_per_h": 30.895365695145728,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.85,
+    "cost_s_per_h": 28.855671649252614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.875,
+    "cost_s_per_h": 26.516022596610508,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": 0.9,
+    "cost_s_per_h": 24.71629255611658,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": 0.925,
+    "cost_s_per_h": 22.13667949807529,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": 0.95,
+    "cost_s_per_h": 15.717642353646953,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 11,
+    "incidents": 439
+   }
+  ]
+ },
+ "assist": {
+  "knob": [
+   [
+    2.0,
+    2
+   ],
+   0.95
+  ],
+  "cost_s_per_h": 18.897165425186223,
+  "burst_s_per_h": 0.0,
+  "median_lead": -7.0,
+  "misses": 11,
+  "incidents": 439,
+  "matched": false,
+  "budget": 7.318902164675299,
+  "band": [
+   0.9,
+   1.0,
+   null
+  ],
+  "trials": [
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3161.0458431235315,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.389991501275,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3101.2348147777834,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3049.402589611558,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2970.4544318352246,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2848.3727440883868,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2678.3582462630607,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2455.191721241814,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.9345098235267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1761.4557816327551,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1220.5169224616307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 748.3877418387242,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 482.68759686047093,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 350.70739389091636,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 279.6180572914063,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 223.2265160225966,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 171.87421886716993,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 135.63965405189222,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 111.6432535119732,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 94.6658001299805,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 81.94770784382342,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 71.74923761435785,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 63.710443433484976,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 58.011298305254215,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 53.032045193221016,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 49.01264810278458,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 45.17322401639754,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 43.433484977253414,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 41.3337999300105,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 38.9341598760186,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 36.89446583012548,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 34.85477178423236,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 32.755086736989455,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 30.955356696495524,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 28.555716642503626,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      2
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 22.316652502124683,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 4,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3161.0458431235315,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.389991501275,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3101.2348147777834,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3049.402589611558,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2970.4544318352246,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2848.3727440883868,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2678.3582462630607,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2455.191721241814,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.9345098235267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1761.4557816327551,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1220.5169224616307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 748.3877418387242,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 482.68759686047093,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 350.70739389091636,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 279.6180572914063,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 223.2265160225966,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 171.87421886716993,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 135.63965405189222,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 111.58326251062341,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 94.60580912863071,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 81.88771684247362,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 71.68924661300805,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 63.65045243213518,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 57.951307303904414,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 52.972054191871216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 48.95265710143479,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 45.11323301504774,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 43.373493975903614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 41.2738089286607,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 38.8741688746688,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 36.83447482877568,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 34.79478078288257,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 32.695095735639654,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 30.895365695145728,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 28.43573463980403,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      3
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 22.196670499425085,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 4,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3161.0458431235315,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.389991501275,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3101.2348147777834,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3049.402589611558,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2970.4544318352246,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2848.3727440883868,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2678.3582462630607,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2455.191721241814,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.9345098235267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1761.4557816327551,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1220.5169224616307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 748.3877418387242,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 482.68759686047093,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 350.70739389091636,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 279.5580662900565,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 223.16652502124683,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 171.81422786582013,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 135.57966305054242,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 111.52327150927361,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 94.54581812728091,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 81.82772584112384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 71.62925561165825,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 63.59046143078538,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 57.891316302554614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 52.91206319052142,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 48.89266610008499,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 45.05324201369795,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 43.31350297455382,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 41.213817927310906,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 38.814177873319004,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 36.77448382742589,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 34.73478978153277,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 32.635104734289854,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 30.83537469379593,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 28.37574363845423,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.0,
+      4
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 22.13667949807529,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 4,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.3171024346348,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.1279308103784,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.3078038294256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.32760085987104,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.1782732590111,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.60675898615207,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 170.074488826676,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.7199420086987,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.4835774633805,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.5061240813878,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.78803179523072,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.58956156576514,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.430785382192674,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.731640253961906,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.75238714192871,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.67299905014248,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.713592961055845,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.91386292056192,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.7541868719692,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.29455581662751,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.25486177073439,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.21516772484127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.87551867219917,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 28.075788631705244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.49617557366395,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      2
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.19712043193521,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 8,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.3171024346348,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.1279308103784,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.3078038294256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.32760085987104,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.1782732590111,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.60675898615207,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 170.074488826676,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.7199420086987,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.4835774633805,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.5061240813878,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.78803179523072,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.58956156576514,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.430785382192674,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.731640253961906,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.75238714192871,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.67299905014248,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.713592961055845,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.91386292056192,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.7541868719692,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.29455581662751,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.25486177073439,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.21516772484127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.87551867219917,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 28.075788631705244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.49617557366395,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      3
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.19712043193521,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 8,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.3171024346348,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.1279308103784,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.3078038294256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.32760085987104,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.1782732590111,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.60675898615207,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 170.074488826676,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.7199420086987,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.4835774633805,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.5061240813878,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.78803179523072,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.58956156576514,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.430785382192674,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.731640253961906,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.75238714192871,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.67299905014248,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.713592961055845,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.91386292056192,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.7541868719692,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.29455581662751,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.25486177073439,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.21516772484127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.87551867219917,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 28.075788631705244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.49617557366395,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.25,
+      4
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.19712043193521,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 8,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.257111433285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.0079488076789,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.187821826726,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.20761885717144,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.0582912563116,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.48677698345247,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.9545068239764,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.5999600059991,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.3635954606809,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.3861420786882,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.66804979253112,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.46957956306554,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.31080337949307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.61165825126231,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.632405139229114,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.553017047442886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.593610958356244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.79388091786232,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.63420486926961,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.174573813927914,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.13487976803479,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.09518572214168,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.755536669499573,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.95580662900565,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.376193570964354,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      2
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.077138429235614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 10,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.257111433285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.0079488076789,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.187821826726,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.20761885717144,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.0582912563116,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.48677698345247,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.9545068239764,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.5999600059991,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.3635954606809,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.3861420786882,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.66804979253112,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.46957956306554,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.31080337949307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.61165825126231,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.632405139229114,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.553017047442886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.593610958356244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.79388091786232,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.63420486926961,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.174573813927914,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.13487976803479,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.09518572214168,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.755536669499573,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.95580662900565,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.376193570964354,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      3
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.077138429235614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 10,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.8328250762384,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.7583362495625,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.4118382242664,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2169.0346448032797,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.4359346098086,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.257111433285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 747.0079488076789,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.187821826726,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.20761885717144,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 278.0582912563116,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.48677698345247,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.9545068239764,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.5999600059991,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.3635954606809,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.3861420786882,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.66804979253112,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.46957956306554,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.31080337949307,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.61165825126231,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.632405139229114,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.553017047442886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.593610958356244,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.79388091786232,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.63420486926961,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 36.174573813927914,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 34.13487976803479,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 32.09518572214168,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.755536669499573,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.95580662900565,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.376193570964354,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      1.5,
+      4
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 19.077138429235614,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 10,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.7728340748886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.6983452482127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.3518472229166,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2168.97465380193,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.3759436084588,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.1971204319352,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 746.9479578063291,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.1278308253762,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.1476278558216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 277.99830025496175,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.42678598210267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.8345248212768,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.4799780032995,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.2436134579813,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.26616007598861,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.54806778983152,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.34959756036595,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.130830375443686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.43168524721292,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.45243213517972,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.37304404339349,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.41363795430686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.61390791381293,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.454231865220216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 35.99460080987852,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 33.9549067639854,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 31.915212718092285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.575563665450183,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.775833624956256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.196220566914963,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      2
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 18.897165425186223,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 11,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.7728340748886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.6983452482127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.3518472229166,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2168.97465380193,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.3759436084588,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.1971204319352,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 746.9479578063291,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.1278308253762,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.1476278558216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 277.99830025496175,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.42678598210267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.8345248212768,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.4799780032995,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.2436134579813,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.26616007598861,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.54806778983152,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.34959756036595,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.130830375443686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.43168524721292,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.45243213517972,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.37304404339349,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.41363795430686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.61390791381293,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.454231865220216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 35.99460080987852,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 33.9549067639854,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 31.915212718092285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.575563665450183,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.775833624956256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.196220566914963,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      3
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 18.897165425186223,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 11,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.05
+    ],
+    "cost_s_per_h": 3181.4427835824627,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.075
+    ],
+    "cost_s_per_h": 3160.865870119482,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.1
+    ],
+    "cost_s_per_h": 3133.030045493176,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.125
+    ],
+    "cost_s_per_h": 3100.694895765635,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.15
+    ],
+    "cost_s_per_h": 3048.86267059941,
+    "burst_s_per_h": 0.0,
+    "median_lead": -0.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.175
+    ],
+    "cost_s_per_h": 2969.9145128230766,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.2
+    ],
+    "cost_s_per_h": 2847.7728340748886,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.225
+    ],
+    "cost_s_per_h": 2677.6983452482127,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.25
+    ],
+    "cost_s_per_h": 2454.3518472229166,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.275
+    ],
+    "cost_s_per_h": 2168.97465380193,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.3
+    ],
+    "cost_s_per_h": 1760.3759436084588,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.325
+    ],
+    "cost_s_per_h": 1219.1971204319352,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.35
+    ],
+    "cost_s_per_h": 746.9479578063291,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.375
+    ],
+    "cost_s_per_h": 481.1278308253762,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.4
+    ],
+    "cost_s_per_h": 349.1476278558216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.425
+    ],
+    "cost_s_per_h": 277.99830025496175,
+    "burst_s_per_h": 0.0,
+    "median_lead": -1.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.45
+    ],
+    "cost_s_per_h": 221.42678598210267,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.475
+    ],
+    "cost_s_per_h": 169.8345248212768,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.5
+    ],
+    "cost_s_per_h": 133.4799780032995,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.525
+    ],
+    "cost_s_per_h": 109.2436134579813,
+    "burst_s_per_h": 0.0,
+    "median_lead": -2.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.55
+    ],
+    "cost_s_per_h": 92.26616007598861,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.575
+    ],
+    "cost_s_per_h": 79.54806778983152,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.6
+    ],
+    "cost_s_per_h": 69.34959756036595,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.625
+    ],
+    "cost_s_per_h": 61.130830375443686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.65
+    ],
+    "cost_s_per_h": 55.43168524721292,
+    "burst_s_per_h": 0.0,
+    "median_lead": -3.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.675
+    ],
+    "cost_s_per_h": 50.45243213517972,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.7
+    ],
+    "cost_s_per_h": 46.37304404339349,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.725
+    ],
+    "cost_s_per_h": 42.41363795430686,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.75
+    ],
+    "cost_s_per_h": 40.61390791381293,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.775
+    ],
+    "cost_s_per_h": 38.454231865220216,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.8
+    ],
+    "cost_s_per_h": 35.99460080987852,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.825
+    ],
+    "cost_s_per_h": 33.9549067639854,
+    "burst_s_per_h": 0.0,
+    "median_lead": -4.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.85
+    ],
+    "cost_s_per_h": 31.915212718092285,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.875
+    ],
+    "cost_s_per_h": 29.575563665450183,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 0,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.9
+    ],
+    "cost_s_per_h": 27.775833624956256,
+    "burst_s_per_h": 0.0,
+    "median_lead": -5.0,
+    "misses": 1,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.925
+    ],
+    "cost_s_per_h": 25.196220566914963,
+    "burst_s_per_h": 0.0,
+    "median_lead": -6.0,
+    "misses": 2,
+    "incidents": 439
+   },
+   {
+    "knob": [
+     [
+      2.0,
+      4
+     ],
+     0.95
+    ],
+    "cost_s_per_h": 18.897165425186223,
+    "burst_s_per_h": 0.0,
+    "median_lead": -7.0,
+    "misses": 11,
+    "incidents": 439
+   }
+  ]
+ }
+}

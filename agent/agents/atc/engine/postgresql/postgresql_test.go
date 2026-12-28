@@ -34,8 +34,16 @@ func TestEngineIdentity(t *testing.T) {
 	assert.Equal(t, signals, e.Signals())
 	assert.Equal(t, kinds, e.Kinds())
 	assert.Equal(t, defaultRules, e.Rules())
-	_, err := e.Model()
-	require.EqualError(t, err, "no PostgreSQL model in this release")
+}
+
+func TestPostgreSQLModelLoads(t *testing.T) {
+	model, err := New().Model()
+	require.NoError(t, err)
+	assert.Equal(t, "postgresql", model.Engine)
+	assert.Equal(t, "pg2-69a5780", model.Version)
+	assert.Equal(t, signals, model.Signals)
+	assert.Len(t, model.Classifier.W, 15)
+	assert.False(t, model.AssistApproved)
 }
 
 func TestSignalsAndKindsAreCopies(t *testing.T) {

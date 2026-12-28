@@ -146,9 +146,39 @@ lab/lab.sh down                  # removes every container, volume and network l
 
 PostgreSQL services that PMM monitors with postgres_exporter (13 to 17 supported; the lab tested 17.12) are watched
 like MySQL ones: one sampler connection, a trailing 10-minute median per signal, rules, guards, a burst and an
-explanation. Only `rules` mode is
-implemented. `shadow` and `assist` fall back to `rules` and the agent log gives the reason, until a PostgreSQL model
-exists (E3). The rule values are untuned placeholders until then.
+explanation. `rules`, `shadow` and `assist` are implemented. The PostgreSQL rule values are untuned placeholders. The
+agent runs the configured mode: `rules` stays `rules`, `shadow` scores the PG-2 model every second next to the rules
+without acting, and `assist` falls back to `shadow` because the model is not approved (`assist_approved` is false).
+
+The model file is `agent/agents/atc/engine/postgresql/classifier_postgresql_pg2.json` (version `pg2-69a5780`), trained
+and tuned on the three `pg-dev` recordings only. Round PG-1 failed on dev (no operating point matched the firing band;
+[results/nvr/PG1.md](results/nvr/PG1.md)). Round PG-2 re-tuned on the same recordings with a wider cut grid and is frozen
+in `results/nvr/freeze-pg2.json`: shadow cut 0.9655, assist scale 1.0, hold 2, cut 0.995, confirm 10, against a firing
+budget of 7.32 s per calm hour. Its held-out test (`pg-test1`) is pending: it has not been recorded or scored, so there
+is no held-out PostgreSQL result yet. For comparison, MySQL's round 4 failed its criterion 3 (calm firing 16.8 s per hour
+against 4.2 for the rules; [results/nvr/ROUND4.md](results/nvr/ROUND4.md)), so MySQL also stays `shadow`.
+
+The PG-2 assist point carries a risk. It sits on the edge of the firing band, because the perceptron alone fired 0 calm
+seconds per hour on dev at cut 0.995 (`results/nvr/round_pg2/tuning.json`), so criterion 3 of `pg-test1` depends on that
+holding on new data.
+
+Re-running the PostgreSQL rounds, from `incident-capture/` (the lab uses three PostgreSQL services and `pgbench`):
+
+```bash
+NVR_ENGINE=postgresql lab/nvr.sh up pg-dev          # start the dev lab
+NVR_ENGINE=postgresql lab/nvr.sh max                # measure the maximum load
+NVR_ENGINE=postgresql lab/nvr.sh record pg-dev 4    # hours
+NVR_ENGINE=postgresql lab/nvr.sh tool python -m nvr.round_pg2 freeze --lab-commit <sha>   # tunes on dev, writes freeze-pg2.json
+NVR_ENGINE=postgresql lab/nvr.sh up pg-test1        # test set; needs freeze-pg2.json
+NVR_ENGINE=postgresql lab/nvr.sh max
+NVR_ENGINE=postgresql lab/nvr.sh record pg-test1 6.5
+NVR_ENGINE=postgresql lab/nvr.sh tool python -m nvr.round_pg2 score   # judges the sealed test set once
+```
+
+`pgbench` runs open loop (a fixed schedule), so its latency includes time spent queued behind a stalled server. The
+ground truth for PostgreSQL slowness is therefore the pgbench latency minus the schedule lag (ruling S12), which marks the
+database being slow and not the client draining its own queue. Do not change `nvr/*.py` between the PG-2 freeze and
+the test score (ruling S14): the freeze hashes that code.
 
 Requirements, which [INSTALL.md](INSTALL.md) repeats with the log messages:
 

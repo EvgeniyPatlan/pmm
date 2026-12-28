@@ -15,6 +15,7 @@
 package atc
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
 	"github.com/percona/pmm/agent/agents/atc/engine/postgresql"
@@ -391,14 +393,34 @@ func TestCredentialRefusedIsLogged(t *testing.T) {
 	}
 }
 
-func TestPostgresRunsRulesWithoutModel(t *testing.T) {
-	model, err := postgresql.New().Model()
-	mode, why := effectiveMode(config.ATCModeShadow, model, err)
-	assert.Equal(t, config.ATCModeRules, mode)
-	assert.Contains(t, why, "no PostgreSQL model in this release")
+// mismatchedModelEngine is the PostgreSQL engine whose model file has MySQL's signals.
+type mismatchedModelEngine struct {
+	pgEngine
+}
 
-	h := newHarness(t, config.ATCModeShadow)
-	h.d.engines = []engine.Engine{pgEngine{Engine: postgresql.New(), h: h}}
+func (mismatchedModelEngine) Model() (detect.Model, error) {
+	data, err := os.ReadFile("engine/mysql/classifier_mysql_round4.json")
+	if err != nil {
+		return detect.Model{}, err
+	}
+	var doc map[string]any
+	err = json.Unmarshal(data, &doc)
+	if err != nil {
+		return detect.Model{}, err
+	}
+	doc["engine"] = "postgresql"
+	data, err = json.Marshal(doc)
+	if err != nil {
+		return detect.Model{}, err
+	}
+	return detect.LoadModel(data, "postgresql", postgresql.New().Signals())
+}
+
+// runPostgres starts the manager with one PostgreSQL service, pg1, in the configured mode.
+func runPostgres(t *testing.T, mode string, e func(pgEngine) engine.Engine) (*harness, *manager) {
+	t.Helper()
+	h := newHarness(t, mode)
+	h.d.engines = []engine.Engine{e(pgEngine{Engine: postgresql.New(), h: h})}
 	h.run()
 	local := "postgres://pmm@127.0.0.1:1/postgres?sslmode=disable"
 	h.send(supervisor.ATCInputs{Standalone: true, PostgresDSN: map[string]string{"agent-pg1": local}})
@@ -408,18 +430,51 @@ func TestPostgresRunsRulesWithoutModel(t *testing.T) {
 		s := h.sources[local]
 		return s != nil && s.calls.Load() > 0
 	})
-	eventually(t, "mode fallback logged", func() bool {
-		return h.logged("Capture mode shadow runs as rules: the model is unusable: no PostgreSQL model in this release") == 1
-	})
-	m := h.mgr.Load()
-	eventually(t, "pg1 runs the rules", func() bool {
-		for _, x := range gathered(t, m.metrics, "atc_mode") {
+	return h, h.mgr.Load()
+}
+
+// modeOf is the mode label of pg1's atc_mode series, or empty.
+func modeOf(t *testing.T, m *manager) string {
+	t.Helper()
+	for _, x := range gathered(t, m.metrics, "atc_mode") {
+		if label(x, "service_name") == "pg1" {
+			return label(x, "mode")
+		}
+	}
+	return ""
+}
+
+func TestPostgreSQLModelMismatchRunsRules(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeShadow, func(e pgEngine) engine.Engine { return mismatchedModelEngine{e} })
+	eventually(t, "pg1 runs the rules", func() bool { return modeOf(t, m) == config.ATCModeRules })
+	assert.Equal(t, 1, h.logged("Capture mode shadow runs as rules: the model is unusable: model signals"))
+	for _, x := range gathered(t, m.metrics, "atc_model_info") {
+		assert.Equal(t, "none", label(x, "version"))
+	}
+}
+
+func TestPostgreSQLShadowScores(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeShadow, func(e pgEngine) engine.Engine { return e })
+	eventually(t, "pg1 runs in shadow", func() bool { return modeOf(t, m) == config.ATCModeShadow })
+	infos := gathered(t, m.metrics, "atc_model_info")
+	require.Len(t, infos, 1)
+	assert.Equal(t, "postgresql", label(infos[0], "engine"))
+	assert.Equal(t, "pg2-69a5780", label(infos[0], "version"))
+	eventually(t, "a shadow score is exported", func() bool {
+		for _, x := range gathered(t, m.metrics, "atc_risk") {
 			if label(x, "service_name") == "pg1" {
-				return label(x, "mode") == config.ATCModeRules
+				return true
 			}
 		}
 		return false
 	})
+	assert.Zero(t, h.logged("runs as"))
+}
+
+func TestPostgreSQLAssistUnapprovedRunsShadow(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeAssist, func(e pgEngine) engine.Engine { return e })
+	eventually(t, "pg1 reports shadow", func() bool { return modeOf(t, m) == config.ATCModeShadow })
+	assert.Equal(t, 1, h.logged("Capture mode assist runs as shadow: the model pg2-69a5780 is not approved for assist"))
 }
 
 // modeServices are the sorted service names with an atc_mode series.

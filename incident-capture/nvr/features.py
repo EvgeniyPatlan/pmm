@@ -9,8 +9,12 @@ of spread-out signals such as p99_ms to the bottom of their range); frozen norma
 """
 from collections import deque
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from nvr.engines import Engine
 
 SIGNALS = ("Threads_running", "Threads_connected", "Innodb_row_lock_current_waits", "Innodb_row_lock_waits",
            "Innodb_row_lock_time", "Questions", "Innodb_buffer_pool_reads", "Innodb_rows_read", "Select_scan",
@@ -18,6 +22,7 @@ SIGNALS = ("Threads_running", "Threads_connected", "Innodb_row_lock_current_wait
 GAUGE = {"Threads_running", "Threads_connected", "Innodb_row_lock_current_waits"}
 EPS = {name: 1.0 for name in SIGNALS}
 N_BASE = len(SIGNALS) + 2
+EPS_DEFAULT = 1.0               # every engine's signals use the same eps
 WINDOW_S = 600
 WARMUP_S = 600
 SHARE_ABOVE = 2.0
@@ -39,6 +44,45 @@ def _aux(row: dict, values: list[float | None]) -> Aux:
     return Aux(tuple(values), int(mc) if mc else DEFAULT_MAX_CONNECTIONS, row.get("disk_busy"), row["t"])
 
 
+PG_SIGNALS = ("active", "connections", "lock_waiters", "idle_in_xact", "oldest_xact_age_s", "xact_per_s",
+              "blks_read_per_s", "tup_returned_per_s", "temp_files_per_s", "deadlocks_conflicts_per_s",
+              "query_mean_ms")   # the order of agent/agents/atc/engine/postgresql/signals.go
+PG_GAUGE = {"active", "connections", "lock_waiters", "idle_in_xact", "oldest_xact_age_s"}
+
+
+@dataclass(frozen=True)
+class AuxPg:
+    """What the PostgreSQL gated rules read besides the feature columns, for one second."""
+    values: tuple[float | None, ...]   # raw PG_SIGNALS values; all None for a missing row
+    client_backends: int | None
+    max_connections: int | None
+    reserved: int | None
+    disk_busy: float | None
+    t: float | None = None
+    replication: dict | None = None    # a standby's state; the recorder reads none (ruling P3)
+
+
+def _pg_aux(row: dict, values: list[float | None]) -> AuxPg:
+    if not row.get("ok"):
+        return AuxPg(tuple(None for _ in values), None, None, None, None, row.get("t"))
+    g = row.get("g") or {}
+
+    def _int(v):
+        return int(v) if v is not None else None
+    return AuxPg(tuple(values), _int(g.get("client_backends")), _int(row.get("max_connections")),
+                 _int(row.get("reserved")), row.get("disk_busy"), row.get("t"), row.get("replication"))
+
+
+def _pg_value(row: dict, name: str) -> float | None:
+    if not row.get("ok"):
+        return None
+    if name == "query_mean_ms":
+        return row.get("query_mean_ms")
+    if name in PG_GAUGE:
+        return (row.get("g") or {}).get(name)
+    return (row.get("r") or {}).get(name.removesuffix("_per_s"))
+
+
 def _value(row: dict, name: str) -> float | None:
     if not row.get("ok"):
         return None
@@ -49,12 +93,14 @@ def _value(row: dict, name: str) -> float | None:
 
 
 class Normals:
-    def __init__(self, window_s: int = WINDOW_S, warmup_s: int = WARMUP_S, frozen: bool = False):
+    def __init__(self, window_s: int = WINDOW_S, warmup_s: int = WARMUP_S, frozen: bool = False,
+                 n_signals: int = len(SIGNALS)):
+        self.n_signals = n_signals
         self.window_s = window_s
         self.warmup_s = warmup_s
         self.frozen = frozen
-        self._hist = [deque() for _ in SIGNALS]
-        self._normal = [None] * len(SIGNALS)
+        self._hist = [deque() for _ in range(n_signals)]
+        self._normal = [None] * n_signals
         self._at = None
         self._first = None
 
@@ -65,13 +111,13 @@ class Normals:
             self._recompute(t)
         warming = t - self._first < self.warmup_s
         learning = warming or not self.frozen
-        out = np.ones(len(SIGNALS))
-        for i, (name, v) in enumerate(zip(SIGNALS, values)):
+        out = np.ones(self.n_signals)
+        for i, v in enumerate(values):
             if v is None:
                 continue
             n = self._normal[i]
             if n is not None:
-                out[i] = (v + EPS[name]) / (n + EPS[name])
+                out[i] = (v + EPS_DEFAULT) / (n + EPS_DEFAULT)
             if learning:
                 self._hist[i].append((t, v))
                 if n is None:
@@ -88,24 +134,32 @@ class Normals:
                 self._normal[i] = float(np.median([v for _, v in h]))
 
 
-def features(rows: list[dict], normals: Normals) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[Aux]]:
+def features(rows: list[dict], normals: Normals, engine: "Engine | None" = None
+             ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list]:
+    """Feature matrix of one service's rows; `engine` (default MySQL) names the signals and builds the Aux."""
+    if engine is None:
+        from nvr.engines import MYSQL   # engines imports this module, so the import is late
+        engine = MYSQL
+    ns = len(engine.signals)
+    if normals.n_signals != ns:
+        raise ValueError(f"Normals for {normals.n_signals} signals, engine {engine.name} has {ns}")
     n = len(rows)
     t = np.zeros(n)
-    X = np.ones((n, N_BASE), dtype=np.float32)
+    X = np.ones((n, ns + 2), dtype=np.float32)
     missing = np.zeros(n, dtype=bool)
-    aux: list[Aux] = []
+    aux: list = []
     flags60: deque[bool] = deque(maxlen=60)
     flags300: deque[bool] = deque(maxlen=300)
     for k, row in enumerate(rows):
         t[k] = row["t"]
-        values = [_value(row, name) for name in SIGNALS]
+        values = [engine.value(row, name) for name in engine.signals]
         missing[k] = not row.get("ok")
-        aux.append(_aux(row, values))
+        aux.append(engine.aux(row, values))
         r = normals.ratios(row["t"], values)
-        X[k, :len(SIGNALS)] = r
+        X[k, :ns] = r
         flag = bool(np.any(r > SHARE_ABOVE))
         flags60.append(flag)
         flags300.append(flag)
-        X[k, len(SIGNALS)] = sum(flags60) / 60.0
-        X[k, len(SIGNALS) + 1] = sum(flags300) / 300.0
+        X[k, ns] = sum(flags60) / 60.0
+        X[k, ns + 1] = sum(flags300) / 300.0
     return t, X, missing, aux
