@@ -1,8 +1,8 @@
 {
  "engine": "postgresql",
- "version": "pg1-d037f0d",
- "lab_commit": "d037f0d",
- "source": "pmm-capture-lab d037f0d results/nvr/round_pg1/params.json classifier",
+ "version": "pg2-69a5780",
+ "lab_commit": "69a5780",
+ "source": "pmm 69a5780 results/nvr/round_pg2/params.json classifier",
  "signals": [
   "active",
   "connections",
@@ -35,11 +35,11 @@
  ],
  "b": -0.6125602312060607,
  "shadow": {
-  "cut": 0.95
+  "cut": 0.9655
  },
  "assist": {
-  "cut": 0.95,
-  "scale": 2.0,
+  "cut": 0.995,
+  "scale": 1.0,
   "hold": 2
  },
  "assist_approved": false

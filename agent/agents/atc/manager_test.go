@@ -459,7 +459,7 @@ func TestPostgreSQLShadowScores(t *testing.T) {
 	infos := gathered(t, m.metrics, "atc_model_info")
 	require.Len(t, infos, 1)
 	assert.Equal(t, "postgresql", label(infos[0], "engine"))
-	assert.Equal(t, "pg1-d037f0d", label(infos[0], "version"))
+	assert.Equal(t, "pg2-69a5780", label(infos[0], "version"))
 	eventually(t, "a shadow score is exported", func() bool {
 		for _, x := range gathered(t, m.metrics, "atc_risk") {
 			if label(x, "service_name") == "pg1" {
@@ -474,7 +474,7 @@ func TestPostgreSQLShadowScores(t *testing.T) {
 func TestPostgreSQLAssistUnapprovedRunsShadow(t *testing.T) {
 	h, m := runPostgres(t, config.ATCModeAssist, func(e pgEngine) engine.Engine { return e })
 	eventually(t, "pg1 reports shadow", func() bool { return modeOf(t, m) == config.ATCModeShadow })
-	assert.Equal(t, 1, h.logged("Capture mode assist runs as shadow: the model pg1-d037f0d is not approved for assist"))
+	assert.Equal(t, 1, h.logged("Capture mode assist runs as shadow: the model pg2-69a5780 is not approved for assist"))
 }
 
 // modeServices are the sorted service names with an atc_mode series.

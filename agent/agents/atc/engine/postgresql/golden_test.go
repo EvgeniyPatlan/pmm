@@ -26,7 +26,7 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/detect"
 )
 
-type pg1Row struct {
+type pg2Row struct {
 	gatesRow
 
 	Ratios          []float64 `json:"ratios"`
@@ -34,40 +34,47 @@ type pg1Row struct {
 	AssistRulesOnly bool      `json:"assist_rules_only"`
 }
 
-type pg1Golden struct {
+// pg2Assist is the frozen assist operating point: the gated rules' scale, hold and confirm, and the classifier cut.
+type pg2Assist struct {
+	gatesParams
+
+	Cut float64 `json:"cut"`
+}
+
+type pg2Golden struct {
 	Signals []string `json:"signals"`
 	Params  struct {
-		Assist     gatesParams `json:"assist"`
+		Assist     pg2Assist `json:"assist"`
 		Classifier struct {
 			W []float64 `json:"w"`
 			B float64   `json:"b"`
 		} `json:"classifier"`
 	} `json:"params"`
-	Rows []pg1Row `json:"rows"`
+	Rows []pg2Row `json:"rows"`
 }
 
-func loadPG1Golden(t *testing.T) pg1Golden {
+func loadPG2Golden(t *testing.T) pg2Golden {
 	t.Helper()
-	f, err := os.Open("testdata/golden-pg1.json.gz")
+	f, err := os.Open("testdata/golden-pg2.json.gz")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = f.Close() })
 	zr, err := gzip.NewReader(f)
 	require.NoError(t, err)
-	var g pg1Golden
+	var g pg2Golden
 	require.NoError(t, json.NewDecoder(zr).Decode(&g))
 	require.Len(t, g.Rows, 900)
 	return g
 }
 
-type pg1Out struct {
+type pg2Out struct {
 	x         []float64
 	score     float64
 	rulesOnly bool
 	assist    bool
 }
 
-// pg1Model loads the embedded model and requires it to be the one the golden file was computed with.
-func pg1Model(t *testing.T, g pg1Golden) detect.Model {
+// pg2Model loads the embedded model and requires it to be the one the golden file was computed with.
+func pg2Model(t *testing.T, g pg2Golden) detect.Model {
 	t.Helper()
 	model, err := New().Model()
 	require.NoError(t, err)
@@ -76,23 +83,24 @@ func pg1Model(t *testing.T, g pg1Golden) detect.Model {
 	assist := g.Params.Assist
 	require.InDelta(t, assist.Scale, model.Assist.Scale, 0)
 	require.Equal(t, assist.Hold, model.Assist.Hold)
+	require.InDelta(t, assist.Cut, model.Assist.Cut, 0)
 	require.Equal(t, assist.Confirm, defaultRules.Confirm)
 	return model
 }
 
-func replayPG1(t *testing.T, g pg1Golden) []pg1Out {
+func replayPG2(t *testing.T, g pg2Golden) []pg2Out {
 	t.Helper()
-	model := pg1Model(t, g)
+	model := pg2Model(t, g)
 	n := len(signals)
 	normals, feats := detect.NewNormals(n), detect.NewFeatures(n)
 	assist := newRules(g.Params.Assist.rules())
-	out := make([]pg1Out, 0, len(g.Rows))
+	out := make([]pg2Out, 0, len(g.Rows))
 	for _, row := range g.Rows {
 		x := feats.Row(row.T, normals.Ratios(row.T, row.Values), false, goldenSinceChangeS)
 		smp := gatesSample(row.gatesRow)
 		rulesOnly, _ := assist.decide(x, row.Values, smp)
 		score := model.Classifier.Score(x)
-		out = append(out, pg1Out{
+		out = append(out, pg2Out{
 			x: x, score: score, rulesOnly: rulesOnly,
 			assist: rulesOnly || score > model.Assist.Cut,
 		})
@@ -101,12 +109,12 @@ func replayPG1(t *testing.T, g pg1Golden) []pg1Out {
 }
 
 func TestGoldenPGSignals(t *testing.T) {
-	assert.Equal(t, loadPG1Golden(t).Signals, New().Signals())
+	assert.Equal(t, loadPG2Golden(t).Signals, New().Signals())
 }
 
 func TestGoldenPGRatios(t *testing.T) {
-	g := loadPG1Golden(t)
-	for k, o := range replayPG1(t, g) {
+	g := loadPG2Golden(t)
+	for k, o := range replayPG2(t, g) {
 		require.Len(t, g.Rows[k].Ratios, len(signals), "row %d", k)
 		for i, want := range g.Rows[k].Ratios {
 			require.InDelta(t, want, o.x[i], 1e-9, "row %d ratio %d", k, i)
@@ -117,16 +125,14 @@ func TestGoldenPGRatios(t *testing.T) {
 	}
 }
 
+// TestGoldenPGClassifier checks the scores and both assist decisions row by row. At the PG-2 assist cut (0.995) no
+// row of this window is decided by the classifier alone (its highest score is about 0.964), so the full assist
+// decision equals the rules-only one here; the scores are still checked to 1e-9.
 func TestGoldenPGClassifier(t *testing.T) {
-	g := loadPG1Golden(t)
-	byClassifier := 0
-	for k, o := range replayPG1(t, g) {
+	g := loadPG2Golden(t)
+	for k, o := range replayPG2(t, g) {
 		require.InDelta(t, g.Rows[k].ClassifierScore, o.score, 1e-9, "row %d", k)
 		require.Equal(t, g.Rows[k].AssistRulesOnly, o.rulesOnly, "row %d", k)
 		require.Equal(t, g.Rows[k].Assist, o.assist, "row %d", k)
-		if o.assist && !o.rulesOnly {
-			byClassifier++
-		}
 	}
-	assert.Positive(t, byClassifier, "the classifier decides rows the rules do not")
 }

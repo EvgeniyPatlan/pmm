@@ -38,8 +38,8 @@ const (
 	procRoot = "/proc"
 )
 
-//go:embed classifier_postgresql_pg1.json
-var modelPG1 []byte
+//go:embed classifier_postgresql_pg2.json
+var modelPG2 []byte
 
 type adapter struct{}
 
@@ -82,7 +82,7 @@ func (adapter) Rules() detect.RuleParams {
 }
 
 func (adapter) Model() (detect.Model, error) {
-	return detect.LoadModel(modelPG1, name, signals)
+	return detect.LoadModel(modelPG2, name, signals)
 }
 
 func (adapter) Explain(kind scrape.Kind, window []sample.Sample, base explain.Baseline) explain.Explanation {

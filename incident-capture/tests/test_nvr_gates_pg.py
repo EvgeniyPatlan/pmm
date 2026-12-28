@@ -190,32 +190,34 @@ def test_golden_pg_gates_reproduces():
     assert any(r["gated_rules"] and r["hard"] == "" for r in want["rows"]), "a ratio or plan firing too"
 
 
-def test_golden_pg1_reproduces():
+def test_golden_pg2_reproduces():
     from nvr.golden import export_pg1, read_rows
-    raw = gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes())
+    raw = gzip.decompress(_golden_path("golden-pg2.json.gz").read_bytes())
     want = json.loads(raw)
     src = want["source"]
     assert (src["set"], src["run"], src["recording"]) == ("pg-dev", "20261223T080341Z", "rec-pg2.jsonl"), \
-        "golden-pg1 comes from rec-pg2 of the first PG-1 dev run"
+        "golden-pg2 comes from rec-pg2 of the first pg-dev run"
     rec = RESULTS / src["set"] / src["run"] / src["recording"]
     if not rec.exists():
         pytest.skip(f"PostgreSQL dev recording {rec} not mounted (set NVR_RESULTS to the lab results/nvr)")
     doc = export_pg1(read_rows(rec, src["seconds"]), want["params"])
     doc["source"] = src
     assert json.dumps(doc).encode() == raw, "regenerate with python -m nvr.golden --engine postgresql --classifier"
-    assert any(r["assist"] and not r["assist_rules_only"] for r in want["rows"]), "the classifier decides some rows"
+    # At the PG-2 assist cut (0.995) no row of this window is decided by the classifier alone; the scores still vary.
+    scores = [r["classifier_score"] for r in want["rows"]]
+    assert max(scores) - min(scores) > 0.5, "the classifier scores are not constant"
 
 
-def test_golden_pg1_params_are_the_embedded_model():
+def test_golden_pg2_params_are_the_embedded_model():
     model = json.loads(_model_path().read_text())
-    want = json.loads(gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes()))["params"]
+    want = json.loads(gzip.decompress(_golden_path("golden-pg2.json.gz").read_bytes()))["params"]
     assert want["classifier"] == {"w": model["w"], "b": model["b"]}
     assert want["assist"] == {**model["assist"], "confirm": CONFIRM}
 
 
 def _model_path():
     for d in GOLDEN_DIRS:
-        for p in (d / "classifier_postgresql_pg1.json", d.parent / "classifier_postgresql_pg1.json"):
+        for p in (d / "classifier_postgresql_pg2.json", d.parent / "classifier_postgresql_pg2.json"):
             if p.exists():
                 return p
-    pytest.skip("classifier_postgresql_pg1.json not found (nvr.sh unit mounts it at /work/golden-pg)")
+    pytest.skip("classifier_postgresql_pg2.json not found (nvr.sh unit mounts it at /work/golden-pg)")
