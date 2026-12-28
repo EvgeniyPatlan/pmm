@@ -115,7 +115,14 @@ def test_pg_never_touches_mysql_nvr(tmp_path):
 
 def test_pg_record_refuses_test_without_freeze(tmp_path):
     done, calls, _ = nvr(tmp_path, "record", "pg-test1", "1", env=PG)
-    assert done.returncode != 0 and "freeze-pg1.json" in done.stderr
+    assert done.returncode != 0 and "freeze-pg2.json" in done.stderr
+    assert not runs(calls)
+
+
+def test_pg_record_test_needs_pg2_freeze_not_pg1(tmp_path):
+    """Round PG-1 failed on dev (ruling S13): its freeze no longer opens pg-test1; round PG-2's does."""
+    done, calls, _ = nvr(tmp_path, "record", "pg-test1", "1", env=PG, extra_files=("freeze-pg1.json",))
+    assert done.returncode != 0 and "freeze-pg2.json" in done.stderr
     assert not runs(calls)
 
 

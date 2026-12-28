@@ -373,7 +373,8 @@ record() {  # dev|test, hours
   check_load
   # design 15: the round-2 test set is recorded only after the freeze exists
   [[ ! "$set" =~ ^test[23]$ ]] || [ -f "$NVR_DIR/freeze.json" ] || die "no $NVR_DIR/freeze.json: freeze before recording $set"
-  [ "$set" != pg-test1 ] || [ -f "$NVR_DIR/freeze-pg1.json" ] || die "no $NVR_DIR/freeze-pg1.json: freeze before recording pg-test1"
+  # round PG-1 failed on dev (ruling S13); pg-test1 is recorded only after round PG-2's freeze
+  [ "$set" != pg-test1 ] || [ -f "$NVR_DIR/freeze-pg2.json" ] || die "no $NVR_DIR/freeze-pg2.json: freeze round PG-2 before recording pg-test1"
   # round 4 has its own pre-registration (python -m nvr.round4 freeze), committed before test4 is recorded
   [ "$set" != test4 ] || [ -f "$NVR_DIR/freeze-round4.json" ] || die "no $NVR_DIR/freeze-round4.json: freeze round 4 before recording test4"
   load_env

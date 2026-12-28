@@ -58,6 +58,7 @@ def test_freeze_writes_model_that_passes_check(frozen_dir):
     do_freeze()
     doc = json.loads((frozen_dir / "round_pg1" / round_pg1.MODEL_NAME).read_text())
     assert doc["engine"] == "postgresql" and doc["version"] == "pg1-abc1234"
+    assert doc["source"] == "pmm-capture-lab abc1234 results/nvr/round_pg1/params.json classifier"   # as recorded
     assert len(doc["w"]) == 15 and doc["signals"] == list(PG_SIGNALS) and doc["assist_approved"] is False
     round4.check_model_file(doc, "postgresql", PG_SIGNALS)
     params = json.loads((frozen_dir / "round_pg1" / "params.json").read_text())
@@ -99,59 +100,25 @@ def test_pass_rule_text_equals_round4():
     assert round_pg1.CUT_GRID == round4.CUT_GRID
 
 
-def test_score_refuses_freeze_newer_than_test(frozen_dir):
+def test_pg1_is_never_scored(frozen_dir):
+    """Round PG-1 failed on dev (ruling S13); it is refused before anything is read."""
     do_freeze()
     base = data.RESULTS / "pg-test1" / "r1"
     base.mkdir(parents=True)
-    (base / "meta.json").write_text(json.dumps({"started": 1.0}))
-    with pytest.raises(SystemExit):
-        round_pg1.score()
-
-
-class Stub:
-    """Fires `lag` seconds after each fault onset, and at `calm_at` seconds (calm ones)."""
-
-    def __init__(self, lag, calm_at=()):
-        self.lag, self.calm_at = lag, set(calm_at)
-
-    def reset(self):
-        pass
-
-    def decide(self, x, a=None):
-        k = a.t - T0
-        return any(f + self.lag <= k < f + self.lag + 5 for f, _ in FAULTS) or k in self.calm_at
-
-
-def frozen_for_score(root):
-    out = root / "round_pg1"
-    out.mkdir()
-    arts = []
-    for name, doc in (("params.json", {"assist": {"scale": 1.0, "hold": 2, "cut": 0.5, "confirm": 10},
-                                       "classifier": {"w": [0.0] * 15, "b": 0.0},
-                                       "matched": {"assist": True, "shadow": True}}),
-                      ("tuning.json", {})):
-        (out / name).write_text(json.dumps(doc))
-        arts.append(out / name)
-    write_freeze(root, arts, round_pg1.PASS_RULE, {}, round_pg1.FREEZE_NAME)
-    base = root / "pg-test1" / "r1"
-    base.mkdir(parents=True)
     (base / "meta.json").write_text(json.dumps({"started": 9e18}))
+    with pytest.raises(SystemExit, match="failed on dev"):
+        round_pg1.score()
+    with pytest.raises(SystemExit, match="failed on dev"):
+        round_pg1.main(["score"])
+    assert not (frozen_dir / "round_pg1" / "score.json").exists()
 
 
-@pytest.mark.parametrize("extra_calm,passes", [((), True), ((385,), False)])
-def test_score_on_synthetic_set(frozen_dir, monkeypatch, capsys, extra_calm, passes):
-    frozen_for_score(frozen_dir)
-    services = [synth(seed=i, svc=f"pg{i}") for i in (1, 2, 3)]
-    monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: services)
-    monkeypatch.setattr(round_pg1, "baseline_policy", lambda: Stub(8))
-    monkeypatch.setattr(round_pg1, "assist_policy", lambda w, b, s, h, c: Stub(5, extra_calm))
-    code = round_pg1.score(min_faults=6)
-    out = capsys.readouterr().out
-    res = json.loads((frozen_dir / "round_pg1" / "score.json").read_text())
-    assert res["test_set"] == {"valid": True, "n": 6, "need": 6}
-    assert res["criteria"]["faster"]["pass"] and res["criteria"]["misses"]["pass"]
-    assert res["criteria"]["calm_cost"]["pass"] is passes and res["pass"] is passes and (code == 0) is passes
-    assert f"ROUND PG-1: {'PASS' if passes else 'FAIL'}" in out
+def test_pg1_freeze_no_longer_unseals_pg_test1(frozen_dir):
+    do_freeze()
+    assert (frozen_dir / round_pg1.FREEZE_NAME).exists()
+    (data.RESULTS / "pg-test1" / "r1").mkdir(parents=True)
+    with pytest.raises(data.Refused, match="freeze-pg2.json"):
+        data.load_set("pg-test1")
 
 
 def test_placeholder_model_passes_check(tmp_path, monkeypatch):
@@ -202,16 +169,6 @@ def test_main_writes_pg1_golden(tmp_path):
     assert doc["source"]["recording"] == "rec-pg1.jsonl" and "assist_rules_only" in doc["rows"][0]
     with pytest.raises(SystemExit):
         golden.main([str(rec), str(pj), str(out), "--classifier", str(pj)])
-
-
-def test_score_refuses_a_second_scoring(frozen_dir, monkeypatch):
-    frozen_for_score(frozen_dir)
-    monkeypatch.setattr(data, "load_set", lambda name, frozen_normals=False: [synth(seed=1)])
-    monkeypatch.setattr(round_pg1, "baseline_policy", lambda: Stub(8))
-    monkeypatch.setattr(round_pg1, "assist_policy", lambda w, b, s, h, c: Stub(5))
-    round_pg1.score(min_faults=2)
-    with pytest.raises(SystemExit, match="already scored"):
-        round_pg1.score(min_faults=2)
 
 
 def test_prep_and_classifier_follow_n_ratio():

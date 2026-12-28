@@ -15,7 +15,8 @@ from nvr.truth import labels
 RESULTS = Path(os.environ.get("NVR_RESULTS", "/work/results/nvr"))
 CODE_DIR = Path(__file__).resolve().parent
 TEST_SETS = ("test", "test2", "test3", "test4", "pg-test1")
-FREEZE_FILES = {"test4": "freeze-round4.json", "pg-test1": "freeze-pg1.json"}   # every other test set is sealed by freeze.json
+FREEZE_FILES = {"test4": "freeze-round4.json", "pg-test1": "freeze-pg2.json"}   # every other test set is sealed by freeze.json
+# pg-test1 is round PG-2's: round PG-1 (freeze-pg1.json) failed on dev and never opens it (ruling S13)
 SERVICES = (1, 2, 3)
 DEFAULT_ENGINE = "mysql"
 KIND_AFTER_S = 60

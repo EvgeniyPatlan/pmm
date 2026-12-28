@@ -3,10 +3,14 @@ tunes on the pg-dev recordings and writes the pre-registration; `python -m nvr.r
 pg-test1 set once. The baseline is the shipped PostgreSQL gated rules and is never tuned; the assist is those gated
 rules at a tuned scale and hold, or the perceptron. The judge, the validity check and the model-file check are
 round 4's (imported, not copied). `python -m nvr.round_pg1 placeholder <out>` writes the stand-in model Go embeds
-until the real freeze exists (ruling S2)."""
+until the real freeze exists (ruling S2).
+
+Round PG-1 froze with no operating point matched on dev and is never scored (ruling S13, results/nvr/PG1.md);
+round PG-2 (nvr.round_pg2) reuses this module's freeze and score with its own names and cut grid."""
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +32,23 @@ FREEZE_NAME = "freeze-pg1.json"
 MODEL_NAME = "classifier_postgresql_pg1.json"
 TRIAL_RUN = ("pg-trial", "20261222T174738Z")   # the passing trial; 20261222T170711Z failed and is never used
 PLACEHOLDER = {"cut": 0.5, "scale": 1.0, "hold": 2, "version": "pg1-trial"}
+NOT_SCORED = ("round PG-1 failed on dev (no operating point matched, ruling S13) and is never scored; "
+              "score round PG-2 instead: python -m nvr.round_pg2 score")
+
+
+@dataclass(frozen=True)
+class RoundNames:
+    """What differs between the PostgreSQL rounds: the label, the freeze file, the output directory under
+    results/nvr, the model file name, the model version prefix and the repository named in the model source."""
+    label: str
+    freeze_name: str
+    out_dir: str
+    model_name: str
+    version_prefix: str
+    source_repo: str
+
+
+PG1 = RoundNames("PG-1", FREEZE_NAME, "round_pg1", MODEL_NAME, "pg1", "pmm-capture-lab")
 
 
 def baseline_policy() -> GatedRulesPolicyPg:
@@ -50,19 +71,23 @@ def model_file(lab_commit: str, w, b: float, shadow_cut: float, scale: float, ho
             "assist": {"cut": cut, "scale": scale, "hold": hold}, "assist_approved": False}
 
 
-def freeze(dev: list, lab_commit: str, dev_runs: list) -> dict:
-    """Tunes on `dev` and writes round_pg1/params.json, tuning.json, classifier_postgresql_pg1.json and the freeze."""
+def freeze(dev: list, lab_commit: str, dev_runs: list, names: RoundNames = PG1, cut_grid: list | None = None) -> dict:
+    """Tunes on `dev` and writes <out_dir>/params.json, tuning.json, the model file and the freeze of `names`
+    (default round PG-1: round_pg1/, classifier_postgresql_pg1.json, freeze-pg1.json, CUT_GRID)."""
     root = data.RESULTS
-    if (root / FREEZE_NAME).exists():
-        raise SystemExit("round PG-1 is already frozen; the freeze is never rewritten")
+    cut_grid = CUT_GRID if cut_grid is None else list(cut_grid)
+    if (root / names.freeze_name).exists():
+        raise SystemExit(f"round {names.label} is already frozen; the freeze is never rewritten")
     budget = detect.fire_per_calm_hour(detect.evaluate(baseline_policy(), dev))
     w, b = train.classifier(dev)
     band = {"budget": budget, "lo": BAND_LO, "hi": BAND_HI, "burst_cap": None, "trial": detect.trial}
-    shadow = tune.match_knob(lambda c: classifier_policy(w, b, c), CUT_GRID, dev, **band)
+    shadow = tune.match_knob(lambda c: classifier_policy(w, b, c), cut_grid, dev, **band)
     assist = tune.match_joint(lambda o, c: assist_policy(w, b, o[0], o[1], c),
-                              [(s, h) for s in SCALE_GRID for h in HOLD_GRID], CUT_GRID, dev, **band)
+                              [(s, h) for s in SCALE_GRID for h in HOLD_GRID], cut_grid, dev, **band)
     (scale, hold), cut = assist["knob"]
-    doc = model_file(lab_commit, w, b, shadow["knob"], scale, hold, cut)
+    doc = model_file(lab_commit, w, b, shadow["knob"], scale, hold, cut,
+                     version=f"{names.version_prefix}-{lab_commit}",
+                     source=f"{names.source_repo} {lab_commit} results/nvr/{names.out_dir}/params.json classifier")
     round4.check_model_file(doc, ENGINE, SIGNALS)
     params = {"baseline": dict(SHIPPED_RULES), "budget_fire_s_per_calm_h": budget,
               "band": [BAND_LO, BAND_HI], "shadow_cut": shadow["knob"],
@@ -70,16 +95,17 @@ def freeze(dev: list, lab_commit: str, dev_runs: list) -> dict:
               "matched": {"shadow": shadow["matched"], "assist": assist["matched"]},
               "classifier": {"w": [float(x) for x in w], "b": float(b)},
               "dev_runs": sorted(dev_runs), "lab_commit": lab_commit,
-              "grids": {"scale": list(SCALE_GRID), "hold": list(HOLD_GRID), "cut": list(CUT_GRID)}}
-    out = root / "round_pg1"
+              "grids": {"scale": list(SCALE_GRID), "hold": list(HOLD_GRID), "cut": list(cut_grid)}}
+    out = root / names.out_dir
     out.mkdir(parents=True, exist_ok=True)
     arts = []
-    for name, content in (("params.json", params), (MODEL_NAME, doc),
+    for name, content in (("params.json", params), (names.model_name, doc),
                           ("tuning.json", {"shadow": shadow, "assist": assist})):
         p = out / name
         p.write_text(json.dumps(content, indent=1, default=str))
         arts.append(p)
-    write_freeze(root, arts, PASS_RULE, {"budget_fire_s_per_calm_h": budget, "lab_commit": lab_commit}, FREEZE_NAME)
+    write_freeze(root, arts, PASS_RULE, {"budget_fire_s_per_calm_h": budget, "lab_commit": lab_commit},
+                 names.freeze_name)
     return params
 
 
@@ -102,7 +128,7 @@ def _flag(ok: bool) -> str:
     return "PASS" if ok else "FAIL"
 
 
-def _report(res: dict, rules, assist, cmp: dict, valid: dict) -> list[str]:
+def _report(res: dict, rules, assist, cmp: dict, valid: dict, label: str) -> list[str]:
     lines = ["| Policy | Incidents | Misses | Median delay s | Firing-s per calm hour |", "|---|---|---|---|---|"]
     for name, r in (("Shipped rules", rules), ("Assist (rules + perceptron)", assist)):
         med = f"{np.median(r.delays):.1f}" if r.delays else "-"
@@ -116,17 +142,25 @@ def _report(res: dict, rules, assist, cmp: dict, valid: dict) -> list[str]:
               f"(3) calm firing no more than rules + 5% ({c['calm_cost']['assist']:.1f} vs "
               f"{c['calm_cost']['rules']:.1f}): {_flag(c['calm_cost']['pass'])}",
               f"operating point matched on dev: {_flag(c['matched']['pass'])}",
-              "", f"ROUND PG-1: {_flag(c['pass'])}",
+              "", f"ROUND {label}: {_flag(c['pass'])}",
               f"TEST SET: {'VALID' if valid['valid'] else 'INVALID'} ({valid['n']} injected faults, "
               f"need at least {valid['need']})"]
     return lines + [f"- {r}" for r in c["reasons"]]
 
 
 def score(min_faults: int = MIN_FAULTS) -> int:
+    raise SystemExit(NOT_SCORED)
+
+
+def score_round(names: RoundNames, min_faults: int = MIN_FAULTS) -> int:
+    """Judges the sealed pg-test1 set once for the round `names`; pg-test1 is sealed by data.FREEZE_FILES."""
+    if data.FREEZE_FILES[TEST_SET] != names.freeze_name:
+        raise SystemExit(f"{TEST_SET} is sealed by {data.FREEZE_FILES[TEST_SET]}, not round {names.label}'s "
+                         f"{names.freeze_name}")
     doc, test = round4.sealed_test_set(TEST_SET)
-    out = data.RESULTS / "round_pg1"
+    out = data.RESULTS / names.out_dir
     if (out / "score.json").exists():
-        raise SystemExit("round PG-1 is already scored; the held-out set is scored once")
+        raise SystemExit(f"round {names.label} is already scored; the held-out set is scored once")
     params = json.loads((out / "params.json").read_text())
     a = params["assist"]
     w = np.array(params["classifier"]["w"])
@@ -135,7 +169,7 @@ def score(min_faults: int = MIN_FAULTS) -> int:
     cmp = paired(assist, rules)
     res = round4.judge(assist, rules, params["matched"]["assist"], cmp)
     valid = round4.validity(test, min_faults)
-    print("\n".join(_report(res, rules, assist, cmp, valid)))
+    print("\n".join(_report(res, rules, assist, cmp, valid, names.label)))
     (out / "score.json").write_text(json.dumps(
         {"criteria": {k: res[k] for k in ("misses", "faster", "calm_cost", "matched")},
          "test_set": valid,
