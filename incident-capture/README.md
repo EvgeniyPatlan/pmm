@@ -146,9 +146,9 @@ lab/lab.sh down                  # removes every container, volume and network l
 
 PostgreSQL services that PMM monitors with postgres_exporter (13 to 17 supported; the lab tested 17.12) are watched
 like MySQL ones: one sampler connection, a trailing 10-minute median per signal, rules, guards, a burst and an
-explanation. `rules`, `shadow` and `assist` are implemented. PostgreSQL runs `shadow`: the perceptron scores every second
-next to the rules without acting. `assist` is not approved for PostgreSQL (`assist_approved` is false), so `assist` runs
-as `shadow`.
+explanation. `rules`, `shadow` and `assist` are implemented. The PostgreSQL rule values are untuned placeholders. The
+agent runs the configured mode: `rules` stays `rules`, `shadow` scores the PG-2 model every second next to the rules
+without acting, and `assist` falls back to `shadow` because the model is not approved (`assist_approved` is false).
 
 The model file is `agent/agents/atc/engine/postgresql/classifier_postgresql_pg2.json` (version `pg2-69a5780`), trained
 and tuned on the three `pg-dev` recordings only. Round PG-1 failed on dev (no operating point matched the firing band;
@@ -157,6 +157,10 @@ in `results/nvr/freeze-pg2.json`: shadow cut 0.9655, assist scale 1.0, hold 2, c
 budget of 7.32 s per calm hour. Its held-out test (`pg-test1`) is pending: it has not been recorded or scored, so there
 is no held-out PostgreSQL result yet. For comparison, MySQL's round 4 failed its criterion 3 (calm firing 16.8 s per hour
 against 4.2 for the rules; [results/nvr/ROUND4.md](results/nvr/ROUND4.md)), so MySQL also stays `shadow`.
+
+The PG-2 assist point carries a risk. It sits on the edge of the firing band, because the perceptron alone fired 0 calm
+seconds per hour on dev at cut 0.995 (`results/nvr/round_pg2/tuning.json`), so criterion 3 of `pg-test1` depends on that
+holding on new data.
 
 Re-running the PostgreSQL rounds, from `incident-capture/` (the lab uses three PostgreSQL services and `pgbench`):
 

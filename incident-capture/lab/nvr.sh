@@ -410,5 +410,5 @@ case "${1:-}" in
   unit) shift; unit "$@" ;;
   record) shift; record "$@" ;;
   score) shift; tool python -m nvr.score "$@" ;;
-  *) die "usage: [NVR_ENGINE=postgresql] lab/nvr.sh up dev|pg-dev|pg-test1|test|test2|test3|test4|down|status|max|tool <cmd>|unit <cmd>|record dev|test|test2|test3|test4 <hours>|score" ;;
+  *) die "usage: [NVR_ENGINE=postgresql] lab/nvr.sh up dev|pg-dev|pg-test1|test|test2|test3|test4|down|status|max|tool <cmd>|unit <cmd>|record dev|test|test2|test3|test4|pg-dev|pg-test1 <hours>|score" ;;
 esac

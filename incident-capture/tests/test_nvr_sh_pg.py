@@ -257,3 +257,10 @@ def test_pg_up_dies_when_a_service_never_gets_ready(tmp_path):
     done, calls, _ = nvr(tmp_path, "up", "pg-dev", env={**PG, "FAKE_EXEC_FAIL": "1", "NVR_PG_WAIT_FIRST": "2", "NVR_PG_WAIT_SETTLE": "2"})
     assert done.returncode != 0 and "atc-pgdb1 not ready" in done.stderr
     assert not any("pgbench" in c for c in calls)
+
+
+def test_help_line_lists_the_pg_sets_for_up_and_record(tmp_path):
+    done, _, _ = nvr(tmp_path, "nonsense")
+    assert done.returncode != 0
+    assert "up dev|pg-dev|pg-test1|" in done.stderr
+    assert "record dev|test|test2|test3|test4|pg-dev|pg-test1 <hours>" in done.stderr
