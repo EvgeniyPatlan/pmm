@@ -195,16 +195,18 @@ def test_golden_pg1_reproduces():
     raw = gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes())
     want = json.loads(raw)
     src = want["source"]
+    assert (src["set"], src["run"], src["recording"]) == ("pg-dev", "20261223T080341Z", "rec-pg2.jsonl"), \
+        "golden-pg1 comes from rec-pg2 of the first PG-1 dev run"
     rec = RESULTS / src["set"] / src["run"] / src["recording"]
     if not rec.exists():
-        pytest.skip(f"PostgreSQL trial recording {rec} not mounted (set NVR_RESULTS to the lab results/nvr)")
+        pytest.skip(f"PostgreSQL dev recording {rec} not mounted (set NVR_RESULTS to the lab results/nvr)")
     doc = export_pg1(read_rows(rec, src["seconds"]), want["params"])
     doc["source"] = src
     assert json.dumps(doc).encode() == raw, "regenerate with python -m nvr.golden --engine postgresql --classifier"
     assert any(r["assist"] and not r["assist_rules_only"] for r in want["rows"]), "the classifier decides some rows"
 
 
-def test_golden_pg1_params_are_the_embedded_placeholder_model():
+def test_golden_pg1_params_are_the_embedded_model():
     model = json.loads(_model_path().read_text())
     want = json.loads(gzip.decompress(_golden_path("golden-pg1.json.gz").read_bytes()))["params"]
     assert want["classifier"] == {"w": model["w"], "b": model["b"]}

@@ -40,7 +40,7 @@ func TestPostgreSQLModelLoads(t *testing.T) {
 	model, err := New().Model()
 	require.NoError(t, err)
 	assert.Equal(t, "postgresql", model.Engine)
-	assert.Equal(t, "pg1-trial", model.Version)
+	assert.Equal(t, "pg1-d037f0d", model.Version)
 	assert.Equal(t, signals, model.Signals)
 	assert.Len(t, model.Classifier.W, 15)
 	assert.False(t, model.AssistApproved)
