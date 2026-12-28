@@ -169,7 +169,15 @@ In the lab run on 2026-12-28 (`lock pg:lock`, the timings above) the rules caugh
 `lab-mysql` at +0 s and on `lab-pg-1` at +5 s, each with a burst). The MySQL score went from about 0.3 to 1 for the
 whole lock storm and also crossed its cut on three calm seconds before it. The PostgreSQL PG-1 score did not rise
 during `pg:lock`; it crossed 0.95 only when the load stopped, and the replica's score swings between 0.1 and 0.7 with no
-fault.
+fault (PG-1 weights; PG-2 has the same weights and a cut of 0.9655).
+
+A second run the same day with PG-2 (`pg:plan pg:temp pg:lock`, 6 minutes apart): the rules caught all three (query
+plan at +6 s, disk / temp_files at +10 s, locks at +4 s; the 15-minute cooldown blocked the bursts of the last two). The
+PG-2 score rose to 0.9 (average 0.68) during `pg:plan`, stayed at its calm level (0.1-0.56) during `pg:temp` and
+`pg:lock`, never crossed 0.9655 during a fault or on a calm second, and crossed it for about 9 s once the load stopped.
+
+`DEMO_MAX_LOAD=12` makes the demo wait before its load and each fault until the host's 5-minute load average is below
+12, for a host shared with other jobs.
 
 ### 6. Clean up
 
