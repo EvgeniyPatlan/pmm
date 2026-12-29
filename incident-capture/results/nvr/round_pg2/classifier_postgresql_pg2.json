@@ -1,0 +1,46 @@
+{
+ "engine": "postgresql",
+ "version": "pg2-69a5780",
+ "lab_commit": "69a5780",
+ "source": "pmm 69a5780 results/nvr/round_pg2/params.json classifier",
+ "signals": [
+  "active",
+  "connections",
+  "lock_waiters",
+  "idle_in_xact",
+  "oldest_xact_age_s",
+  "xact_per_s",
+  "blks_read_per_s",
+  "tup_returned_per_s",
+  "temp_files_per_s",
+  "deadlocks_conflicts_per_s",
+  "query_mean_ms"
+ ],
+ "w": [
+  -0.18444125656678273,
+  -0.2552290214806822,
+  0.22458967991449677,
+  0.7377104658393239,
+  0.16649353959699623,
+  -0.9128927698988404,
+  0.24033759999425358,
+  -0.10381327549977912,
+  0.24981913183170815,
+  0.0,
+  0.37619811807936,
+  -0.9518052468999714,
+  -0.21871179636655022,
+  0.0,
+  0.0
+ ],
+ "b": -0.6125602312060607,
+ "shadow": {
+  "cut": 0.9655
+ },
+ "assist": {
+  "cut": 0.995,
+  "scale": 1.0,
+  "hold": 2
+ },
+ "assist_approved": false
+}

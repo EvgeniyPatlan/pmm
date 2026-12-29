@@ -37,7 +37,7 @@ if [ -z "$folder_uid" ]; then
     python3 -c 'import json, sys; print(json.load(sys.stdin)["uid"])')
 fi
 
-for f in "$here"/incident-detail.json "$here"/service-decision.json "$here"/cost-and-health.json; do
+for f in "$here"/incident-detail.json "$here"/service-decision.json "$here"/cost-and-health.json "$here"/rules-and-perceptron.json; do
   body=$(python3 -c 'import json, sys; print(json.dumps({"dashboard": json.load(open(sys.argv[1])), "folderUid": sys.argv[2], "overwrite": True}))' "$f" "$folder_uid")
   api POST /api/dashboards/db "$body" | python3 -c 'import json, sys; r = json.load(sys.stdin); print(r["status"], r["url"])'
 done

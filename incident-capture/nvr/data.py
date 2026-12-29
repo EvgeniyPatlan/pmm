@@ -8,13 +8,17 @@ from pathlib import Path
 
 import numpy as np
 
+from nvr import engines
 from nvr.features import Normals, features
-from nvr.truth import labels, parse_truth
+from nvr.truth import labels
 
 RESULTS = Path(os.environ.get("NVR_RESULTS", "/work/results/nvr"))
 CODE_DIR = Path(__file__).resolve().parent
-TEST_SETS = ("test", "test2", "test3")
+TEST_SETS = ("test", "test2", "test3", "test4", "pg-test1")
+FREEZE_FILES = {"test4": "freeze-round4.json", "pg-test1": "freeze-pg2.json"}   # every other test set is sealed by freeze.json
+# pg-test1 is round PG-2's: round PG-1 (freeze-pg1.json) failed on dev and never opens it (ruling S13)
 SERVICES = (1, 2, 3)
+DEFAULT_ENGINE = "mysql"
 KIND_AFTER_S = 60
 
 
@@ -33,6 +37,7 @@ class ServiceData:
     kinds: dict = field(default_factory=dict)
     onsets: dict = field(default_factory=dict)    # (svc, label start) -> injected fault start (design 16)
     faults: list = field(default_factory=list)    # (start, stop, kind) of every injected fault
+    aux: list | None = None                       # one engine Aux per row; None when not loaded
 
 
 def sha256(path: Path) -> str:
@@ -49,10 +54,15 @@ def code_hashes() -> dict:
             if "__pycache__" not in p.parts}
 
 
-def check_freeze() -> dict:
-    path = RESULTS / "freeze.json"
+def freeze_path(test_set: str) -> Path:
+    return RESULTS / FREEZE_FILES.get(test_set, "freeze.json")
+
+
+def check_freeze(path: Path | None = None) -> dict:
+    """`path` is the freeze file (default freeze.json); frozen artifact paths are relative to RESULTS."""
+    path = Path(path) if path is not None else RESULTS / "freeze.json"
     if not path.exists():
-        raise Refused("no freeze.json: the test set stays sealed until everything is frozen")
+        raise Refused(f"no {path.name}: the test set stays sealed until everything is frozen")
     doc = json.loads(path.read_text())
     for rel, want in doc["hashes"].items():
         p = RESULTS / rel
@@ -100,27 +110,38 @@ def _explain(windows: list[tuple], incidents: list) -> tuple[dict, dict]:
     return kinds, onsets
 
 
-def load_run(run_dir: Path, frozen_normals: bool = False) -> list[ServiceData]:
+def run_engine(run_dir: Path) -> engines.Engine:
+    """The engine a run was recorded with: meta.json "engine", mysql when the key (or the file) is absent."""
+    try:
+        meta = json.loads((Path(run_dir) / "meta.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        meta = {}
+    return engines.get(meta.get("engine", DEFAULT_ENGINE))
+
+
+def load_run(run_dir: Path, frozen_normals: bool = False, engine: engines.Engine | None = None
+             ) -> list[ServiceData]:
     if Path(run_dir).parent.name in TEST_SETS:
-        check_freeze()
+        check_freeze(freeze_path(Path(run_dir).parent.name))
+    engine = engine or run_engine(run_dir)
     out = []
     for n in SERVICES:
-        svc = f"db{n}"
+        svc = f"{engine.svc_prefix}{n}"
         rows = _jsonl(run_dir / f"rec-{svc}.jsonl")
         truth_path = run_dir / f"truth-{svc}.log"
         if not rows or not truth_path.exists():
             continue
-        t, X, missing = features(rows, Normals(frozen=frozen_normals))
-        incs = labels(parse_truth(truth_path), svc)
+        t, X, missing, aux = features(rows, Normals(frozen=frozen_normals, n_signals=len(engine.signals)), engine)
+        incs = labels(engine.parse_truth(truth_path), svc)
         windows = fault_windows(_jsonl(run_dir / f"inject-{svc}.jsonl"))
         kinds, onsets = _explain(windows, incs)
-        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows))
+        out.append(ServiceData(svc, run_dir.name, t, X, missing, incs, kinds, onsets, windows, aux))
     return out
 
 
 def load_set(name: str, frozen_normals: bool = False) -> list[ServiceData]:
     if name in TEST_SETS:
-        check_freeze()
+        check_freeze(freeze_path(name))
     base = RESULTS / name
     if not base.is_dir():
         return []

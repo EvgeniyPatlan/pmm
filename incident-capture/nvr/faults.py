@@ -43,7 +43,7 @@ def host_load(path: Path = Path("/proc/loadavg")) -> float:
 class Injector:
     def __init__(self, service: str, number: int, actions, broker, log_path: Path,
                  clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
-                 load: Callable[[], float] | None = None):
+                 load: Callable[[], float] | None = None, load_skip: float = LOAD_SKIP):
         self.service = service
         self.number = number
         self.actions = actions
@@ -53,6 +53,7 @@ class Injector:
         self.sleep = sleep
         self.dirty = False
         self.load = load or (lambda: host_load())
+        self.load_skip = load_skip
 
     def _log(self, kind: str, phase: str, **params) -> None:
         row = {"t": self.clock(), "svc": self.service, "kind": kind, "phase": phase, "params": params}
@@ -78,7 +79,7 @@ class Injector:
             self.dirty = False
             self._log(kind, "clean", note="confirmed before the next event")
         busy = self.load()
-        if busy > LOAD_SKIP:
+        if busy > self.load_skip:
             self._log(kind, "skipped_load", load_1m=busy)
             return
         if hasattr(self.actions, "intensity"):

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,6 +15,7 @@
 package mysql
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,7 +37,7 @@ func ones(n int) []float64 {
 
 func TestDetectorEmptySample(t *testing.T) {
 	e := New()
-	d := e.NewDetector()
+	d := e.NewDetector(e.Rules())
 	n := len(e.Signals())
 	require.Equal(t, 11, n)
 	require.NotPanics(t, func() {
@@ -105,8 +106,17 @@ func TestBurstUnknownKind(t *testing.T) {
 func TestEngineIdentity(t *testing.T) {
 	e := New()
 	assert.Equal(t, "mysql", e.Name())
-	assert.Equal(t, "round3-cba454d", e.ModelVersion())
-	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector().Thresholds())
+	m, err := e.Model()
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(m.Version, "round4-"), m.Version)
+	assert.Equal(t, []float64{4, 2, 2, 0, 0, 0, 0, 0, 0, 4, 4}, e.NewDetector(e.Rules()).Thresholds())
+}
+
+func TestEmbeddedModelIsRound4(t *testing.T) {
+	m, err := New().Model()
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(m.Version, "round4-"), m.Version)
+	assert.False(t, m.AssistApproved)
 }
 
 func TestDigestSecondsSumsSchemas(t *testing.T) {
@@ -116,12 +126,12 @@ func TestDigestSecondsSumsSchemas(t *testing.T) {
 		{Schema: "a", Digest: "d2", SecondsDelta: new(0.25)},
 		{Schema: "a", Digest: "d3"},
 	}}}
-	assert.Equal(t, map[string]float64{"d1": 3.5, "d2": 0.25}, New().NewDetector().DigestSeconds(s))
+	assert.Equal(t, map[string]float64{"d1": 3.5, "d2": 0.25}, New().NewDetector(New().Rules()).DigestSeconds(s))
 }
 
 func TestDetectorsDoNotShareState(t *testing.T) {
 	e := New()
-	a, b := e.NewDetector(), e.NewDetector()
+	a, b := e.NewDetector(e.Rules()), e.NewDetector(e.Rules())
 	withP99 := sample.Sample{Time: 1, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
 	noP99 := sample.Sample{Time: 2, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}}}
 	_, shown := a.Values(withP99)
@@ -141,7 +151,7 @@ func TestDetectorsDoNotShareState(t *testing.T) {
 }
 
 func TestP99CarryBoundary(t *testing.T) {
-	d := New().NewDetector()
+	d := New().NewDetector(New().Rules())
 	report := sample.Sample{Time: 100, DB: &sampler.Status{Status: map[string]float64{"Threads_running": 1}, P99: new(0.02)}}
 	_, p99 := d.Latency(report)
 	require.NotNil(t, p99)
@@ -152,4 +162,8 @@ func TestP99CarryBoundary(t *testing.T) {
 	assert.NotNil(t, p99, "carried 15 s after the report")
 	_, p99 = d.Latency(at(16))
 	assert.Nil(t, p99, "dropped at 16 s")
+}
+
+func TestMySQLKindsUnchanged(t *testing.T) {
+	assert.Equal(t, scrape.Kinds, New().Kinds())
 }

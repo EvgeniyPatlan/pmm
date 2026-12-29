@@ -16,6 +16,7 @@ ALLOWED = {
     "atc_incident_start_timestamp_seconds", "atc_incident_end_timestamp_seconds", "atc_blocked_sessions",
     "atc_digest_wait_seconds_total", "atc_latency_seconds", "atc_sampler_seconds_total", "atc_connections",
     "atc_scrape_duration_seconds", "atc_model_info", "atc_incident_query_seconds", "atc_incident_signal_value",
+    "atc_policy_starts_total",
     "mysql_global_status_threads_running", "mysql_global_status_threads_connected",
 }
 BURST_PREFIX = "atc_burst_"
@@ -23,7 +24,12 @@ TIME_PANELS = {"timeseries", "state-timeline", "status-history"}
 # Exported only while something is on: a quiet time range gives an empty frame, which a state timeline shows as
 # "Data does not have a time field". A time panel reading one needs an `or ... vector(0)` fallback.
 SPARSE = {"atc_guard_active", "atc_incident_active"}
-VARIABLES = ("datasource", "environment", "cluster", "node_name", "service_name")
+VARIABLES = ("datasource", "environment", "cluster", "node_name", "engine", "service_name")
+# atc_* series without an engine label: the burst copy of PMM's thread gauge keeps the exporter's labels only.
+NO_ENGINE_LABEL = {"atc_burst_mysql_global_status_threads_running"}
+# Variables whose queries only list label values and cannot filter on the engine they offer.
+ENGINE_FREE_VARIABLES = {"datasource", "environment", "cluster", "node_name", "engine"}
+ENGINE_FILTER = 'engine=~"$engine"'
 DATASOURCE_REFS = {"$datasource", "${datasource}"}
 PROMQL_WORDS = {
     "sum", "min", "max", "avg", "count", "topk", "bottomk", "quantile", "stddev", "stdvar", "group", "count_values",
@@ -50,6 +56,14 @@ def metrics(expr):
     text = re.sub(r"\b(by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)", " ", text)
     names = set(re.findall(r"[A-Za-z_:][A-Za-z0-9_:]*", text))
     return {n for n in names if n.lower() not in PROMQL_WORDS and not n.startswith("$")}
+
+
+def engine_problems(where, expr):
+    out = []
+    for name, _, labels in re.findall(r"\b(atc_[A-Za-z0-9_:]*)(\s*\{([^}]*)\})?", expr):
+        if name not in NO_ENGINE_LABEL and ENGINE_FILTER not in labels.replace(" ", ""):
+            out.append(f"{where} selects {name} without {ENGINE_FILTER}")
+    return out
 
 
 def _datasources(obj):
@@ -99,8 +113,12 @@ def problems(dash):
         ref = ds.get("uid") if isinstance(ds, dict) else ds
         if ref not in DATASOURCE_REFS:
             out.append(f"datasource {ref} is not the datasource variable")
+    for v in dash.get("templating", {}).get("list", []):
+        if v.get("name") not in ENGINE_FREE_VARIABLES:
+            out += engine_problems(f"variable {v.get('name')}", v.get("definition", ""))
     for p in panels(dash):
         for t in p.get("targets", []):
+            out += engine_problems(f"panel '{p.get('title')}'", t.get("expr", ""))
             for m in sorted(metrics(t.get("expr", ""))):
                 if m not in ALLOWED and not m.startswith(BURST_PREFIX):
                     out.append(f"panel '{p.get('title')}' uses {m}, which is not an Incident Capture metric")

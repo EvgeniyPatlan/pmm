@@ -1,0 +1,36 @@
+{
+ "created": 1797415902.6583927,
+ "verdict": "Pass when rules + perceptron (assist settings), against the shipped rules alone, on the test set:\n- (1) misses no more;\n- (2) faster detection on faults both caught: the 95% bootstrap interval of the paired delay difference (assist minus rules) is entirely below 0;\n- (3) calm firing seconds per hour no more than the rules' + 5%.\nUse the same scoring code as round 3. The test set holds at least 200 injected faults.",
+ "extra": {
+  "budget_fire_s_per_calm_h": 66.46340322852173,
+  "lab_commit": "59ac988"
+ },
+ "hashes": {
+  "round4/params.json": "3dc86775ef18ee1c93052ca3e5ae633760a781546ac25b4ace4be18961ce5de4",
+  "round4/classifier_mysql_round4.json": "139e5784d12b5cda880c9a8241b9f5169e325ac6979140ec00e217775f6715f7",
+  "round4/tuning.json": "9073ceed7acad8f0eba9156a5e3db867f584bb407986cb90652b032a6e568f2b"
+ },
+ "code": {
+  "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "data.py": "2c1a683bb5163ba1113a1fa5a6ea8280b8dd7876f95dc85546f6f2044fb2a9ac",
+  "detect.py": "d7e39986530083d6d8f191ce552460b8818dfc0023fc3c4dcde432cc3108e6a0",
+  "faults.py": "a03b8e6efba387a929ff476071ab0e59faf24ab961460f749900c2b117368d42",
+  "features.py": "7b45dc01fa1669df5d75446c0a5e5fcfbebca3b5df3595f1395e7a322356f09d",
+  "freeze.py": "9b228b4c7c44c9d199bb8d80a8fc57706e233e3f69e19cc6aef94f7c24be4a36",
+  "gates.py": "d671e2f18d09342cb77903b4ba11c2fb5212df18da749cc52ba10c9702ecd5a5",
+  "golden.py": "a7202076acaf83e10a614731247bfcbf01aae5d461cd98cefded2c8cf752109d",
+  "policies.py": "cdab66de4f9fa34c6d4d3481cb70fbe51c6eb6d0de6927735e93b5027258fd01",
+  "record.py": "c121c767f3d53ac2113814e2ccf9272fd3614a7462f05fb459fc07a60d2b441a",
+  "replay.py": "4a7ce5a934af05cf863de7e600cf22e8a650f7935e0fce5d1d13e70092dd3691",
+  "round4.py": "521b4c4fd86a045f1f726a95da8433848664115fcd6a3be1184e07cab89c503b",
+  "run.py": "bb2fa8d369dc5e31f49f373cb5fc2b7f6e71adad2cbb3b2302a08f81e2b347b5",
+  "schedule.py": "21f2ba1e85fb55b6acf8d7965504621b469e0d90642f62fda849765cd16164bc",
+  "score.py": "48bf25ad580f104b2b900b9274e844774276dbb3564a57755a6041b7af1643ea",
+  "train.py": "f24f357f6a9167ec11cbf42d96a1c869369840360b3587c0793a3e2543c1c3e3",
+  "truth.py": "9af24de9bd7c5730dd0ffe2fed36cc4665c4f98537992b8be8113907f0178cb6",
+  "tune.py": "be7bf95039db1ee11e432788ab38b25527b6d82b2c8c9e30d95ea6bbcc7ed83d",
+  "vendor/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "vendor/dqn.py": "416590e0e8428c42f07eeca8c03aec20c213504a5222b746deec5098524ed6d9",
+  "vendor/nn.py": "fa9bfeb35e2d69320a3c5c0c335e091a7b98b940e8d880da858554c0be605c64"
+ }
+}

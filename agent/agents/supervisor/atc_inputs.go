@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -46,11 +46,14 @@ type ATCInputs struct {
 	ExtraVMEnv []string
 	// MyCnf maps each mysqld_exporter Agent ID to its myCnf text file.
 	MyCnf map[string]string
+	// PostgresDSN maps each postgres_exporter Agent ID to its DATA_SOURCE_NAME value.
+	PostgresDSN map[string]string
 }
 
 func (a ATCInputs) equal(b ATCInputs) bool {
 	return a.ScrapeConfig == b.ScrapeConfig && a.Standalone == b.Standalone &&
-		slices.Equal(a.ExtraVMEnv, b.ExtraVMEnv) && maps.Equal(a.MyCnf, b.MyCnf)
+		slices.Equal(a.ExtraVMEnv, b.ExtraVMEnv) && maps.Equal(a.MyCnf, b.MyCnf) &&
+		maps.Equal(a.PostgresDSN, b.PostgresDSN)
 }
 
 // ATCInputs returns a channel that carries the latest inputs whenever they change.
@@ -70,7 +73,7 @@ func (s *Supervisor) ReleasePort(port uint16) error {
 
 // publishATCInputs sends the inputs from the requested state when they changed; it must be called with s.rw held.
 func (s *Supervisor) publishATCInputs() {
-	in := ATCInputs{MyCnf: make(map[string]string)}
+	in := ATCInputs{MyCnf: make(map[string]string), PostgresDSN: make(map[string]string)}
 	vmagents := 0
 	for id, info := range s.agentProcesses {
 		st := info.requestedState
@@ -84,6 +87,11 @@ func (s *Supervisor) publishATCInputs() {
 			cnf, ok := st.GetTextFiles()["myCnf"]
 			if ok {
 				in.MyCnf[id] = cnf
+			}
+		case inventoryv1.AgentType_AGENT_TYPE_POSTGRES_EXPORTER:
+			dsn, ok := postgresDSN(st.GetEnv())
+			if ok {
+				in.PostgresDSN[id] = dsn
 			}
 		}
 	}
@@ -113,4 +121,14 @@ func extraVMEnv(env []string) []string {
 	}
 	slices.Sort(extra)
 	return extra
+}
+
+func postgresDSN(env []string) (string, bool) {
+	for _, e := range env {
+		dsn, ok := strings.CutPrefix(e, "DATA_SOURCE_NAME=")
+		if ok {
+			return dsn, true
+		}
+	}
+	return "", false
 }

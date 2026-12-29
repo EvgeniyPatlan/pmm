@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -15,9 +15,11 @@
 package atc
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +29,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/percona/pmm/agent/agents/atc/detect"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/engine/postgresql"
+	"github.com/percona/pmm/agent/agents/atc/sample"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
+	"github.com/percona/pmm/agent/agents/supervisor"
 	"github.com/percona/pmm/agent/config"
 )
 
@@ -297,4 +303,197 @@ func TestOnlyEngineFailingReconcilesNothing(t *testing.T) {
 	eventually(t, "warning logged", func() bool { return h.logged("cannot read the targets") >= 1 })
 	assert.Nil(t, h.source("db1"))
 	assert.Zero(t, h.vmStart.Load())
+}
+
+// pgEngine is the PostgreSQL engine with one fixed target, pg1, whose accepted credentials get fake sources.
+type pgEngine struct {
+	engine.Engine
+
+	h *harness
+}
+
+func (pgEngine) Targets(string) ([]scrape.Target, error) {
+	return []scrape.Target{{
+		AgentID: "agent-pg1", ServiceName: "pg1", Address: "127.0.0.1:42003",
+		Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": "pg1"},
+	}}, nil
+}
+
+func (e pgEngine) NewSource(cred string, l *logrus.Entry) (engine.Source, error) {
+	inner, err := e.Engine.NewSource(cred, l)
+	if err != nil {
+		return nil, err
+	}
+	inner.Close()
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	s := newSource(func(t float64) sample.Sample { return sample.Sample{Time: t} })
+	e.h.sources[cred] = s
+	return s, nil
+}
+
+func TestCredentialRefusedIsLogged(t *testing.T) {
+	const password = "s3cret-pw"
+	remote := "postgres://pmm:" + password + "@10.0.0.5:5432/postgres?sslmode=disable"
+	h := newHarness(t, config.ATCModeRules)
+	h.d.engines = []engine.Engine{h.d.engines[0], pgEngine{Engine: postgresql.New(), h: h}}
+	h.run()
+	in := h.inputs("db1")
+	in.PostgresDSN = map[string]string{"agent-pg1": remote}
+	h.send(in)
+	eventually(t, "db1 sampled", func() bool { return h.source("db1") != nil && h.source("db1").calls.Load() > 0 })
+	eventually(t, "refusal logged", func() bool { return h.logged("not a local host") == 1 })
+
+	again := h.inputs("db1", "db2")
+	again.PostgresDSN = in.PostgresDSN
+	h.send(again)
+	eventually(t, "db2 sampled", func() bool { return h.source("db2") != nil })
+	settled := h.inputs("db1", "db2", "db3")
+	settled.PostgresDSN = in.PostgresDSN
+	h.send(settled)
+	eventually(t, "the pass after db2's is reached", func() bool { return h.source("db3") != nil })
+	assert.Equal(t, 1, h.logged("not a local host"), "the same credential is refused silently")
+
+	changed := h.inputs("db1", "db2", "db3")
+	otherRemote := "postgres://pmm:" + password + "@10.0.0.6:5432/postgres?sslmode=disable"
+	changed.PostgresDSN = map[string]string{"agent-pg1": otherRemote}
+	h.send(changed)
+	eventually(t, "changed credential refused again", func() bool { return h.logged("not a local host") == 2 })
+
+	m := h.mgr.Load()
+	eventually(t, "only the MySQL services run", func() bool {
+		return slices.Equal([]string{"db1", "db2", "db3"}, modeServices(t, m))
+	})
+
+	local := "postgres://pmm:" + password + "@127.0.0.1:1/postgres?sslmode=disable"
+	accepted := h.inputs("db1", "db2", "db3")
+	accepted.PostgresDSN = map[string]string{"agent-pg1": local}
+	h.send(accepted)
+	eventually(t, "pg1 runs with a local credential", func() bool {
+		return slices.Equal([]string{"db1", "db2", "db3", "pg1"}, modeServices(t, m))
+	})
+	refusedAgain := h.inputs("db1", "db2", "db3")
+	refusedAgain.PostgresDSN = changed.PostgresDSN
+	h.send(refusedAgain)
+	eventually(t, "a credential refused before an accepted one is logged again", func() bool { return h.logged("not a local host") == 3 })
+	eventually(t, "pg1 stops", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.sources[local].closed.Load()
+	})
+	for _, e := range h.hook.AllEntries() {
+		text, err := e.String()
+		require.NoError(t, err)
+		assert.NotContains(t, text, password)
+		assert.NotContains(t, text, "10.0.0.")
+		if strings.Contains(e.Message, "not a local host") {
+			assert.Equal(t, logrus.WarnLevel, e.Level)
+			assert.Equal(t, "pg1", e.Data["service"])
+		}
+	}
+}
+
+// mismatchedModelEngine is the PostgreSQL engine whose model file has MySQL's signals.
+type mismatchedModelEngine struct {
+	pgEngine
+}
+
+func (mismatchedModelEngine) Model() (detect.Model, error) {
+	data, err := os.ReadFile("engine/mysql/classifier_mysql_round4.json")
+	if err != nil {
+		return detect.Model{}, err
+	}
+	var doc map[string]any
+	err = json.Unmarshal(data, &doc)
+	if err != nil {
+		return detect.Model{}, err
+	}
+	doc["engine"] = "postgresql"
+	data, err = json.Marshal(doc)
+	if err != nil {
+		return detect.Model{}, err
+	}
+	return detect.LoadModel(data, "postgresql", postgresql.New().Signals())
+}
+
+// runPostgres starts the manager with one PostgreSQL service, pg1, in the configured mode.
+func runPostgres(t *testing.T, mode string, e func(pgEngine) engine.Engine) (*harness, *manager) {
+	t.Helper()
+	h := newHarness(t, mode)
+	h.d.engines = []engine.Engine{e(pgEngine{Engine: postgresql.New(), h: h})}
+	h.run()
+	local := "postgres://pmm@127.0.0.1:1/postgres?sslmode=disable"
+	h.send(supervisor.ATCInputs{Standalone: true, PostgresDSN: map[string]string{"agent-pg1": local}})
+	eventually(t, "pg1 sampled", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		s := h.sources[local]
+		return s != nil && s.calls.Load() > 0
+	})
+	return h, h.mgr.Load()
+}
+
+// modeOf is the mode label of pg1's atc_mode series, or empty.
+func modeOf(t *testing.T, m *manager) string {
+	t.Helper()
+	for _, x := range gathered(t, m.metrics, "atc_mode") {
+		if label(x, "service_name") == "pg1" {
+			return label(x, "mode")
+		}
+	}
+	return ""
+}
+
+func TestPostgreSQLModelMismatchRunsRules(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeShadow, func(e pgEngine) engine.Engine { return mismatchedModelEngine{e} })
+	eventually(t, "pg1 runs the rules", func() bool { return modeOf(t, m) == config.ATCModeRules })
+	assert.Equal(t, 1, h.logged("Capture mode shadow runs as rules: the model is unusable: model signals"))
+	for _, x := range gathered(t, m.metrics, "atc_model_info") {
+		assert.Equal(t, "none", label(x, "version"))
+	}
+}
+
+func TestPostgreSQLShadowScores(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeShadow, func(e pgEngine) engine.Engine { return e })
+	eventually(t, "pg1 runs in shadow", func() bool { return modeOf(t, m) == config.ATCModeShadow })
+	infos := gathered(t, m.metrics, "atc_model_info")
+	require.Len(t, infos, 1)
+	assert.Equal(t, "postgresql", label(infos[0], "engine"))
+	assert.Equal(t, "pg2-69a5780", label(infos[0], "version"))
+	eventually(t, "a shadow score is exported", func() bool {
+		for _, x := range gathered(t, m.metrics, "atc_risk") {
+			if label(x, "service_name") == "pg1" {
+				return true
+			}
+		}
+		return false
+	})
+	assert.Zero(t, h.logged("runs as"))
+}
+
+func TestPostgreSQLAssistUnapprovedRunsShadow(t *testing.T) {
+	h, m := runPostgres(t, config.ATCModeAssist, func(e pgEngine) engine.Engine { return e })
+	eventually(t, "pg1 reports shadow", func() bool { return modeOf(t, m) == config.ATCModeShadow })
+	assert.Equal(t, 1, h.logged("Capture mode assist runs as shadow: the model pg2-69a5780 is not approved for assist"))
+}
+
+// modeServices are the sorted service names with an atc_mode series.
+func modeServices(t *testing.T, m *manager) []string {
+	t.Helper()
+	xs := gathered(t, m.metrics, "atc_mode")
+	out := make([]string, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, label(x, "service_name"))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestDefaultEngines(t *testing.T) {
+	engines := defaultDeps().engines
+	got := make([]string, 0, len(engines))
+	for _, e := range engines {
+		got = append(got, e.Name())
+	}
+	assert.Equal(t, []string{"mysql", "postgresql"}, got)
 }

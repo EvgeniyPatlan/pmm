@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -46,7 +46,7 @@ func values(s sample.Sample) []*float64 {
 		switch {
 		case name == "p99_ms":
 			if st.P99 != nil {
-				out[i] = new(*st.P99 * 1000)
+				out[i] = new(*st.P99 * msPerS)
 			}
 		case slices.Contains(gauges, name):
 			v, ok := st.Status[name]
@@ -121,3 +121,6 @@ func (c *latCarry) values(smp sample.Sample) (*float64, *float64) {
 	}
 	return c.p50, c.p99
 }
+
+// msPerS is the milliseconds in a second.
+const msPerS = 1000

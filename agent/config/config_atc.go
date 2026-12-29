@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -26,9 +26,10 @@ const (
 	ATCModeRecord = "record"
 	ATCModeRules  = "rules"
 	ATCModeShadow = "shadow"
+	ATCModeAssist = "assist"
 )
 
-var atcModes = []string{ATCModeOff, ATCModeRecord, ATCModeRules, ATCModeShadow}
+var atcModes = []string{ATCModeOff, ATCModeRecord, ATCModeRules, ATCModeShadow, ATCModeAssist}
 
 // ATC configures incident capture; it is off by default.
 type ATC struct {

@@ -124,7 +124,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "agent-id",
 			ListenAddress: "127.0.0.1",
@@ -188,7 +187,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "agent-id",
 			ListenAddress: "0.0.0.0",
@@ -253,7 +251,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
@@ -323,7 +320,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
@@ -391,7 +387,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
@@ -457,7 +452,6 @@ func TestGet(t *testing.T) {
 		require.NoError(t, err)
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",
@@ -515,7 +509,6 @@ func TestGet(t *testing.T) {
 		}, &actual, logrus.WithField("test", name))
 
 		expected := Config{
-
 			ATC:           ATC{Mode: ATCModeOff},
 			ID:            "flag-id",
 			ListenAddress: "127.0.0.1",

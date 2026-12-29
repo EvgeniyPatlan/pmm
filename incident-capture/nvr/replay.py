@@ -87,18 +87,22 @@ class CaptureMachine:
         return self.captures
 
 
-def _captures(policy, t: np.ndarray, X: np.ndarray, svc: str) -> list[Capture]:
+def _captures(policy, t: np.ndarray, X: np.ndarray, svc: str, aux: list | None = None,
+              n_ratio: int = len(SIGNALS)) -> list[Capture]:
     policy.reset()
-    n_ratio = len(SIGNALS)
+    if aux is not None:
+        assert len(aux) == len(X), "one Aux per row"
     m = CaptureMachine(svc, t[0] if len(t) else 0.0)
     for k in range(len(t)):
-        want = policy.decide(np.concatenate([X[k], m.state(t[k])]))
+        want = policy.decide(np.concatenate([X[k], m.state(t[k])]), None if aux is None else aux[k])
         m.step(t[k], X[k, :n_ratio], want)
     return m.finish(t[-1]) if len(t) else []
 
 
-def replay(policy, t: np.ndarray, X: np.ndarray, missing: np.ndarray, labels: list, svc: str) -> Result:
-    caps = _captures(policy, t, X, svc)
+def replay(policy, t: np.ndarray, X: np.ndarray, missing: np.ndarray, labels: list, svc: str,
+           aux: list | None = None, n_ratio: int = len(SIGNALS)) -> Result:
+    """`n_ratio`: the engine's signal count (default MySQL's)."""
+    caps = _captures(policy, t, X, svc, aux, n_ratio)
     mine = [inc for inc in labels if inc.svc == svc]
     res = Result(captures=caps, hours=(t[-1] - t[0] + 1) / 3600.0 if len(t) else 0.0)
     used = set()

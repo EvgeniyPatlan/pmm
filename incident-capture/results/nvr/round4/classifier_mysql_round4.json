@@ -1,0 +1,46 @@
+{
+ "engine": "mysql",
+ "version": "round4-59ac988",
+ "lab_commit": "59ac988",
+ "source": "pmm-capture-lab 59ac988 results/nvr/round4/params.json classifier",
+ "signals": [
+  "Threads_running",
+  "Threads_connected",
+  "Innodb_row_lock_current_waits",
+  "Innodb_row_lock_waits",
+  "Innodb_row_lock_time",
+  "Questions",
+  "Innodb_buffer_pool_reads",
+  "Innodb_rows_read",
+  "Select_scan",
+  "Aborted_connects",
+  "p99_ms"
+ ],
+ "w": [
+  1.0756759298641003,
+  0.1315233777166755,
+  0.8470395500392598,
+  0.13497513868242278,
+  0.19354578739863573,
+  0.002661572636303576,
+  0.016033704054323923,
+  -0.05990742236923339,
+  0.0955462815272578,
+  0.0,
+  0.32074173913198867,
+  0.13873182049008984,
+  0.49571000465871673,
+  0.0,
+  0.0
+ ],
+ "b": -0.9048749375285834,
+ "shadow": {
+  "cut": 0.675
+ },
+ "assist": {
+  "cut": 0.7,
+  "scale": 2.0,
+  "hold": 2
+ },
+ "assist_approved": false
+}

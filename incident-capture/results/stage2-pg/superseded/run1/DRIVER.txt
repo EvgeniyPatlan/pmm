@@ -1,0 +1,8 @@
+started_utc: 2026-12-18T16:46:51Z
+pid: 2485659 (session leader; systemd-inhibit holding sleep:handle-lid-switch, child bash runs the two stage2-run.sh calls)
+worktree HEAD: d9c8c7d
+image: atc-client:dev sha256:419eb6c1c20e7d3be92584fbbd0b053a26ef6bc5a1717414f335f11c428baa9f (bin/pmm-agent built by build.sh build from d9c8c7d)
+command:
+systemd-inhibit --what=sleep:handle-lid-switch --why=atc stage-2 E2 bash -c cd /home/corvin/AI_WORK/OBSERVABILITY/pmm-integration/pmm-wt-e2-postgres/incident-capture && lab/stage2-run.sh --engine postgresql >> results/stage2-pg/run.log 2>&1; echo "$(date -u +%FT%TZ) driver: postgresql run exited $?" >> results/stage2-pg/run.log; lab/stage2-run.sh >> results/stage2/run.log 2>&1; echo "$(date -u +%FT%TZ) driver: mysql run exited $?" >> results/stage2/run.log 
+launched as: setsid nohup <command> > results/stage2-pg/driver.log 2>&1 &
+logs: results/stage2-pg/run.log (PostgreSQL), results/stage2/run.log (MySQL), results/stage2-pg/driver.log (driver stderr)

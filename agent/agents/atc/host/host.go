@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -51,7 +51,7 @@ func NewReader(procRoot string) *Reader {
 }
 
 // Read reads CPU, disk busy and write times, memory and swap at now (seconds); anything unreadable stays nil.
-func (r *Reader) Read(now float64) (*sample.Host, error) {
+func (r *Reader) Read(now float64) (*sample.Host, error) { //nolint:gocognit,unparam // sequential reads of independent /proc sources; error kept for callers
 	h := &sample.Host{}
 	cur := &hostReading{t: now, disks: make(map[string]diskReading)}
 

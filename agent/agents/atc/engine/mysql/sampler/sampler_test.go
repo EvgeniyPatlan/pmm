@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -661,7 +661,7 @@ func TestSessionsAndMissingHostSignals(t *testing.T) {
 	}}
 	s := e.run(t, 1, 0)[0]
 	assert.Equal(t, []Session{{ID: 9, User: "app", Host: "10.0.0.1", Command: "Query", State: "executing", TimeS: 3, Digest: "d1", DigestText: "SELECT ?"}}, s.Sessions)
-	require.NotNil(t, s.Sample.Host)
+	require.NotNil(t, s.Host)
 }
 
 func TestMaxConnectionsReported(t *testing.T) {

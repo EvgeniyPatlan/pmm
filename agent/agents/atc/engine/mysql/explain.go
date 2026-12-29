@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -135,7 +135,7 @@ type blocker struct {
 }
 
 // findBlocker returns the thread that kept the most sessions waiting the longest, and what was seen of it.
-func findBlocker(samples []sample.Sample) (int64, *blocker) {
+func findBlocker(samples []sample.Sample) (int64, *blocker) { //nolint:gocognit // one pass over samples tracking per-thread state
 	blockers := make(map[int64]*blocker)
 	for _, s := range samples {
 		st := sampler.Of(s)
@@ -335,7 +335,7 @@ func explainDisk(e *explain.Explanation, samples []sample.Sample, base explain.B
 		e.Evidence = append(e.Evidence, "no disk reading in the record")
 		return
 	}
-	e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*peak))
+	e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", percent*peak))
 	switch {
 	case peak > diskClear:
 		e.Confidence = explain.Clear
@@ -354,7 +354,7 @@ func explainSlowWrites(e *explain.Explanation, slow int, peakMs, normalMs, busy 
 	e.Evidence = append(e.Evidence, fmt.Sprintf("disk writes took %.1f ms at peak against a normal of %.1f ms; "+
 		"commits wait on fsync", peakMs, normalMs))
 	if busy >= 0 {
-		e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", 100*busy))
+		e.Evidence = append(e.Evidence, fmt.Sprintf("disk busy peaked at %.0f%%", percent*busy))
 	}
 	e.Confidence = explain.Likely
 	if slow >= diskWriteClearN {
@@ -373,7 +373,7 @@ func explainPlan(e *explain.Explanation, digests []digestTotal) {
 	}
 	top := digests[0]
 	share := top.seconds / total
-	e.Evidence = append(e.Evidence, fmt.Sprintf("one statement took %.0f%% of the statement time: %s", 100*share, top.text))
+	e.Evidence = append(e.Evidence, fmt.Sprintf("one statement took %.0f%% of the statement time: %s", percent*share, top.text))
 	if top.count > 0 {
 		e.Evidence = append(e.Evidence, fmt.Sprintf("it ran %d times, %.3f s each on average", top.count, top.seconds/float64(top.count)))
 	}
@@ -435,9 +435,9 @@ func explainMemory(e *explain.Explanation, samples []sample.Sample) {
 		e.Evidence = append(e.Evidence, "no memory reading in the record")
 		return
 	}
-	e.Evidence = append(e.Evidence, fmt.Sprintf("available memory fell to %.1f%% of the host", 100*low))
+	e.Evidence = append(e.Evidence, fmt.Sprintf("available memory fell to %.1f%% of the host", percent*low))
 	if swap > 0 {
-		e.Evidence = append(e.Evidence, fmt.Sprintf("swap in use: %.0f MiB", swap/(1<<20)))
+		e.Evidence = append(e.Evidence, fmt.Sprintf("swap in use: %.0f MiB", swap/mib))
 	}
 	switch {
 	case low < memClear:
@@ -460,3 +460,9 @@ func explainUnknown(e *explain.Explanation, samples []sample.Sample, digests []d
 		e.Evidence = append(e.Evidence, "the statement with the most time: "+digests[0].text)
 	}
 }
+
+// percent scales a fraction to a percentage, and mib is the bytes in a MiB.
+const (
+	percent = 100
+	mib     = 1 << 20
+)

@@ -1,0 +1,4 @@
+run: 3, types_capture only (after fix 89313a5); attempt 1 on 2026-12-20 refused for disk space
+worktree HEAD: 89313a5
+started_utc: 2026-12-22T07:24:02Z
+command: lab/lab.sh client-image && lab/lab.sh client --atc rules && lab/lab.sh pg up && lab/lab.sh stage2 --engine postgresql types_capture

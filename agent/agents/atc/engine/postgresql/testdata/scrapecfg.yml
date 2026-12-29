@@ -1,0 +1,110 @@
+global: {}
+scrape_configs:
+    - job_name: mysqld_exporter_00000000-0000-4000-8000-000000000003_hr
+      honor_timestamps: false
+      params:
+        collect[]:
+            - custom_query.hr
+            - global_status
+            - info_schema.innodb_metrics
+            - standard.go
+            - standard.process
+      scrape_interval: 5s
+      scrape_timeout: 4500ms
+      metrics_path: /metrics
+      static_configs:
+        - targets:
+            - 127.0.0.1:42002
+          labels:
+            agent_id: 00000000-0000-4000-8000-000000000003
+            agent_type: mysqld_exporter
+            instance: 00000000-0000-4000-8000-000000000003
+            node_id: 00000000-0000-4000-8000-000000000005
+            node_name: lab-client
+            node_type: container
+            service_id: 00000000-0000-4000-8000-000000000002
+            service_name: lab-mysql
+            service_type: mysql
+      basic_auth:
+        username: pmm
+        password: REDACTED-TEST-PASSWORD
+      follow_redirects: false
+    - job_name: postgres_exporter_00000000-0000-4000-8000-000000000013_hr
+      honor_timestamps: false
+      params:
+        collect[]:
+            - custom_query.hr
+            - exporter
+            - postgres
+            - standard.go
+            - standard.process
+      scrape_interval: 5s
+      scrape_timeout: 4500ms
+      metrics_path: /metrics
+      static_configs:
+        - targets:
+            - 127.0.0.1:42003
+          labels:
+            agent_id: 00000000-0000-4000-8000-000000000013
+            agent_type: postgres_exporter
+            instance: 00000000-0000-4000-8000-000000000013
+            node_id: 00000000-0000-4000-8000-000000000005
+            node_name: lab-client
+            node_type: container
+            service_id: 00000000-0000-4000-8000-000000000012
+            service_name: lab-postgresql
+            service_type: postgresql
+      basic_auth:
+        username: pmm
+        password: REDACTED-TEST-PASSWORD
+      follow_redirects: false
+    - job_name: postgres_exporter_00000000-0000-4000-8000-000000000013_mr
+      honor_timestamps: false
+      params:
+        collect[]:
+            - custom_query.mr
+      scrape_interval: 10s
+      scrape_timeout: 9s
+      metrics_path: /metrics
+      static_configs:
+        - targets:
+            - 127.0.0.1:42003
+          labels:
+            agent_id: 00000000-0000-4000-8000-000000000013
+            agent_type: postgres_exporter
+            instance: 00000000-0000-4000-8000-000000000013
+            node_id: 00000000-0000-4000-8000-000000000005
+            node_name: lab-client
+            node_type: container
+            service_id: 00000000-0000-4000-8000-000000000012
+            service_name: lab-postgresql
+            service_type: postgresql
+      basic_auth:
+        username: pmm
+        password: REDACTED-TEST-PASSWORD
+      follow_redirects: false
+    - job_name: postgres_exporter_00000000-0000-4000-8000-000000000013_lr
+      honor_timestamps: false
+      params:
+        collect[]:
+            - custom_query.lr
+      scrape_interval: 1m
+      scrape_timeout: 54s
+      metrics_path: /metrics
+      static_configs:
+        - targets:
+            - 127.0.0.1:42003
+          labels:
+            agent_id: 00000000-0000-4000-8000-000000000013
+            agent_type: postgres_exporter
+            instance: 00000000-0000-4000-8000-000000000013
+            node_id: 00000000-0000-4000-8000-000000000005
+            node_name: lab-client
+            node_type: container
+            service_id: 00000000-0000-4000-8000-000000000012
+            service_name: lab-postgresql
+            service_type: postgresql
+      basic_auth:
+        username: pmm
+        password: REDACTED-TEST-PASSWORD
+      follow_redirects: false

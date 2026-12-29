@@ -30,12 +30,12 @@ DEV_DROPPED = ("20261203T075253Z",)   # recorded before the stronger cpu and que
 SEEDS, PASSES = 7, 4
 
 
-def write_freeze(root: Path, artifacts: list[Path], verdict: str, extra: dict) -> Path:
+def write_freeze(root: Path, artifacts: list[Path], verdict: str, extra: dict, name: str = "freeze.json") -> Path:
     root = Path(root)
     doc = {"created": time.time(), "verdict": verdict, "extra": extra,
            "hashes": {str(Path(p).resolve().relative_to(root.resolve())): data.sha256(Path(p)) for p in artifacts},
            "code": data.code_hashes()}
-    out = root / "freeze.json"
+    out = root / name
     out.write_text(json.dumps(doc, indent=1))
     return out
 

@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -274,12 +274,13 @@ func newHarness(t *testing.T, mode string) *harness {
 // testEngine is the MySQL engine with one target per service name in the scrape config and fake sources.
 type testEngine struct {
 	engine.Engine
+
 	h *harness
 }
 
 func (testEngine) Targets(text string) ([]scrape.Target, error) {
 	var out []scrape.Target
-	for _, name := range strings.Fields(text) {
+	for name := range strings.FieldsSeq(text) {
 		out = append(out, scrape.Target{
 			AgentID: "agent-" + name, ServiceName: name, Address: "127.0.0.1:42002",
 			Scheme: "http", MetricsPath: "/metrics", Username: "pmm", Password: "x", Labels: map[string]string{"service_name": name},
@@ -288,7 +289,7 @@ func (testEngine) Targets(text string) ([]scrape.Target, error) {
 	return out, nil
 }
 
-func (e testEngine) NewSource(cred string) (engine.Source, error) {
+func (e testEngine) NewSource(cred string, _ *logrus.Entry) (engine.Source, error) {
 	e.h.mu.Lock()
 	defer e.h.mu.Unlock()
 	s := newSource(e.h.pattern)

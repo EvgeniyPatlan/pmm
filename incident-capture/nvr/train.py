@@ -73,7 +73,7 @@ def teacher(svc) -> np.ndarray:
 
 
 def dqn(services, seeds: int = 7, passes: int = 2, learn_every: int = 2, cost: float = R_COST) -> list:
-    n_ratio = len(SIGNALS)
+    n_ratio = services[0].X.shape[1] - 2 if services else len(SIGNALS)   # the engine's signal count
     nets = []
     for seed in range(seeds):
         agent = DQNAgent(state_dim=services[0].X.shape[1] + 2, seed=seed, double=True)
@@ -84,7 +84,7 @@ def dqn(services, seeds: int = 7, passes: int = 2, learn_every: int = 2, cost: f
             for svc in [services[i] for i in rng.permutation(len(services))]:
                 rw, teach = Rewards(svc, cost), teacher(svc)
                 m = CaptureMachine(svc.svc, svc.t[0])
-                s = prep(np.concatenate([svc.X[0], m.state(svc.t[0])]))
+                s = prep(np.concatenate([svc.X[0], m.state(svc.t[0])]), n_ratio)
                 for k in range(len(svc.t) - 1):
                     eps = max(0.05, 1.0 - step / (0.5 * total))
                     if rng.random() < eps:
@@ -97,7 +97,7 @@ def dqn(services, seeds: int = 7, passes: int = 2, learn_every: int = 2, cost: f
                     r = rw.step(k, m.open_at, started, closed)
                     if k == len(svc.t) - 2:
                         r += rw.close()
-                    s2 = prep(np.concatenate([svc.X[k + 1], m.state(svc.t[k + 1])]))
+                    s2 = prep(np.concatenate([svc.X[k + 1], m.state(svc.t[k + 1])]), n_ratio)
                     agent.mem.add(s, a, r, s2, 0.0)
                     if step % learn_every == 0:
                         agent.learn()
@@ -110,9 +110,10 @@ def dqn(services, seeds: int = 7, passes: int = 2, learn_every: int = 2, cost: f
 def classifier(services, steps: int = 500, lr: float = 0.1, l2: float = 1e-3) -> tuple[np.ndarray, float]:
     """Logistic regression: 'a label is active or starts within 30 s', balanced classes, full-batch descent."""
     Z, Y = [], []
+    n_ratio = services[0].X.shape[1] - 2 if services else len(SIGNALS)
     for svc in services:
         soon = teacher(svc)
-        Z.append(prep(np.concatenate([svc.X, np.zeros((len(svc.t), 2))], axis=1)))
+        Z.append(prep(np.concatenate([svc.X, np.zeros((len(svc.t), 2))], axis=1), n_ratio))
         Y.append(soon.astype(float))
     Z, Y = np.concatenate(Z), np.concatenate(Y)
     pos = max(Y.mean(), 1e-6)

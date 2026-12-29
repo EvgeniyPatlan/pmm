@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Percona LLC
+// Copyright (C) 2023 Percona LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -34,6 +34,7 @@ import (
 	"github.com/percona/pmm/agent/agents/atc/burst"
 	"github.com/percona/pmm/agent/agents/atc/engine"
 	"github.com/percona/pmm/agent/agents/atc/engine/mysql"
+	"github.com/percona/pmm/agent/agents/atc/engine/postgresql"
 	"github.com/percona/pmm/agent/agents/atc/guard"
 	"github.com/percona/pmm/agent/agents/atc/metrics"
 	"github.com/percona/pmm/agent/agents/atc/scrape"
@@ -91,7 +92,7 @@ func unixSeconds(t time.Time) float64 {
 
 func defaultDeps() deps {
 	return deps{
-		engines: []engine.Engine{mysql.New()},
+		engines: []engine.Engine{mysql.New(), postgresql.New()},
 		startBurst: func(ctx context.Context, p burst.Params) (burstRunner, error) {
 			return burst.Start(ctx, p)
 		},
@@ -179,6 +180,8 @@ type manager struct {
 	tooMany   bool
 	faults    chan string
 	faulted   atomic.Bool
+	// refused is the credential each service's last source refused; the refusal is logged once per credential.
+	refused map[string]string
 
 	hostMu      sync.Mutex
 	vm          burstRunner
@@ -194,13 +197,14 @@ type manager struct {
 func newManager(cfg *config.Config, in Inputs, l *logrus.Entry, d deps) *manager {
 	models := make(map[string]string, len(d.engines))
 	for _, e := range d.engines {
-		models[e.Name()] = e.ModelVersion()
+		models[e.Name()] = modelLabel(e)
 	}
 	return &manager{
 		cfg: cfg, in: in, l: l, d: d,
 		guards:   guard.New(d.clock),
 		metrics:  metrics.New(models),
 		services: make(map[string]*handle),
+		refused:  make(map[string]string),
 		faults:   make(chan string, 1),
 	}
 }
@@ -297,6 +301,12 @@ func (m *manager) wanted(in supervisor.ATCInputs) (map[string]want, map[string]b
 }
 
 func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[string]want, failed map[string]bool) {
+	for name := range m.refused {
+		_, ok := wanted[name]
+		if !ok {
+			delete(m.refused, name)
+		}
+	}
 	for name, h := range m.services {
 		if failed[h.engine] {
 			continue
@@ -317,11 +327,12 @@ func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[s
 		}
 		w := wanted[name]
 		l := m.l.WithField("service", name)
-		src, err := w.eng.NewSource(w.cred)
+		src, err := w.eng.NewSource(w.cred, l)
 		if err != nil {
-			l.Warnf("Incident capture skips the service: %s.", err)
+			m.refuse(l, name, w.cred, err)
 			continue
 		}
+		delete(m.refused, name)
 		err = m.metrics.SetService(name, w.eng.Name(), w.eng.Signals(), w.target.Labels)
 		if err != nil {
 			l.Errorf("Incident capture skips the service: %s.", err)
@@ -340,6 +351,16 @@ func (m *manager) reconcile(ctx context.Context, admitted []string, wanted map[s
 		m.services[name] = h
 		go s.run(sctx, h.done)
 	}
+}
+
+// refuse logs that a service's credential was refused, once until the credential changes.
+func (m *manager) refuse(l *logrus.Entry, name, cred string, err error) {
+	prev, seen := m.refused[name]
+	if seen && prev == cred {
+		return
+	}
+	m.refused[name] = cred
+	l.Warnf("Incident capture skips the service: %s.", err)
 }
 
 func sameTarget(a, b scrape.Target) bool {
@@ -588,4 +609,13 @@ func (c *cpuMeter) share() float64 {
 	}
 	c.at, c.used = now, used
 	return s
+}
+
+// modelLabel is the version label of an engine's model, or none when the model is invalid.
+func modelLabel(e engine.Engine) string {
+	m, err := e.Model()
+	if err != nil {
+		return "none"
+	}
+	return m.Version
 }

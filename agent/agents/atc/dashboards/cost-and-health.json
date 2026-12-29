@@ -92,6 +92,29 @@
         "sort": 1
       },
       {
+        "name": "engine",
+        "label": "Engine",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "query": {
+          "query": "label_values(atc_mode, engine)",
+          "refId": "engine"
+        },
+        "definition": "label_values(atc_mode, engine)",
+        "sort": 1
+      },
+      {
         "name": "service_name",
         "label": "Service",
         "type": "query",
@@ -108,10 +131,10 @@
           "value": "$__all"
         },
         "query": {
-          "query": "label_values(atc_mode, service_name)",
+          "query": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
           "refId": "service_name"
         },
-        "definition": "label_values(atc_mode, service_name)",
+        "definition": "label_values(atc_mode{engine=~\"$engine\"}, service_name)",
         "sort": 1
       }
     ]
@@ -139,7 +162,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name) (rate(atc_sampler_seconds_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[1m]))",
+          "expr": "sum by (service_name) (rate(atc_sampler_seconds_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[1m]))",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -173,7 +196,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "min by (service_name) (atc_connections{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "min by (service_name) (atc_connections{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -201,7 +224,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name) (atc_burst_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "sum by (service_name) (atc_burst_active{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "running {{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -211,7 +234,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum by (service_name) (increase(atc_bursts_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}[1h]))",
+          "expr": "sum by (service_name) (increase(atc_bursts_total{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}[1h]))",
           "legendFormat": "started per hour {{service_name}}",
           "refId": "B",
           "format": "time_series"
@@ -239,7 +262,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (service_name) (atc_scrape_duration_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"})",
+          "expr": "max by (service_name) (atc_scrape_duration_seconds{environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"})",
           "legendFormat": "{{service_name}}",
           "refId": "A",
           "format": "time_series"
@@ -273,7 +296,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "max by (guard) (atc_guard_active{guard=~\"backoff|memory|cpu|fault|connections\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\"}) or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\")",
+          "expr": "max by (guard) (atc_guard_active{guard=~\"backoff|memory|cpu|fault|connections\", environment=~\"$environment\", cluster=~\"$cluster\", node_name=~\"$node_name\", service_name=~\"$service_name\", engine=~\"$engine\"}) or label_replace(vector(0), \"guard\", \"backoff\", \"\", \"\") or label_replace(vector(0), \"guard\", \"memory\", \"\", \"\") or label_replace(vector(0), \"guard\", \"cpu\", \"\", \"\") or label_replace(vector(0), \"guard\", \"fault\", \"\", \"\") or label_replace(vector(0), \"guard\", \"connections\", \"\", \"\")",
           "legendFormat": "{{guard}}",
           "refId": "A",
           "format": "time_series"
