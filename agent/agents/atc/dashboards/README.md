@@ -1,6 +1,10 @@
 # Incident Capture dashboards
 
 Stage-2 dashboards for the incident capture feature (`agent/agents/atc`): Incident Detail, Service Decision, Cost and Health.
+"Incident Capture — rules and perceptron (shadow)" (`rules-and-perceptron.json`) is the lab demo view: per engine
+(MySQL, PostgreSQL) the shadow score with the shadow cut of the embedded model (`build.py` reads it from the model file
+the engine's `go:embed` names), the rules firing, bursts, incidents and capture counts. The perceptron starts nothing in
+shadow mode.
 
 - Edit `build.py`, then `python3 build.py` writes the JSON files.
 - `python3 check.py` checks them: datasource only through `$datasource`, PMM's `environment`, `cluster`, `node_name` and

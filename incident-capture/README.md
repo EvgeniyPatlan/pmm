@@ -135,6 +135,50 @@ lab/lab.sh demo-report           # reads PMM and judges what the agent caught
 
 Run it after the 30-minute warm-up, or the first fault falls inside it. The log goes to `results/demo/`.
 
+### Run the demo: rules and perceptron, MySQL and PostgreSQL
+
+> Perceptron in shadow mode: it does not trigger captures; assist failed the calm-firing criterion on MySQL (round 4)
+> and PostgreSQL PG-2 is pending.
+
+One client watches `lab-mysql` and `lab-pg-1` (and the replica `lab-pg-replica-1`). The shipped rules start every
+capture; the perceptron scores each service every second next to them and starts nothing.
+
+```bash
+./build.sh build && lab/lab.sh client-image
+lab/lab.sh up --atc shadow       # or, on a running lab: lab/lab.sh client --atc shadow
+lab/lab.sh pg up                 # PostgreSQL primary and replica, registered with the client
+lab/lab.sh dashboards            # adds "Incident Capture — rules and perceptron (shadow)"
+lab/lab.sh load 16; lab/lab.sh pg load 10   # then wait out the 30-minute warm-up
+DEMO_WARM_S=60 DEMO_FAULT_S=120 DEMO_SPACING_S=300 DEMO_TAIL_S=120 lab/lab.sh demo lock pg:lock
+lab/lab.sh demo-report           # one section per fault; PostgreSQL windows read only PostgreSQL services
+```
+
+`lab/lab.sh client --atc shadow` replaces the client and its two volumes and registers MySQL only; run
+`lab/lab.sh pg up` after it to register PostgreSQL again. Fault words: `lock`, `plan`, `conn` for MySQL;
+`pg:lock`, `pg:conn`, `pg:plan`, `pg:idle_xact`, `pg:temp`, `pg:replica` for PostgreSQL (these end on their own after 60
+to 480 s, whatever `DEMO_FAULT_S` says). MySQL load runs only when the order has a MySQL fault, pgbench load
+(`DEMO_PG_LOAD`, default 10 percent) only when it has a PostgreSQL one; both stop at the end and on Ctrl-C. The burst
+limits are per service, so a MySQL fault and a PostgreSQL fault may be closer together than 15 minutes.
+
+On the dashboard, per engine: the perceptron score with the shadow cut of the model the agent embeds as a red line
+(MySQL round 4: 0.675, PostgreSQL PG-2: 0.9655), a timeline of the rules firing, the burst they start, the open incident
+and the seconds the score is over its cut, the bursts and starts in the time range, and the incidents with their
+`trigger` (always `rules` in shadow mode).
+
+In the lab run on 2026-12-28 (`lock pg:lock`, the timings above) the rules caught both faults (a locks incident on
+`lab-mysql` at +0 s and on `lab-pg-1` at +5 s, each with a burst). The MySQL score went from about 0.3 to 1 for the
+whole lock storm and also crossed its cut on three calm seconds before it. The PostgreSQL PG-1 score did not rise
+during `pg:lock`; it crossed 0.95 only when the load stopped, and the replica's score swings between 0.1 and 0.7 with no
+fault (PG-1 weights; PG-2 has the same weights and a cut of 0.9655).
+
+A second run the same day with PG-2 (`pg:plan pg:temp pg:lock`, 6 minutes apart): the rules caught all three (query
+plan at +6 s, disk / temp_files at +10 s, locks at +4 s; the 15-minute cooldown blocked the bursts of the last two). The
+PG-2 score rose to 0.9 (average 0.68) during `pg:plan`, stayed at its calm level (0.1-0.56) during `pg:temp` and
+`pg:lock`, never crossed 0.9655 during a fault or on a calm second, and crossed it for about 9 s once the load stopped.
+
+`DEMO_MAX_LOAD=12` makes the demo wait before its load and each fault until the host's 5-minute load average is below
+12, for a host shared with other jobs.
+
 ### 6. Clean up
 
 ```bash

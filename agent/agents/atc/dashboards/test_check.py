@@ -7,7 +7,7 @@ import unittest
 import check
 
 HERE = pathlib.Path(__file__).parent
-FILES = ["incident-detail.json", "service-decision.json", "cost-and-health.json"]
+FILES = ["incident-detail.json", "service-decision.json", "cost-and-health.json", "rules-and-perceptron.json"]
 
 
 def load(name):
@@ -22,7 +22,7 @@ def first_target(dash):
 
 
 class CheckTest(unittest.TestCase):
-    def test_accepts_the_three_dashboards(self):
+    def test_accepts_every_dashboard(self):
         for name in FILES:
             self.assertEqual([], check.problems(load(name)), name)
 
@@ -236,6 +236,27 @@ class TriggerAndAssistTest(unittest.TestCase):
         self.assertIn("increase(atc_policy_starts_total", expr)
         self.assertIn("[$__range]", expr)
         self.assertIn("by (policy)", expr)
+
+    def test_demo_draws_each_engine_cut_from_its_embedded_model(self):
+        import build
+        panels = {p["title"]: p for p in check.panels(load(FILES[3]))}
+        for engine, name, go_file in build.DEMO_ENGINES:
+            score = panels[f"{name}: perceptron score (shadow)"]
+            self.assertIn(f'engine="{engine}"', score["targets"][0]["expr"])
+            self.assertIn("atc_risk", score["targets"][0]["expr"])
+            steps = score["fieldConfig"]["defaults"]["thresholds"]["steps"]
+            self.assertEqual(build.embedded_cut(engine, go_file), steps[-1]["value"])
+            self.assertEqual("line", score["fieldConfig"]["defaults"]["custom"]["thresholdsStyle"]["mode"])
+            timeline = panels[f"{name}: rules, bursts and incidents"]
+            exprs = " ".join(t["expr"] for t in timeline["targets"])
+            for part in ('policy="rules"', "atc_burst_active", "atc_incident_active", 'policy="classifier"'):
+                self.assertIn(part, exprs)
+
+    def test_demo_states_the_shadow_label(self):
+        banner = next(p for p in check.panels(load(FILES[3])) if p["type"] == "text")
+        content = banner["options"]["content"]
+        for part in ("shadow mode", "does not trigger captures", "calm-firing", "round 4", "PG-2 is pending"):
+            self.assertIn(part, content)
 
 
 if __name__ == "__main__":

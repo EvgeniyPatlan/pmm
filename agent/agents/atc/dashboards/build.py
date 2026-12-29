@@ -1,6 +1,7 @@
-"""Writes the three Incident Capture dashboards; edit here, then run python3 build.py and python3 check.py."""
+"""Writes the Incident Capture dashboards; edit here, then run python3 build.py and python3 check.py."""
 import json
 import pathlib
+import re
 
 SEL = 'environment=~"$environment", cluster=~"$cluster", node_name=~"$node_name", service_name=~"$service_name", engine=~"$engine"'
 DS = {"type": "prometheus", "uid": "${datasource}"}
@@ -242,11 +243,77 @@ def cost_and_health(l):
     ]
 
 
+def embedded_cut(engine, go_file):
+    """The shadow cut of the model the engine's Go file embeds, so the dashboard's cut line follows the model."""
+    engine_dir = pathlib.Path(__file__).resolve().parent.parent / "engine" / engine
+    name = re.search(r"//go:embed (\S+\.json)", (engine_dir / go_file).read_text()).group(1)
+    return json.loads((engine_dir / name).read_text())["shadow"]["cut"]
+
+
+SHADOW_NOTE = ("Perceptron in shadow mode: it does not trigger captures; assist failed the calm-firing criterion on MySQL "
+               "(round 4) and PostgreSQL PG-2 is pending.")
+DEMO_ENGINES = (("mysql", "MySQL", "mysql.go"), ("postgresql", "PostgreSQL", "postgresql.go"))
+
+
+def row(layout, title):
+    pos, pid = layout.place(24, 1)
+    return {"id": pid, "type": "row", "title": title, "collapsed": False, "gridPos": pos, "panels": []}
+
+
+def engine_section(l, engine, name, cut):
+    sel = f'{SEL}, engine="{engine}"'
+    return [
+        row(l, name),
+        panel(l, "timeseries", f"{name}: perceptron score (shadow)", [
+            target(f"max by (service_name) (atc_risk{{{sel}}})", "{{service_name}}")], w=12, h=9,
+            description=f"Scored every second; the red line is the shadow cut {cut:g} of the embedded model. {SHADOW_NOTE}",
+            fieldConfig={"defaults": {"min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [
+                {"color": "green", "value": None}, {"color": "red", "value": cut}]},
+                "custom": {"thresholdsStyle": {"mode": "line"}}}, "overrides": []}),
+        panel(l, "state-timeline", f"{name}: rules, bursts and incidents", [
+            target(f'max by (service_name) (atc_policy_action{{policy="rules", {sel}}})', "{{service_name}} rules firing", "A"),
+            target(f"max by (service_name) (atc_burst_active{{{sel}}})", "{{service_name}} burst", "B"),
+            target(f"max(atc_incident_active{{{sel}}}) or vector(0)", "incident open", "C"),
+            target(f'max by (service_name) (atc_policy_action{{policy="classifier", {sel}}})',
+                   "{{service_name}} score over cut", "D"),
+        ], w=12, h=9, fieldConfig=ON_OFF,
+            description="Rules firing is the shipped rules' decision each second; a burst is the capture they start. The "
+                        "last row only shows when the perceptron's score is over its cut: in shadow mode it starts nothing."),
+        panel(l, "stat", f"{name}: captures in the time range", [
+            target(f"sum(increase(atc_bursts_total{{{sel}}}[$__range]))", "bursts", "A", instant=True),
+            target(f'sum(increase(atc_policy_starts_total{{policy="rules", {sel}}}[$__range]))', "rules starts", "B",
+                   instant=True),
+            target(f'sum(increase(atc_policy_starts_total{{policy="classifier", {sel}}}[$__range]))',
+                   "perceptron over cut (shadow)", "C", instant=True),
+        ], w=12, h=5, description="Bursts started, times the rules would start a capture, and times the shadow score "
+                                  "crossed its cut, over the dashboard's time range."),
+        panel(l, "table", f"{name}: incidents in the time range", [
+            target(f"max by (service_name, id, type, cause, trigger) (max_over_time(atc_incident_info{{{sel}}}[$__range]))",
+                   ref="A", instant=True, fmt="table")], w=12, h=5,
+            description="trigger says what started the capture; in shadow mode it is always rules.",
+            transformations=[{"id": "organize", "options": {"excludeByName": {"Time": True, "Value": True},
+                                                            "indexByName": {"service_name": 0, "id": 1, "type": 2,
+                                                                            "cause": 3, "trigger": 4},
+                                                            "renameByName": {"service_name": "service"}}}]),
+    ]
+
+
+def rules_and_perceptron(l):
+    out = [text(l, "Perceptron in shadow mode", f"**{SHADOW_NOTE}** The rules decide every capture; the score is shown "
+                "next to them for comparison only.", h=3)]
+    for engine, name, go_file in DEMO_ENGINES:
+        out += engine_section(l, engine, name, embedded_cut(engine, go_file))
+    return out
+
+
 DASHBOARDS = {
     "incident-detail.json": ("atc-incident-detail", "Incident Capture: Incident Detail", "What happened, and why?", incident_detail,
                              [INCIDENT_VAR]),
     "service-decision.json": ("atc-service-decision", "Incident Capture: Service Decision", "Why was it captured?", service_decision),
     "cost-and-health.json": ("atc-cost-and-health", "Incident Capture: Cost and Health", "Is it safe?", cost_and_health),
+    "rules-and-perceptron.json": ("atc-rules-perceptron", "Incident Capture — rules and perceptron (shadow)",
+                                  "Rules and the shadow perceptron, per service, for MySQL and PostgreSQL",
+                                  rules_and_perceptron),
 }
 
 if __name__ == "__main__":
