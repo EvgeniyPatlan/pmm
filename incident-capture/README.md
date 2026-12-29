@@ -154,13 +154,14 @@ The model file is `agent/agents/atc/engine/postgresql/classifier_postgresql_pg2.
 and tuned on the three `pg-dev` recordings only. Round PG-1 failed on dev (no operating point matched the firing band;
 [results/nvr/PG1.md](results/nvr/PG1.md)). Round PG-2 re-tuned on the same recordings with a wider cut grid and is frozen
 in `results/nvr/freeze-pg2.json`: shadow cut 0.9655, assist scale 1.0, hold 2, cut 0.995, confirm 10, against a firing
-budget of 7.32 s per calm hour. Its held-out test (`pg-test1`) is pending: it has not been recorded or scored, so there
-is no held-out PostgreSQL result yet. For comparison, MySQL's round 4 failed its criterion 3 (calm firing 16.8 s per hour
+budget of 7.32 s per calm hour. Its held-out test (`pg-test1`) passed the pre-registered rule, with a modest gain
+(median delay 13 s against 15 s) and identical misses and calm firing; see [results/nvr/PG2.md](results/nvr/PG2.md). The
+24 h shadow run still decides assist approval. For comparison, MySQL's round 4 failed its criterion 3 (calm firing 16.8 s per hour
 against 4.2 for the rules; [results/nvr/ROUND4.md](results/nvr/ROUND4.md)), so MySQL also stays `shadow`.
 
 The PG-2 assist point carries a risk. It sits on the edge of the firing band, because the perceptron alone fired 0 calm
-seconds per hour on dev at cut 0.995 (`results/nvr/round_pg2/tuning.json`), so criterion 3 of `pg-test1` depends on that
-holding on new data.
+seconds per hour on dev at cut 0.995 (`results/nvr/round_pg2/tuning.json`), so criterion 3 of `pg-test1` depended on that
+holding on new data; it held (1.4 against 1.4 s per calm hour).
 
 Re-running the PostgreSQL rounds, from `incident-capture/` (the lab uses three PostgreSQL services and `pgbench`):
 

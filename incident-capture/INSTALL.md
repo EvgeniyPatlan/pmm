@@ -23,7 +23,7 @@ This is a preview build. Install it on a test or staging host first.
 The PostgreSQL rule values are untuned placeholders. The agent runs the configured mode: `rules` stays `rules`, and with
 `shadow` configured the perceptron (model file `classifier_postgresql_pg2.json`, version `pg2-69a5780`) scores next to
 the rules. `assist` is not approved for PostgreSQL and runs as `shadow`. The model's held-out test (round PG-2,
-`pg-test1`) is pending. For the commands that re-run the rounds see the PostgreSQL section of
+`pg-test1`) passed; see [results/nvr/PG2.md](results/nvr/PG2.md). For the commands that re-run the rounds see the PostgreSQL section of
 [README.md](README.md#postgresql).
 
 - The postgres_exporter DSN must point at a local server (loopback or a Unix socket directory) and contain
